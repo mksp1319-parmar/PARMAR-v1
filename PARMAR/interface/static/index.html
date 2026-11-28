@@ -34,7 +34,6 @@
         <details class="sidebar-workspaces" id="sidebar-workspaces">
           <summary class="sidebar-section-label">More workspaces</summary>
           <div class="sidebar-modules">
-            <button class="nav-item" data-section="research" data-nav-key="research" aria-label="Research" title="Research"><span class="nav-mark nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="6.2" /><path d="m15.4 15.4 4.1 4.1M8 10.8h5.6M10.8 8v5.6" /></svg></span><span>Research</span></button>
             <button class="nav-item" data-section="core" data-nav-key="core" aria-label="Decision review" title="Decision review" data-home-focus="request"><span class="nav-mark nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.25" /><circle cx="12" cy="12" r="4.75" /><circle cx="12" cy="12" r="1.25" /></svg></span><span>Decision review</span></button>
             <button class="nav-item" data-section="safety" aria-label="Risk &amp; Safety" title="Risk &amp; Safety"><span class="nav-mark nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3.75 19 6.5v5.1c0 4.1-2.9 7-7 8.65-4.1-1.65-7-4.55-7-8.65V6.5l7-2.75Z" /><path d="m9 12 2 2 4-4" /></svg></span><span>Risk &amp; Safety</span></button>
             <button class="nav-item" data-section="simulator" aria-label="Simulation" title="Simulation"><span class="nav-mark nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5.25 7.25A2.25 2.25 0 0 1 7.5 5h9A2.25 2.25 0 0 1 18.75 7.25v9.5A2.25 2.25 0 0 1 16.5 19h-9a2.25 2.25 0 0 1-2.25-2.25Z" /><path d="m10 9 5 3-5 3Z" /></svg></span><span>Simulation</span></button>
@@ -88,14 +87,8 @@
           <div class="header-controls">
             <div class="status-pill" id="status-pill" aria-live="polite">NOT ASSESSED</div>
             <div class="human-pill"><span class="human-mark" aria-hidden="true">+</span> Human in control</div>
-            <button class="capability-button discovery-toggle" id="discovery-toggle" type="button" aria-label="Open research guidance" aria-expanded="false" aria-controls="discovery-panel" title="Research runs from Chat">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.2" /><path d="m15.4 15.4 4.1 4.1" /></svg><span>Research</span>
-            </button>
           </div>
           <nav class="capability-toolbar" role="toolbar" aria-label="PARMAR capabilities">
-            <button class="capability-button" type="button" data-action="research-chat" title="Enable Research in Chat">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4.75h14v14.5H5zM8.5 8.5h7M8.5 12h7M8.5 15.5h4" /></svg><span>Research in Chat</span>
-            </button>
             <button class="capability-button" type="button" data-discovery-target="news" aria-controls="discovery-panel" aria-expanded="false" title="Live news feed not connected">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5.5h14v13H5zM8 9h8M8 12h8M8 15h4" /></svg><span>News</span><span class="capability-unavailable">Unavailable</span>
             </button>
@@ -155,7 +148,6 @@
                 <h2 id="home-quick-actions-title"><span aria-hidden="true">◈</span> QUICK ACTIONS</h2>
                 <div class="home-quick-grid">
                   <button type="button" data-action="new-chat"><span class="home-quick-icon" aria-hidden="true">▤</span><span><strong>Ask Anything</strong><small>Chat with PARMAR</small></span></button>
-                  <button type="button" data-action="research-chat"><span class="home-quick-icon" aria-hidden="true">⌕</span><span><strong>Research in Chat</strong><small>Enable for your next message</small></span></button>
                   <button type="button" data-section="aether"><span class="home-quick-icon" aria-hidden="true">✧</span><span><strong>Open AETHER</strong><small>Check availability</small></span></button>
                   <button type="button" data-section="memory"><span class="home-quick-icon" aria-hidden="true">▣</span><span><strong>View Memory</strong><small>Your saved notes</small></span></button>
                   <button type="button" data-section="voki"><span class="home-quick-icon" aria-hidden="true">◉</span><span><strong>Talk to VOKKI</strong><small>Open the assistant workspace</small></span></button>
@@ -322,11 +314,6 @@
               <form class="voki-interface-form" data-voki-form>
                 <label class="sr-only" for="voki-interface-input">Send a request to PARMAR through VOKKI</label>
                 <textarea id="voki-interface-input" data-voki-input rows="3" maxlength="12000" placeholder="What would you like PARMAR to consider?"></textarea>
-                <label class="composer-research" title="Use the configured research provider when available">
-                  <input type="checkbox" data-voki-research aria-describedby="voki-research-help" />
-                  <span class="sr-only">Research</span>
-                </label>
-                <span class="sr-only" id="voki-research-help">Request research through the configured search provider. PARMAR safety and approval checks still apply.</span>
                 <button class="primary-btn" type="submit" data-voki-submit><span class="sr-only">Send to PARMAR</span><span class="button-arrow" aria-hidden="true">↗</span></button>
               </form>
               <p class="voki-interface-note sr-only">Voice input requires supported on-device speech recognition and an installed local language pack. VOKKI does not make safety decisions or execute actions.</p>
@@ -385,68 +372,32 @@
                   <button class="chat-history-toggle" id="chat-history-toggle" type="button" aria-controls="chat-history-panel" aria-expanded="true" aria-label="Hide conversation history" title="Hide conversation history">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="6" height="15" rx="1" /><path d="M13.5 7h7M13.5 12h7M13.5 17h7" /></svg>
                   </button>
-                  <h1 id="chat-title">Chat</h1>
-                  <span class="chat-mode-badge" id="chat-mode-badge"><span class="chat-mode-indicator" aria-hidden="true"></span><span id="chat-mode-label">Local Demo</span></span>
+                  <span class="sr-only" id="chat-title">Chat</span>
                   <span class="conversation-spacer"></span>
                 </div>
-                <div class="auth-control-row" aria-label="Authentication session controls">
-                  <span id="auth-state-label" class="auth-state-label sr-only" aria-live="polite">Anonymous / Local Demo</span>
-                  <span id="development-auth-note" class="development-auth-note" hidden>Development only — NOT identity verification.</span>
-                  <button class="new-session-btn" id="development-login-btn" type="button" hidden>Start Local Development Session</button>
-                  <button class="new-session-btn" id="refresh-session-btn" type="button" hidden>Refresh session</button>
-                </div>
-                <div class="profile-control-row" id="profile-controls" role="group" aria-label="Conversation profile" hidden>
-                  <div class="profile-active-summary" aria-live="polite">
-                    <span>ACTIVE PROFILE</span>
-                    <strong id="active-profile-name">No profile selected</strong>
-                  </div>
-                  <label class="profile-select-label" for="profile-selector">Switch profile</label>
-                  <select id="profile-selector" aria-label="Switch active profile" disabled>
-                    <option value="">Select a profile</option>
-                  </select>
-                  <form class="profile-create-form" id="profile-create-form">
-                    <label class="sr-only" for="profile-name-input">New profile name</label>
-                    <input id="profile-name-input" type="text" maxlength="80" autocomplete="off" placeholder="New profile name" />
-                    <button class="new-session-btn" id="profile-create-button" type="submit">Create profile</button>
-                  </form>
-                  <p class="profile-status" id="profile-status" role="status" aria-live="polite"></p>
-                </div>
-                <p class="history-status" id="auth-status" role="status" aria-live="polite" hidden></p>
-                <p class="chat-availability-note" id="chat-availability-note" data-state="checking" role="status" aria-live="polite"></p>
                 <div class="chat-thread" id="chat-thread" role="log" aria-label="Conversation messages" aria-relevant="additions text" tabindex="0"></div>
                 <div class="chat-composer">
                   <label class="sr-only" for="chat-input">Message PARMAR</label>
-                  <textarea id="chat-input" rows="2" aria-describedby="chat-keyboard-hint chat-character-count chat-availability-note" placeholder="What would you like to think through?"></textarea>
+                  <textarea id="chat-input" rows="2" aria-describedby="chat-keyboard-hint chat-character-count" placeholder="What would you like to think through?"></textarea>
                   <div class="composer-actions">
-                    <label class="composer-research" title="Use the configured research provider when available">
-                      <input id="research-mode" type="checkbox" aria-describedby="research-mode-help" />
-                      <span>Research <small>optional</small></span>
-                    </label>
-                    <button class="primary-btn send-button" id="chat-submit" type="button" aria-label="Send message"><span>Send</span><span class="button-arrow" aria-hidden="true">↗</span></button>
+                    <button class="composer-icon-button" id="chat-attachment-button" type="button" aria-label="Attachments are unavailable" title="Attachments are unavailable" aria-describedby="chat-control-status">
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+                    </button>
+                    <button class="composer-icon-button" id="chat-microphone-button" type="button" aria-label="Send a voice message" aria-pressed="false" title="Use on-device voice input" aria-describedby="chat-control-status chat-voice-privacy">
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3.5" width="6" height="11" rx="3" /><path d="M6.5 11.5a5.5 5.5 0 0 0 11 0M12 17v3.5M9 20.5h6" /></svg>
+                    </button>
+                    <button class="primary-btn send-button" id="chat-submit" type="button" aria-label="Send message">
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6.5 10.5 12 5l5.5 5.5" /></svg>
+                    </button>
                   </div>
                 </div>
+                <p class="chat-control-status" id="chat-control-status" role="status" aria-live="polite" hidden></p>
+                <span class="sr-only" id="chat-voice-privacy">Voice input uses on-device speech recognition when supported. No cloud transcription fallback is used. Recognized text follows the same PARMAR Chat authorization and safety checks.</span>
                 <div class="composer-note">
                   <span id="chat-keyboard-hint">Enter to send · Shift + Enter for a new line</span>
                   <span id="chat-character-count" aria-live="polite">0 / 4,000</span>
                 </div>
-                <span class="sr-only" id="research-mode-help">When enabled, the message requests research through the configured search provider. PARMAR safety and approval checks still apply.</span>
               </div>
-            </section>
-          </section>
-
-          <section class="section-view" data-section="research" id="section-research" aria-labelledby="research-title">
-            <div class="view-heading"><div><span class="eyebrow">PARMAR / VALIDATED SOURCES</span><h1 id="research-title">Research</h1></div><p>Review research results saved with available conversations. New research requests continue through Chat and PARMAR’s existing safety checks.</p></div>
-            <section class="research-workspace" aria-label="Saved PARMAR research">
-              <div class="research-workspace-toolbar">
-                <label class="research-history-search">
-                  <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.2" /><path d="m15.4 15.4 4.1 4.1" /></svg>
-                  <input id="research-history-filter" type="search" placeholder="Search saved research…" autocomplete="off" aria-label="Search saved research" />
-                </label>
-                <button class="text-button research-start-button" type="button" data-action="research-chat">Research in Chat</button>
-              </div>
-              <p class="research-workspace-note">Only research records present in the loaded conversation history appear here. No search runs until you request it in Chat.</p>
-              <p class="research-history-status" id="research-history-status" role="status" aria-live="polite"></p>
-              <div class="research-history-list" id="research-history-list" aria-live="polite"></div>
             </section>
           </section>
 
@@ -664,7 +615,6 @@
                     <li><strong>PARMAR review</strong><span>Existing risk, safety, enforcement, and human approval flow.</span></li>
                     <li><strong>Conversation</strong><span>Current local-demo and authenticated chat behavior.</span></li>
                     <li><strong>Memory</strong><span>User-managed notes with existing consent and ownership rules.</span></li>
-                    <li><strong>Research</strong><span>Available in Chat when a search provider is configured; existing PARMAR safety and approval flow still applies.</span></li>
                     <li><strong>Simulation</strong><span>Local synthetic scenarios; no real-world action is performed.</span></li>
                     <li><strong>Device awareness</strong><span>Permission-gated simulated events only.</span></li>
                     <li><strong>Local demo</strong><span>The deterministic demo provider makes no network request; external provider selection keeps its existing authorization gates.</span></li>
@@ -786,8 +736,7 @@
 
                 <section class="settings-panel" id="settings-panel-workspace" data-settings-panel="workspace" data-settings-group="network-offline" data-settings-search-terms="research search web source workspace chats" hidden>
                   <div class="settings-panel-heading"><div><span class="settings-kicker">YOUR PARMAR</span><h2>Workspace</h2><p>Move between the workspaces already connected in PARMAR. AETHER’s browser runtime is not connected in this build.</p></div><span class="settings-status status-limited">PARTIAL</span></div>
-                  <div class="settings-link-list"><button class="settings-workspace-link" type="button" data-section="chat">Chats &amp; History <span aria-hidden="true">↗</span></button><button class="settings-workspace-link" type="button" data-section="research">Research <span aria-hidden="true">↗</span></button><button class="settings-workspace-link" type="button" data-section="core">Decision review &amp; approvals <span aria-hidden="true">↗</span></button><button class="settings-workspace-link" type="button" data-section="aether">AETHER status <span aria-hidden="true">↗</span></button></div>
-                  <div class="settings-detail-card"><strong>Web search</strong><p>Search is requested explicitly in Chat and runs only when a server-side search provider is configured and authorized. Settings cannot change that server configuration.</p><button class="settings-workspace-link" id="settings-open-research" type="button" data-action="research-chat">Open Chat with Research enabled <span aria-hidden="true">↗</span></button></div>
+                  <div class="settings-link-list"><button class="settings-workspace-link" type="button" data-section="chat">Chats &amp; History <span aria-hidden="true">↗</span></button><button class="settings-workspace-link" type="button" data-section="core">Decision review &amp; approvals <span aria-hidden="true">↗</span></button><button class="settings-workspace-link" type="button" data-section="aether">AETHER status <span aria-hidden="true">↗</span></button></div>
                 </section>
 
                 <section class="settings-panel" id="settings-panel-personalization" data-settings-panel="personalization" data-settings-group="personalization" data-settings-search-terms="personalization user preferences custom instructions response tone length depth explanation formatting" hidden>
@@ -853,7 +802,7 @@
 
                 <section class="settings-panel" id="settings-panel-tools" data-settings-panel="tools" data-settings-group="connected-apps" data-settings-search-terms="integrations tools" hidden>
                   <div class="settings-panel-heading"><div><span class="settings-kicker">EXTENSIONS</span><h2>Tools &amp; Plugins</h2><p>The current registry describes capabilities; it is not a user-managed executable plugin store.</p></div><span class="settings-status status-limited">PARTIAL</span></div>
-                  <div class="settings-detail-card"><strong>Connected capabilities</strong><p>Chat, configured research, simulation, memory, and simulated device awareness have existing flows. General tool activation and plugin execution are not connected.</p><button class="settings-workspace-link" type="button" data-section="customize" data-customize-category="tools-capabilities">Review Tools &amp; Capabilities <span aria-hidden="true">↗</span></button><button class="settings-workspace-link" type="button" data-section="customize" data-customize-category="integrations">Open Integrations drafts <span aria-hidden="true">↗</span></button></div>
+                  <div class="settings-detail-card"><strong>Connected capabilities</strong><p>Chat, simulation, memory, and simulated device awareness have existing flows. General tool activation and plugin execution are not connected.</p><button class="settings-workspace-link" type="button" data-section="customize" data-customize-category="tools-capabilities">Review Tools &amp; Capabilities <span aria-hidden="true">↗</span></button><button class="settings-workspace-link" type="button" data-section="customize" data-customize-category="integrations">Open Integrations drafts <span aria-hidden="true">↗</span></button></div>
                 </section>
 
                 <section class="settings-panel" id="settings-panel-safety" data-settings-panel="safety" data-settings-group="security" data-settings-search-terms="human oversight approval risk action permissions high-risk safety" hidden>
@@ -931,20 +880,6 @@
         </main>
         <footer class="workspace-footer"><span>PARMAR</span><span>Safety review, never automatic authority.</span><span id="outcome-footer">Human-led</span></footer>
       </div>
-      <aside class="discovery-panel" id="discovery-panel" aria-label="PARMAR research guidance" aria-hidden="true" inert tabindex="-1">
-        <header class="discovery-header">
-          <div>
-            <span class="discovery-kicker">PARMAR CHAT</span>
-            <h2>Research in Chat</h2>
-            <p>Research uses the configured search provider when available.</p>
-          </div>
-          <button class="panel-close discovery-close" id="discovery-close" type="button" aria-label="Close research guidance" title="Close research guidance">×</button>
-        </header>
-        <p class="discovery-guidance">Enable Research in the Chat composer before sending a question. PARMAR will show the actual provider outcome and validated sources with that response; it will not run research without a configured provider.</p>
-        <button class="capability-button" type="button" data-action="research-chat" title="Open Chat with Research enabled">
-          <span>Open Chat with Research enabled</span>
-        </button>
-      </aside>
       <button class="panel-scrim" id="panel-scrim" type="button" aria-label="Close open panel" tabindex="-1" hidden></button>
     </div>
     <span class="sr-only" id="files-unavailable">File uploads are not available.</span>
@@ -953,6 +888,9 @@
     <script src="/static/voki-speech.js"></script>
     <script src="/static/voki-interface.js"></script>
     <script src="/static/chat-presentation.js"></script>
+    <script src="/static/vendor/markdown-it.min.js"></script>
+    <script src="/static/vendor/purify.min.js"></script>
+    <script src="/static/chat-markdown.js"></script>
     <script src="/static/app.js"></script>
     <script src="/static/aether-desktop.js"></script>
   </body>

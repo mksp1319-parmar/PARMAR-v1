@@ -1,8 +1,8 @@
 (function (root, factory) {
-  const api = factory();
+  const api = factory(root);
   if (typeof module === 'object' && module.exports) module.exports = api;
   root.PARMARChatPresentation = api;
-})(typeof globalThis === 'object' ? globalThis : this, function () {
+})(typeof globalThis === 'object' ? globalThis : this, function (root) {
   function isAuthoritativelyReleased(result) {
     const contract = result?.voki_contract || result?.analysis?.voki_contract;
     return contract?.lifecycle?.state === 'RELEASED'

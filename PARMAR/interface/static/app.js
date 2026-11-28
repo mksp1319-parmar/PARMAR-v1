@@ -391,6 +391,9 @@ const dom = {
   chatThread: document.getElementById('chat-thread'),
   chatInput: document.getElementById('chat-input'),
   chatSubmit: document.getElementById('chat-submit'),
+  chatAttachmentButton: document.getElementById('chat-attachment-button'),
+  chatMicrophoneButton: document.getElementById('chat-microphone-button'),
+  chatControlStatus: document.getElementById('chat-control-status'),
   researchMode: document.getElementById('research-mode'),
   memoryEnabledToggle: document.getElementById('memory-enabled-toggle'),
   memoryEnabledLabel: document.getElementById('memory-enabled-label'),
@@ -513,6 +516,9 @@ const state = {
   requestInFlight: false,
   chatRevealGeneration: 0,
   chatRevealCancel: null,
+  chatVoiceInputActive: false,
+  chatVoiceStartPending: false,
+  vokiInterface: null,
 };
 
 const workspacePanels = { left: 'closed', right: 'closed' };
@@ -1350,6 +1356,7 @@ function setRequestPending(pending) {
   const controls = [
     dom.analyzeBtn,
     dom.chatSubmit,
+    dom.chatMicrophoneButton,
     dom.researchMode,
     ...document.querySelectorAll('[data-voki-submit], [data-voki-decision]'),
     ...document.querySelectorAll('.approval-actions button'),
@@ -1517,7 +1524,6 @@ function renderAuthenticationControls() {
 }
 
 function renderChatAvailability() {
-  if (!dom.chatAvailabilityNote) return;
   const online = typeof navigator === 'undefined' || navigator.onLine !== false;
   let status;
   if (state.authMode === 'authenticated') {
@@ -1538,7 +1544,7 @@ function renderChatAvailability() {
   } else if (state.chatTransportError) {
     status = {
       state: 'error',
-      message: 'PARMAR could not complete the last request. Your draft was restored; retry is manual and no alternate provider is selected.',
+      message: 'PARMAR could not complete the request. The submitted message remains in this conversation; review it before retrying.',
     };
   } else {
     status = {
@@ -1546,16 +1552,15 @@ function renderChatAvailability() {
       message: 'Local Demo provides deterministic safety review, not conversational AI. AI inference is unavailable in this session.',
     };
   }
-  dom.chatAvailabilityNote.dataset.state = status.state;
-  dom.chatAvailabilityNote.textContent = status.message;
+  if (dom.chatAvailabilityNote) {
+    dom.chatAvailabilityNote.dataset.state = status.state;
+    dom.chatAvailabilityNote.textContent = status.message;
+  }
 
   const chatEnabled = state.authMode === 'anonymous' && online && !state.requestInFlight;
   if (dom.chatSubmit) dom.chatSubmit.disabled = !chatEnabled;
-  dom.chatSubmit?.setAttribute('aria-describedby', 'chat-availability-note');
-  if (dom.researchMode) {
-    dom.researchMode.disabled = !chatEnabled;
-    dom.researchMode.setAttribute('aria-describedby', 'research-mode-help chat-availability-note');
-  }
+  if (dom.chatMicrophoneButton) dom.chatMicrophoneButton.disabled = !chatEnabled;
+  dom.chatSubmit?.removeAttribute('aria-describedby');
   if (dom.chatModeBadge) dom.chatModeBadge.dataset.state = status.state;
   if (dom.chatKeyboardHint) {
     dom.chatKeyboardHint.textContent = state.settings.enterToSend === false
@@ -4395,6 +4400,13 @@ function updateChatCharacterCount() {
   dom.chatCharacterCount.dataset.state = length >= 3900 ? 'near-limit' : 'normal';
 }
 
+function setChatControlStatus(message, status = 'info') {
+  if (!dom.chatControlStatus) return;
+  dom.chatControlStatus.textContent = message;
+  dom.chatControlStatus.hidden = !message;
+  dom.chatControlStatus.dataset.state = status;
+}
+
 function setChatHistoryOpen(open, { focus = false } = {}) {
   state.chatHistoryOpen = Boolean(open);
   if (dom.chatHistoryPanel) dom.chatHistoryPanel.hidden = !state.chatHistoryOpen;
@@ -4554,8 +4566,8 @@ function appendWaitingIndicator(researchRequested = false) {
   message.className = 'message assistant waiting-message message-entering';
   message.setAttribute('role', 'status');
   message.setAttribute('aria-label', researchRequested
-    ? 'Research request in progress; waiting for PARMAR response'
-    : 'Waiting for PARMAR response');
+    ? 'Research request in progress; waiting for YOU response'
+    : 'Waiting for YOU response');
 
   const avatar = document.createElement('span');
   avatar.className = 'message-avatar';
@@ -4564,15 +4576,12 @@ function appendWaitingIndicator(researchRequested = false) {
 
   const content = document.createElement('div');
   content.className = 'message-content';
-  const meta = document.createElement('div');
-  meta.className = 'message-meta';
-  meta.textContent = 'PARMAR';
   const bubble = document.createElement('div');
   bubble.className = 'message-bubble waiting-bubble';
   bubble.textContent = researchRequested
     ? 'Research request in progress… Waiting for PARMAR’s response. This is transport status only.'
     : 'Waiting for PARMAR…';
-  content.append(meta, bubble);
+  content.appendChild(bubble);
   message.append(avatar, content);
   dom.chatThread?.appendChild(message);
   if (dom.chatThread) dom.chatThread.scrollTop = dom.chatThread.scrollHeight;
@@ -4597,7 +4606,7 @@ function renderSessionMessages(animateLatest = false, revealLatestAssistant = fa
     wrapper.className = `message ${role}`;
     if (animateLatest && index === session.messages.length - 1) wrapper.classList.add('message-entering');
     wrapper.setAttribute('role', 'group');
-    wrapper.setAttribute('aria-label', `${role === 'assistant' ? 'PARMAR' : 'Your'} message`);
+    wrapper.setAttribute('aria-label', `${role === 'assistant' ? 'YOU' : 'PARMAR'} message`);
 
     const avatar = document.createElement('span');
     avatar.className = 'message-avatar';
@@ -4608,9 +4617,6 @@ function renderSessionMessages(animateLatest = false, revealLatestAssistant = fa
     content.className = 'message-content';
     const meta = document.createElement('div');
     meta.className = 'message-meta';
-    const author = document.createElement('span');
-    author.textContent = role === 'assistant' ? 'PARMAR' : 'You';
-    meta.appendChild(author);
     if (message.timestamp && Number.isFinite(Date.parse(message.timestamp))) {
       const time = document.createElement('time');
       time.dateTime = message.timestamp;
@@ -4630,9 +4636,14 @@ function renderSessionMessages(animateLatest = false, revealLatestAssistant = fa
       const accessibleText = document.createElement('span');
       accessibleText.className = 'sr-only';
       bubble.append(visibleText, accessibleText);
-      revealTargets = { visibleText, accessibleText, text: String(message.text ?? '') };
+      revealTargets = {
+        visibleElement: visibleText,
+        accessibleElement: accessibleText,
+        text: String(message.text ?? ''),
+        complete: () => visibleText.replaceChildren(window.PARMARChatMarkdown.render(message.text)),
+      };
     } else {
-      bubble.textContent = String(message.text ?? '');
+      bubble.appendChild(window.PARMARChatMarkdown.render(String(message.text ?? '')));
     }
 
     const safetyStatus = role === 'assistant' ? responseSafetyStatus(message.analysis) : null;
@@ -4651,7 +4662,8 @@ function renderSessionMessages(animateLatest = false, revealLatestAssistant = fa
     actions.className = 'message-actions';
     actions.appendChild(createCopyButton(String(message.text ?? '')));
 
-    content.append(meta, bubble, actions);
+    if (meta.firstChild) content.appendChild(meta);
+    content.append(bubble, actions);
     wrapper.append(avatar, content);
     dom.chatThread.appendChild(wrapper);
   });
@@ -4664,9 +4676,10 @@ function renderSessionMessages(animateLatest = false, revealLatestAssistant = fa
       reducedMotion: motionIsReduced(),
       isCurrent: () => (
         state.chatRevealGeneration === revealGeneration
-        && dom.chatThread.contains(revealTargets.visibleText)
+        && dom.chatThread.contains(revealTargets.visibleElement)
       ),
       onComplete: () => {
+        revealTargets.complete();
         if (state.chatRevealGeneration === revealGeneration) state.chatRevealCancel = null;
       },
     });
@@ -5199,7 +5212,9 @@ async function startDevelopmentSession() {
 }
 
 async function submitChatMessage() {
-  const text = (dom.chatInput?.value || '').trim();
+  const researchRequested = false;
+  const originalInputValue = dom.chatInput?.value || '';
+  const text = originalInputValue.trim();
   if (!text) return;
   if (state.authMode !== 'anonymous' || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
     renderChatAvailability();
@@ -5214,7 +5229,6 @@ async function submitChatMessage() {
     dom.profileSelector?.focus();
     return;
   }
-  const researchRequested = Boolean(dom.researchMode?.checked);
   state.chatTransportError = false;
   renderChatAvailability();
   const requestId = beginRequest();
@@ -5227,12 +5241,18 @@ async function submitChatMessage() {
     ? state.sessions.find((session) => session.id === requestedConversationId)
     : ensureCurrentSession();
   let sessionId = currentSession?.id || null;
+  let messageAccepted = false;
   if (!authenticated || currentSession) {
-    appendMessageToSession(sessionId, 'user', text, {});
+    messageAccepted = appendMessageToSession(sessionId, 'user', text, {});
   }
-  if (dom.chatInput) dom.chatInput.value = '';
-  saveChatDraft(sessionId, '');
-  resizeChatInput();
+  const clearAcceptedInput = () => {
+    if (!dom.chatInput || dom.chatInput.value !== originalInputValue) return;
+    dom.chatInput.value = '';
+    saveChatDraft(sessionId, '');
+    resizeChatInput();
+    dom.chatInput.focus({ preventScroll: true });
+  };
+  if (messageAccepted) clearAcceptedInput();
   const waitingMessage = appendWaitingIndicator(researchRequested);
   if (dom.statusMessage) dom.statusMessage.textContent = 'Message sent. Waiting for PARMAR’s response.';
 
@@ -5256,7 +5276,6 @@ async function submitChatMessage() {
         response_length: state.settings.responseLength,
         response_style: state.settings.responseStyle,
         custom_instructions: state.settings.customInstructions,
-        ...window.PARMARChatPresentation.researchRequestOption(researchRequested),
         ...(requestedConversationId ? { conversation_id: requestedConversationId } : {}),
         ...(Object.keys(context).length ? { context } : {}),
       }),
@@ -5292,6 +5311,8 @@ async function submitChatMessage() {
       state.sessions.unshift(currentSession);
       sessionId = conversationId;
       appendMessageToSession(sessionId, 'user', text, {});
+      messageAccepted = true;
+      clearAcceptedInput();
     }
     if (state.currentSessionId !== sessionId) {
       if (!authenticated && sessionId) appendMessageToSession(sessionId, 'assistant', reply, result);
@@ -5321,11 +5342,6 @@ async function submitChatMessage() {
     const failureMessage = researchRequested
       ? 'The research request could not be completed. No usable PARMAR research result was available.'
       : 'The chat service could not respond. Please try again.';
-    if (dom.chatInput && !dom.chatInput.value.trim()) {
-      dom.chatInput.value = text;
-      saveChatDraft(sessionId, text);
-      resizeChatInput();
-    }
     if (state.currentSessionId === sessionId) {
       showRequestUnavailable(researchRequested
         ? 'The research request could not be completed. No usable PARMAR research result was available.'
@@ -5858,6 +5874,44 @@ function bindEvents() {
     dom.chatInput.addEventListener('input', rememberCurrentChatDraft);
   }
 
+  dom.chatAttachmentButton?.addEventListener('click', () => {
+    setChatControlStatus('File attachments are unavailable in this build. No file was selected or uploaded.', 'unavailable');
+  });
+  dom.chatMicrophoneButton?.addEventListener('click', () => {
+    const voiceInterface = state.vokiInterface;
+    const voiceInput = voiceInterface?.voiceInput;
+    if (!voiceInterface || !voiceInput) {
+      setChatControlStatus('On-device speech recognition is unavailable in this browser.', 'unavailable');
+      return;
+    }
+    if (state.chatVoiceInputActive && voiceInput.recognition) {
+      voiceInterface.cancelVoiceInput();
+      return;
+    }
+    if (state.chatVoiceStartPending) return;
+    state.chatVoiceInputActive = true;
+    state.chatVoiceStartPending = true;
+    const start = voiceInterface.startVoiceInput((transcript) => {
+      if (!dom.chatInput || !transcript.trim()) return;
+      dom.chatInput.value = transcript.trim();
+      dom.chatInput.dispatchEvent(new Event('input', { bubbles: true }));
+      dom.chatInput.focus({ preventScroll: true });
+      return submitChatMessage();
+    });
+    Promise.resolve(start).then((started) => {
+      state.chatVoiceStartPending = false;
+      if (started || !state.chatVoiceInputActive) return;
+      state.chatVoiceInputActive = false;
+      dom.chatMicrophoneButton?.setAttribute('aria-pressed', 'false');
+      setChatControlStatus(voiceInput.message || 'On-device speech recognition is unavailable.', 'unavailable');
+    }, () => {
+      state.chatVoiceStartPending = false;
+      state.chatVoiceInputActive = false;
+      dom.chatMicrophoneButton?.setAttribute('aria-pressed', 'false');
+      setChatControlStatus('On-device voice input could not start. No audio was sent to a transcription service.', 'unavailable');
+    });
+  });
+
   if (dom.memoryEnabledToggle) {
     dom.memoryEnabledToggle.addEventListener('change', () => {
       if (state.authMode === 'authenticated') {
@@ -6089,7 +6143,7 @@ function initialize() {
   }
   const vokiRoot = document.querySelector('[data-voki-interface]');
   if (vokiRoot && window.PARMARVOKKIInterface?.VOKKIInterface) {
-    new window.PARMARVOKKIInterface.VOKKIInterface({
+    state.vokiInterface = new window.PARMARVOKKIInterface.VOKKIInterface({
       root: vokiRoot,
       request: apiRequest,
       getLocalConversation: getLocalVokiConversation,
@@ -6102,6 +6156,15 @@ function initialize() {
         storage: state.memoryStorage,
       }),
       getLanguage: () => dom.languageSelect?.value || state.settings.language,
+      onVoiceInputStateChange: ({ state: voiceState, message }) => {
+        if (!state.chatVoiceInputActive) return;
+        setChatControlStatus(message || '', voiceState === 'ERROR' ? 'unavailable' : 'active');
+        const pressed = ['REQUESTING_PERMISSION', 'LISTENING', 'CANCELLING'].includes(voiceState);
+        dom.chatMicrophoneButton?.setAttribute('aria-pressed', String(pressed));
+        if ((voiceState === 'IDLE' || voiceState === 'ERROR') && !state.chatVoiceStartPending) {
+          state.chatVoiceInputActive = false;
+        }
+      },
       beginRequest,
       finishRequest,
     });

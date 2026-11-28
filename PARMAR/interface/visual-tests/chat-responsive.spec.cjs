@@ -46,6 +46,319 @@ async function openChat(page) {
   }
 }
 
+const markdownFixture = [
+  '# Release summary',
+  '',
+  'PARMAR keeps **bold** and *italic* text, an [approved link](https://example.com/docs), and inline `release.ready` readable.',
+  'This stored line should stay on its own line.',
+  '',
+  '## Checklist',
+  '',
+  '- Validate the response',
+  '- Preserve the conversation',
+  '',
+  '1. Review the release',
+  '2. Confirm the result',
+  '',
+  '> Human review remains in control.',
+  '',
+  '| Field | Value |',
+  '| --- | --- |',
+  '| Channel | Stable |',
+  '| Owner | PARMAR |',
+  '',
+  '```js',
+  `const release = "${'x'.repeat(220)}";`,
+  '```',
+  '',
+  '[Unsafe](javascript:window.__markdownXss = true) [Data](data:text/html,blocked)',
+  '',
+  '<img src=x onerror="window.__markdownXss = true">',
+  '<svg onload="window.__markdownXss = true"></svg>',
+].join('\n');
+
+function releasedChatResult(message) {
+  return {
+    status: 'RELEASED',
+    message,
+    lifecycle: { current_state: 'RELEASED' },
+    response_safety: { status: 'PASS' },
+    provider_status: 'COMPLETED',
+    response_disposition: 'RELEASED',
+    voki_contract: {
+      lifecycle: { state: 'RELEASED' },
+      provider: { status: 'COMPLETED' },
+      response_safety: { status: 'PASS' },
+      response_disposition: 'RELEASED',
+    },
+  };
+}
+
+for (const viewport of [
+  { name: 'desktop', width: 1440, height: 1000 },
+  { name: 'tablet', width: 768, height: 1024 },
+  { name: 'mobile', width: 390, height: 844 },
+]) {
+  test(`Chat Markdown renders safely and fits ${viewport.name}`, async ({ page }, testInfo) => {
+    await page.setViewportSize({ width: viewport.width, height: viewport.height });
+    await page.addInitScript((assistantText) => {
+      localStorage.setItem('parmar-sessions-v1', JSON.stringify([{
+        id: 'markdown-fixture',
+        title: 'Markdown fixture',
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+        messages: [
+          { role: 'user', text: 'Question with **bold** and _italic_.\nSecond line.' },
+          { role: 'assistant', text: assistantText },
+        ],
+      }]));
+    }, markdownFixture);
+    await page.goto('/');
+    await openChat(page);
+    if (viewport.width <= 900) await page.locator('#chat-history-toggle').click();
+    await page.locator('#chat-history-list [data-session-id="markdown-fixture"]').click();
+
+    const userMessage = page.getByRole('group', { name: 'PARMAR message' });
+    const assistantMessage = page.getByRole('group', { name: 'YOU message' });
+    const userBubble = userMessage.locator('.message-bubble');
+    const assistantBubble = assistantMessage.locator('.message-bubble');
+    await expect(userBubble.locator('strong')).toHaveText('bold');
+    await expect(userBubble.locator('em')).toHaveText('italic');
+    await expect(userBubble.locator('br')).toHaveCount(1);
+    await expect(userBubble).toHaveCSS('background-color', 'rgb(36, 59, 67)');
+    await expect(assistantMessage.locator('.message-meta')).toHaveCount(0);
+    await expect(userMessage.locator('.message-meta')).toHaveCount(0);
+    await expect(assistantMessage).toHaveAttribute('aria-label', 'YOU message');
+    await expect(userMessage).toHaveAttribute('aria-label', 'PARMAR message');
+
+    await expect(assistantBubble.locator('h1')).toHaveText('Release summary');
+    await expect(assistantBubble.locator('h2')).toHaveText('Checklist');
+    await expect(assistantBubble.locator('ul li')).toHaveCount(2);
+    await expect(assistantBubble.locator('ol li')).toHaveCount(2);
+    await expect(assistantBubble.locator('blockquote')).toContainText('Human review remains in control.');
+    await expect(assistantBubble.locator('table tr')).toHaveCount(3);
+    await expect(assistantBubble.locator('p > code')).toHaveText('release.ready');
+    await expect(assistantBubble.locator('pre code')).toContainText('const release');
+    await expect(assistantBubble.locator('a')).toHaveCount(1);
+    await expect(assistantBubble.locator('a')).toHaveAttribute('href', 'https://example.com/docs');
+    await expect(assistantBubble.locator('a')).toHaveAttribute('target', '_blank');
+    await expect(assistantBubble.locator('a')).toHaveAttribute('rel', 'noopener noreferrer');
+    await expect(assistantBubble.locator('img, svg, script')).toHaveCount(0);
+    await expect(assistantBubble).toContainText('<img src=x onerror="window.__markdownXss = true">');
+
+    const securityAndLayout = await page.evaluate(() => {
+      const pre = document.querySelector('.message.assistant pre');
+      const table = document.querySelector('.message.assistant table');
+      const unsafeParagraph = Array.from(document.querySelectorAll('.message.assistant .message-bubble p'))
+        .find((paragraph) => paragraph.textContent.includes('[Unsafe]'));
+      const unsafeTextRange = document.createRange();
+      unsafeTextRange.selectNodeContents(unsafeParagraph);
+      return {
+        xssExecuted: window.__markdownXss === true,
+        unsafeLinks: document.querySelectorAll('.message-bubble a[href^="javascript:"], .message-bubble a[href^="data:"]').length,
+        pageWidth: document.documentElement.scrollWidth,
+        viewportWidth: window.innerWidth,
+        preOverflow: getComputedStyle(pre).overflowX,
+        preScrolls: pre.scrollWidth > pre.clientWidth,
+        tableOverflow: getComputedStyle(table).overflowX,
+        overflowingParagraphs: Array.from(document.querySelectorAll('.message.assistant .message-bubble p'))
+          .filter((paragraph) => paragraph.scrollWidth > paragraph.clientWidth).length,
+        unsafeParagraphText: unsafeParagraph.textContent,
+        unsafeTextRects: Array.from(unsafeTextRange.getClientRects(), (rect) => ({
+          left: rect.left,
+          right: rect.right,
+          width: rect.width,
+        })),
+        safeUrls: [
+          window.PARMARChatMarkdown.safeHttpUrl('http://example.com'),
+          window.PARMARChatMarkdown.safeHttpUrl('https://example.com/path'),
+          window.PARMARChatMarkdown.safeHttpUrl('javascript:alert(1)'),
+          window.PARMARChatMarkdown.safeHttpUrl('data:text/html,blocked'),
+          window.PARMARChatMarkdown.safeHttpUrl('https://user:pass@example.com'),
+        ],
+      };
+    });
+    expect(securityAndLayout.xssExecuted).toBe(false);
+    expect(securityAndLayout.unsafeLinks).toBe(0);
+    expect(securityAndLayout.pageWidth).toBeLessThanOrEqual(securityAndLayout.viewportWidth);
+    expect(securityAndLayout.preOverflow).toBe('auto');
+    expect(securityAndLayout.preScrolls).toBe(true);
+    expect(securityAndLayout.tableOverflow).toBe('auto');
+    expect(securityAndLayout.overflowingParagraphs).toBe(0);
+    expect(securityAndLayout.unsafeParagraphText).toContain('[Unsafe](javascript:window.__markdownXss = true)');
+    expect(securityAndLayout.unsafeTextRects.every(({ left, right }) => left >= 0 && right <= securityAndLayout.viewportWidth), JSON.stringify(securityAndLayout)).toBe(true);
+    expect(securityAndLayout.safeUrls).toEqual([true, true, false, false, false]);
+
+    const screenshotPath = testInfo.outputPath(`chat-markdown-${viewport.name}.png`);
+    await page.screenshot({ path: screenshotPath });
+    await testInfo.attach(`chat-markdown-${viewport.name}`, {
+      path: screenshotPath,
+      contentType: 'image/png',
+    });
+  });
+}
+
+test('Chat progressive response reveal finishes as sanitized Markdown', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.goto('/');
+  await openChat(page);
+  const answer = 'A streamed **released answer** with a [safe link](https://example.com/release).';
+  await page.route('**/api/chat', (route) => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify(releasedChatResult(answer)),
+  }));
+
+  await page.locator('#chat-input').fill('Test progressive rendering');
+  await page.locator('#chat-submit').click();
+  const bubble = page.locator('.message.assistant .message-bubble');
+  const visibleReveal = bubble.locator('.message-bubble-visual');
+  await expect.poll(() => visibleReveal.textContent()).not.toBe('');
+  await expect(bubble.locator('strong')).toHaveText('released answer');
+  await expect(bubble.locator('a')).toHaveAttribute('href', 'https://example.com/release');
+});
+
+test('accepted button sends clear once and preserve a draft typed while waiting', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.goto('/');
+  await openChat(page);
+  let requestCount = 0;
+  let acceptResponse;
+  const responseGate = new Promise((resolve) => { acceptResponse = resolve; });
+  const answer = 'The **first message was accepted.**';
+  await page.route('**/api/chat', async (route) => {
+    requestCount += 1;
+    await responseGate;
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(releasedChatResult(answer)),
+    });
+  });
+
+  const input = page.locator('#chat-input');
+  await input.fill('First accepted message');
+  await page.locator('#chat-submit').click();
+  await expect.poll(() => requestCount).toBe(1);
+  await expect(input).toHaveValue('');
+  await expect(input).toBeFocused();
+  await expect(page.getByRole('group', { name: 'PARMAR message' })).toContainText('First accepted message');
+
+  await input.fill('A new draft while PARMAR is responding');
+  acceptResponse();
+  await expect(page.locator('.message.assistant strong')).toHaveText('first message was accepted.');
+  await expect(input).toHaveValue('A new draft while PARMAR is responding');
+  await expect.poll(() => requestCount).toBe(1);
+});
+
+test('Enter sends once and clears only the accepted message', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.goto('/');
+  await openChat(page);
+  let requestCount = 0;
+  await page.route('**/api/chat', async (route) => {
+    requestCount += 1;
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(releasedChatResult('Enter was accepted.')),
+    });
+  });
+
+  const input = page.locator('#chat-input');
+  await input.fill('Send with Enter');
+  await input.press('Enter');
+  await expect(input).toHaveValue('');
+  await expect(input).toBeFocused();
+  await expect(page.getByRole('group', { name: 'PARMAR message' })).toContainText('Send with Enter');
+  await input.press('Enter');
+  await expect.poll(() => requestCount).toBe(1);
+});
+
+test('composer attachment explains its limitation and microphone uses on-device VOKKI recognition', async ({ page }) => {
+  await page.addInitScript(() => {
+    class TestRecognition {
+      static async available({ processLocally }) {
+        return processLocally ? 'available' : 'unavailable';
+      }
+
+      constructor() {
+        this.processLocally = false;
+      }
+
+      start() {
+        window.__recognitionStartedLocally = this.processLocally === true;
+        this.onstart?.();
+        const finalResult = [{ transcript: 'Voice composer message' }];
+        finalResult.isFinal = true;
+        this.onresult?.({ results: [finalResult] });
+        this.onend?.();
+      }
+
+      abort() {}
+    }
+
+    window.SpeechRecognition = TestRecognition;
+  });
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.goto('/');
+  await openChat(page);
+  let requestBody;
+  await page.route('**/api/chat', async (route) => {
+    requestBody = route.request().postDataJSON();
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(releasedChatResult('Voice message accepted.')),
+    });
+  });
+
+  await page.locator('#chat-attachment-button').click();
+  await expect(page.locator('#chat-control-status')).toContainText('File attachments are unavailable');
+  await expect(page.locator('input[type="file"]')).toHaveCount(0);
+  await page.locator('#chat-microphone-button').click();
+  await expect.poll(() => requestBody?.message).toBe('Voice composer message');
+  await expect(page.getByRole('group', { name: 'PARMAR message' })).toContainText('Voice composer message');
+  await expect(page.locator('#chat-input')).toHaveValue('');
+  expect(await page.evaluate(() => window.__recognitionStartedLocally)).toBe(true);
+});
+
+test('composer microphone keeps permission state and can cancel on-device listening', async ({ page }) => {
+  await page.addInitScript(() => {
+    class TestRecognition {
+      static async available() {
+        return 'available';
+      }
+
+      constructor() {
+        this.processLocally = false;
+      }
+
+      start() {
+        window.__activeRecognition = this;
+        this.onstart?.();
+      }
+
+      abort() {
+        this.onend?.();
+      }
+    }
+
+    window.SpeechRecognition = TestRecognition;
+  });
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.goto('/');
+  await openChat(page);
+  const microphone = page.locator('#chat-microphone-button');
+  await microphone.click();
+  await expect(microphone).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#chat-control-status')).toContainText('listening');
+  await microphone.click();
+  await expect(microphone).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.locator('#chat-control-status')).toContainText('Voice input cancelled');
+  await expect(page.locator('#chat-thread .message.user')).toHaveCount(0);
+});
+
 for (const viewport of viewports) {
   test(`Chat history and composer fit ${viewport.name} viewport`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
@@ -59,10 +372,12 @@ for (const viewport of viewports) {
     await expect(historyToggle).toHaveAttribute('aria-expanded', compact ? 'false' : 'true');
     if (compact) await expect(historyPanel).toBeHidden();
     else await expect(historyPanel).toBeVisible();
-    await expect(page.locator('#chat-mode-badge')).toContainText('Local Demo');
-    await expect(page.locator('#chat-availability-note')).toContainText('not conversational AI');
     await expect(page.locator('#section-chat .composer-tool')).toHaveCount(0);
     await expect(page.locator('#section-chat .composer-voki')).toHaveCount(0);
+    await expect(page.locator('#chat-submit')).toHaveAttribute('aria-label', 'Send message');
+    await expect(page.locator('#chat-submit svg')).toHaveCount(1);
+    await expect(page.locator('#research-mode')).toHaveCount(0);
+    await expect(page.locator('#section-chat .composer-research')).toHaveCount(0);
     await expect(page.locator('.global-search')).toBeHidden();
     await expect(page.locator('.header-controls')).toBeHidden();
     await expect(page.locator('#section-chat > .view-heading')).toHaveCount(0);
@@ -90,6 +405,13 @@ for (const viewport of viewports) {
       globalSearch: document.querySelector('.global-search').getBoundingClientRect().toJSON(),
       globalSearchInput: document.querySelector('#global-search-input').getBoundingClientRect().toJSON(),
       conversationSurface: document.querySelector('.conversation-surface').getBoundingClientRect().toJSON(),
+      chatMainContentWidth: (() => {
+        const element = document.querySelector('.chat-main');
+        const style = getComputedStyle(element);
+        return element.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+      })(),
+      chatThreadWidth: document.querySelector('#chat-thread').getBoundingClientRect().width,
+      chatComposerWidth: document.querySelector('.chat-composer').getBoundingClientRect().width,
       composer: document.querySelector('.chat-composer').getBoundingClientRect().toJSON(),
       composerNote: document.querySelector('.composer-note').getBoundingClientRect().toJSON(),
       workspaceFooterDisplay: getComputedStyle(document.querySelector('.workspace-footer')).display,
@@ -109,6 +431,8 @@ for (const viewport of viewports) {
       })(),
     }));
     expect(layout.documentWidth).toBeLessThanOrEqual(layout.viewportWidth);
+    expect(Math.abs(layout.chatThreadWidth - layout.chatMainContentWidth), JSON.stringify(layout)).toBeLessThanOrEqual(1);
+    expect(Math.abs(layout.chatComposerWidth - layout.chatMainContentWidth), JSON.stringify(layout)).toBeLessThanOrEqual(1);
     expect(layout.mainPanel.height, JSON.stringify(layout)).toBe(viewport.height);
     expect(layout.activeSection.bottom, JSON.stringify(layout)).toBeLessThanOrEqual(viewport.height + 1);
     expect(layout.activeSection.bottom, JSON.stringify(layout)).toBeGreaterThanOrEqual(viewport.height - 1);
@@ -128,7 +452,7 @@ for (const viewport of viewports) {
         headingHeight: document.querySelector('#section-chat .conversation-topline').getBoundingClientRect().height,
       }));
       expect(geometry.historyWidth).toBeGreaterThanOrEqual(268);
-      expect(geometry.composerWidth).toBeLessThanOrEqual(760);
+      expect(geometry.composerWidth).toBeGreaterThan(0);
       expect(geometry.headingHeight).toBeLessThanOrEqual(58);
     }
     if (viewport.width <= 900) {
@@ -136,7 +460,6 @@ for (const viewport of viewports) {
       const hitTargets = await page.evaluate(() => [
         document.querySelector('#sidebar-toggle'),
         document.querySelector('#chat-history-toggle'),
-        document.querySelector('#section-chat .composer-research'),
         document.querySelector('#chat-submit'),
       ].map((element) => {
         const bounds = element.getBoundingClientRect();
@@ -210,15 +533,14 @@ test('Chat keeps only conversation essentials and leaves global navigation intac
   await page.goto('/');
   await openChat(page);
 
-  await expect(page.locator('#section-chat h1')).toHaveCount(1);
-  await expect(page.locator('#section-chat h1')).toHaveText('Chat');
+  await expect(page.locator('#section-chat h1')).toHaveCount(0);
   await expect(page.locator('#section-chat .chat-history-toggle')).toBeVisible();
   await expect(page.locator('#new-session-btn')).toBeVisible();
   await expect(page.locator('#chat-history-filter')).toBeVisible();
   await expect(page.locator('#chat-input')).toBeVisible();
   await expect(page.locator('#chat-submit')).toBeVisible();
-  await expect(page.locator('#research-mode')).toBeVisible();
-  await expect(page.locator('#sidebar [data-section="research"]')).toBeAttached();
+  await expect(page.locator('#research-mode')).toHaveCount(0);
+  await expect(page.locator('#sidebar [data-section="research"]')).toHaveCount(0);
   await expect(page.locator('#section-chat [data-section="research"]')).toHaveCount(0);
   await expect(page.locator('#section-chat .chat-brand-logo, #section-chat .human-note')).toHaveCount(0);
   await expect(page.locator('#section-chat .chat-empty-emblem, #section-chat .chat-empty-eyebrow')).toHaveCount(0);
@@ -310,7 +632,6 @@ test('composer keyboard submits once and concurrent send actions do not duplicat
   await expect.poll(() => requests).toBe(1);
   await expect(input).toHaveValue('Keep this second draft');
   releaseRequest();
-  await expect(page.locator('#chat-availability-note')).toHaveAttribute('data-state', 'error');
   await expect(input).toHaveValue('Keep this second draft');
 });
 
@@ -318,10 +639,18 @@ test('mobile short-height Chat keeps the composer and send target visible', asyn
   await page.setViewportSize({ width: 390, height: 460 });
   await page.goto('/');
   await openChat(page);
+  await page.locator('#chat-input').focus();
+  await expect(page.locator('#chat-input')).toBeFocused();
 
   const layout = await page.evaluate(() => {
     const input = document.querySelector('#chat-input').getBoundingClientRect();
     const send = document.querySelector('#chat-submit').getBoundingClientRect();
+    const composer = document.querySelector('.chat-composer').getBoundingClientRect();
+    const actions = document.querySelector('.composer-actions').getBoundingClientRect();
+    const actionTargets = Array.from(document.querySelectorAll('.composer-actions button'), (button) => {
+      const bounds = button.getBoundingClientRect();
+      return { width: bounds.width, height: bounds.height, bottom: bounds.bottom };
+    });
     const composerNote = document.querySelector('.composer-note').getBoundingClientRect();
     const target = document.elementFromPoint(send.x + send.width / 2, send.y + send.height / 2);
     return {
@@ -331,16 +660,23 @@ test('mobile short-height Chat keeps the composer and send target visible', asyn
       viewportHeight: window.innerHeight,
       inputTop: input.top,
       inputBottom: input.bottom,
+      actionsTop: actions.top,
+      composerBottom: composer.bottom,
       sendBottom: send.bottom,
       composerNoteBottom: composerNote.bottom,
       sendTarget: target?.closest('#chat-submit')?.id || null,
+      actionTargets,
     };
   });
   expect(layout.width).toBeLessThanOrEqual(layout.viewportWidth);
   expect(layout.documentHeight).toBeLessThanOrEqual(layout.viewportHeight + 1);
   expect(layout.inputTop).toBeGreaterThanOrEqual(0);
   expect(layout.inputBottom).toBeLessThanOrEqual(460);
+  expect(layout.inputBottom).toBeLessThanOrEqual(layout.actionsTop);
+  expect(layout.composerBottom).toBeLessThanOrEqual(460);
   expect(layout.sendBottom).toBeLessThanOrEqual(460);
+  expect(layout.actionTargets).toHaveLength(3);
+  expect(layout.actionTargets.every(({ width, height, bottom }) => width >= 44 && height >= 44 && bottom <= 460)).toBe(true);
   expect(layout.composerNoteBottom).toBeLessThanOrEqual(452);
   expect(layout.sendTarget).toBe('chat-submit');
 
@@ -424,7 +760,14 @@ test('Chat copy action copies the exact message and exposes no unsupported messa
   await openChat(page);
   await page.locator('#chat-history-list [data-session-id="session-chat-a"]').click();
 
-  const assistantMessage = page.getByRole('group', { name: 'PARMAR message' });
+  const userMessage = page.getByRole('group', { name: 'PARMAR message' });
+  const assistantMessage = page.getByRole('group', { name: 'YOU message' });
+  await expect(userMessage.locator('.message-meta')).toHaveCount(0);
+  await expect(assistantMessage.locator('.message-meta')).toHaveCount(0);
+  await expect(userMessage).toHaveAttribute('aria-label', 'PARMAR message');
+  await expect(assistantMessage).toHaveAttribute('aria-label', 'YOU message');
+  await expect(userMessage.locator('.message-bubble')).toHaveCSS('background-color', 'rgb(36, 59, 67)');
+  await expect(userMessage.locator('.message-bubble')).toHaveCSS('color', 'rgb(244, 242, 237)');
   await expect(assistantMessage.getByRole('button')).toHaveCount(1);
   await expect(assistantMessage.getByRole('button', { name: 'Copy message' })).toBeVisible();
   const screenshotPath = testInfo.outputPath('chat-fixture-transcript-desktop.png');
@@ -438,7 +781,7 @@ test('Chat copy action copies the exact message and exposes no unsupported messa
   expect(await page.evaluate(() => window.__copiedChatText)).toBe('PARMAR Local Demo is deterministic.');
 });
 
-test('Chat research opt-in reaches the existing request and failures restore the draft', async ({ page }) => {
+test('Chat has no Research opt-in and accepted failures do not restore the submitted message', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto('/');
   await openChat(page);
@@ -448,14 +791,12 @@ test('Chat research opt-in reaches the existing request and failures restore the
     await route.abort('failed');
   });
 
-  await page.locator('#research-mode').check();
   await page.locator('#chat-input').fill('Check one source for this decision.');
   await page.locator('#chat-submit').click();
-  await expect.poll(() => requestBody?.research).toBe(true);
-  await expect(page.locator('#chat-input')).toHaveValue('Check one source for this decision.');
-  await expect(page.locator('#chat-availability-note')).toHaveAttribute('data-state', 'error');
-  await expect(page.locator('#chat-availability-note')).toContainText('retry is manual');
-  await expect(page.locator('#research-mode')).toBeChecked();
+  await expect.poll(() => requestBody?.research).toBeUndefined();
+  await expect(page.locator('#chat-input')).toHaveValue('');
+  await expect(page.getByRole('group', { name: 'PARMAR message' })).toContainText('Check one source for this decision.');
+  await expect(page.locator('#research-mode')).toHaveCount(0);
 });
 
 test('offline state disables sending without dropping the current draft', async ({ page, context }) => {
@@ -464,9 +805,10 @@ test('offline state disables sending without dropping the current draft', async 
   await openChat(page);
   await page.locator('#chat-input').fill('Draft while offline');
   await context.setOffline(true);
-  await expect(page.locator('#chat-availability-note')).toHaveAttribute('data-state', 'offline');
   await expect(page.locator('#chat-submit')).toBeDisabled();
+  await page.locator('#chat-input').press('Enter');
   await expect(page.locator('#chat-input')).toHaveValue('Draft while offline');
+  await expect(page.locator('#chat-thread .message.user')).toHaveCount(0);
   await context.setOffline(false);
   await expect(page.locator('#chat-submit')).toBeEnabled();
 });
@@ -499,8 +841,8 @@ test('authenticated Chat stays denied and never dispatches a provider request', 
   await openChat(page);
 
   await expect.poll(() => sessionChecks).toBeGreaterThan(0);
-  await expect(page.locator('#chat-availability-note')).toHaveAttribute('data-state', 'denied');
   await expect(page.locator('#chat-submit')).toBeDisabled();
+  await expect(page.locator('#chat-microphone-button')).toBeDisabled();
   await page.locator('#chat-input').fill('This request must stay blocked.');
   await page.locator('#chat-input').press('Enter');
   await expect(page.locator('#chat-input')).toHaveValue('This request must stay blocked.');

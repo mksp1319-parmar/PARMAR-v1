@@ -1,0 +1,11 @@
+{
+  "name": "parmar-interface",
+  "private": true,
+  "scripts": {
+    "build:vendor": "node build-vendor.cjs"
+  },
+  "dependencies": {
+    "dompurify": "3.5.0",
+    "markdown-it": "15.0.3"
+  }
+}

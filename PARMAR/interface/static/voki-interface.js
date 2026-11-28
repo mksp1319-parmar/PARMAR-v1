@@ -185,6 +185,7 @@
       finishRequest,
       speechAdapterFactory,
       voiceInputAdapterFactory,
+      onVoiceInputStateChange = () => {},
       getLocalConversation,
       appendLocalConversationMessage,
       getMemoryState,
@@ -198,6 +199,7 @@
       this.getLocalConversation = getLocalConversation || (() => null);
       this.appendLocalConversationMessage = appendLocalConversationMessage || (() => false);
       this.getMemoryState = getMemoryState || (() => ({ enabled: false, authenticated: false, storage: null }));
+      this.onVoiceInputStateChange = onVoiceInputStateChange;
       this.beginRequest = beginRequest || (() => true);
       this.finishRequest = finishRequest || (() => {});
       this.input = element.querySelector('[data-voki-input]');
@@ -946,6 +948,16 @@
       this.root.dataset.voiceInputAvailable = available === true ? 'true' : 'false';
       this.renderVoiceState();
       this.syncVoiceInputControls();
+      this.onVoiceInputStateChange({
+        state: this.voiceInputState,
+        message: this.voiceInputMessage,
+        available: available === true,
+      });
+    }
+
+    startVoiceInput(onTranscript) {
+      if (!this.voiceInput) return Promise.resolve(false);
+      return this.voiceInput.start(onTranscript);
     }
 
     renderVoiceState() {
