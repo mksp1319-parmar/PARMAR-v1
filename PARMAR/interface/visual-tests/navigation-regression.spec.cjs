@@ -301,13 +301,14 @@ test('Knowledge Hub reports unreadable saved data without replacing it', async (
   expect(await page.evaluate(() => localStorage.getItem('parmar-knowledge-v1'))).toBe('{invalid');
 });
 
-test('Chat keeps a failed draft available for deliberate retry', async ({ page }) => {
+test('Chat preserves an accepted failed message and reports the service error without restoring its draft', async ({ page }) => {
   await page.route('**/api/chat', (route) => route.fulfill({ status: 503, body: '{}' }));
   await page.goto('/');
   await page.locator('#sidebar [data-section="chat"]').click();
-  await page.locator('#chat-input').fill('Keep this draft when the service is unavailable.');
+  await page.locator('#chat-input').fill('Retain the submitted message when the service is unavailable.');
   await page.locator('#chat-submit').click();
-  await expect(page.locator('#chat-input')).toHaveValue('Keep this draft when the service is unavailable.');
+  await expect(page.locator('#chat-input')).toHaveValue('');
+  await expect(page.locator('#chat-thread')).toContainText('Retain the submitted message when the service is unavailable.');
   await expect(page.locator('#chat-thread')).toContainText('The chat service could not respond. Please try again.');
 });
 

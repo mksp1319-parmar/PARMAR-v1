@@ -378,25 +378,28 @@
                 <div class="chat-thread" id="chat-thread" role="log" aria-label="Conversation messages" aria-relevant="additions text" tabindex="0"></div>
                 <div class="chat-composer">
                   <label class="sr-only" for="chat-input">Message PARMAR</label>
-                  <textarea id="chat-input" rows="2" aria-describedby="chat-keyboard-hint chat-character-count" placeholder="What would you like to think through?"></textarea>
+                  <textarea id="chat-input" rows="1" aria-describedby="chat-keyboard-hint chat-character-count" placeholder="What would you like to think through?"></textarea>
                   <div class="composer-actions">
                     <button class="composer-icon-button" id="chat-attachment-button" type="button" aria-label="Attachments are unavailable" title="Attachments are unavailable" aria-describedby="chat-control-status">
-                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 .9v22.2M.9 12h22.2" /></svg>
                     </button>
                     <button class="composer-icon-button" id="chat-microphone-button" type="button" aria-label="Send a voice message" aria-pressed="false" title="Use on-device voice input" aria-describedby="chat-control-status chat-voice-privacy">
-                      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3.5" width="6" height="11" rx="3" /><path d="M6.5 11.5a5.5 5.5 0 0 0 11 0M12 17v3.5M9 20.5h6" /></svg>
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8.5" y=".9" width="7" height="13" rx="3.5" /><path d="M.9 10.5V12a11.1 11.1 0 0 0 22.2 0v-1.5M12 23.1v-1.5M6.9 23.1h10.2" /></svg>
                     </button>
                     <button class="primary-btn send-button" id="chat-submit" type="button" aria-label="Send message">
-                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6.5 10.5 12 5l5.5 5.5" /></svg>
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 23.1V.9M.9 12 12 .9l11.1 11.1" /></svg>
                     </button>
                   </div>
+                  <p class="chat-control-status" id="chat-control-status" role="status" aria-live="polite" hidden></p>
+                  <div class="composer-note">
+                    <span id="chat-keyboard-hint">Enter to send · Shift + Enter for a new line</span>
+                    <span id="chat-character-count" aria-live="polite">0 / 4,000</span>
+                  </div>
+                  <button class="chat-jump-latest" id="chat-jump-latest" type="button" aria-label="Jump to latest message" title="Jump to latest message" hidden>
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v15M6 13l6 6 6-6" /></svg>
+                  </button>
                 </div>
-                <p class="chat-control-status" id="chat-control-status" role="status" aria-live="polite" hidden></p>
                 <span class="sr-only" id="chat-voice-privacy">Voice input uses on-device speech recognition when supported. No cloud transcription fallback is used. Recognized text follows the same PARMAR Chat authorization and safety checks.</span>
-                <div class="composer-note">
-                  <span id="chat-keyboard-hint">Enter to send · Shift + Enter for a new line</span>
-                  <span id="chat-character-count" aria-live="polite">0 / 4,000</span>
-                </div>
               </div>
             </section>
           </section>
@@ -880,6 +883,11 @@
         </main>
         <footer class="workspace-footer"><span>PARMAR</span><span>Safety review, never automatic authority.</span><span id="outcome-footer">Human-led</span></footer>
       </div>
+      <aside class="discovery-panel" id="discovery-panel" aria-label="Discovery" aria-hidden="true" hidden>
+        <button id="discovery-close" type="button" aria-label="Close discovery panel">Close</button>
+        <p>Discovery integrations are unavailable.</p>
+      </aside>
+      <button class="discovery-toggle" id="discovery-toggle" type="button" aria-label="Toggle discovery panel" aria-expanded="false" aria-controls="discovery-panel" hidden></button>
       <button class="panel-scrim" id="panel-scrim" type="button" aria-label="Close open panel" tabindex="-1" hidden></button>
     </div>
     <span class="sr-only" id="files-unavailable">File uploads are not available.</span>

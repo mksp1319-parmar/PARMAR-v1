@@ -24,6 +24,7 @@
     cancelFrame,
     createTextNode,
     isCurrent = () => true,
+    onProgress = () => {},
     onComplete = () => {},
   }) {
     if (!visibleElement || !accessibleElement || typeof text !== 'string') {
@@ -73,6 +74,7 @@
       if (nextCharacter > revealedCharacters) {
         textNode.appendData(characters.slice(revealedCharacters, nextCharacter).join(''));
         revealedCharacters = nextCharacter;
+        onProgress();
       }
       if (progress >= 1) {
         textNode.data = text;

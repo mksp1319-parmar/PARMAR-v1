@@ -383,17 +383,16 @@ def test_workspace_toolbar_routes_real_research_through_chat_without_a_fake_work
     for capability in ("Automation and reminders", "Developer and GitHub", "Connected accounts", "Knowledge and documents", "Multimodal input", "Local demo"):
         assert capability in html_source
     assert 'disabled aria-describedby="files-unavailable"' in html_source
-    assert 'id="research-mode" type="checkbox"' in html_source
-    assert 'data-action="research-chat"' in html_source
-    assert "Open Chat with Research enabled" in html_source
-    assert "Enable Research in Chat" in html_source
-    assert "Research uses the configured search provider when available." in html_source
+    assert 'id="research-mode"' not in html_source
+    assert 'data-action="research-chat"' not in html_source
+    assert "Enable Research in Chat" not in html_source
     assert "Research workflow" not in html_source
     assert "Ready for evidence" not in html_source
     assert "discovery-source-list" not in html_source
     assert "discovery-evidence-list" not in html_source
     assert "research_client_error" in app_source
-    assert "researchRequestOption(researchRequested)" in app_source
+    assert "researchRequestOption(researchRequested)" not in app_source
+    assert "renderResearchResult(content, message.analysis)" in app_source
     assert "Research request in progress… Waiting for PARMAR’s response. This is transport status only." in app_source
     assert "metadata-only" in html_source
     assert 'id="section-voki"' in html_source
@@ -413,13 +412,13 @@ def test_workspace_toolbar_routes_real_research_through_chat_without_a_fake_work
     assert "fetch('/api/news'" not in app_source
 
 
-def test_research_mode_is_an_explicit_chat_option_and_resets_for_new_chat():
+def test_chat_does_not_expose_research_mode_or_request_research():
     app_source = (Path(__file__).parents[1] / "interface" / "static" / "app.js").read_text(encoding="utf-8")
     submit = re.search(r"async function submitChatMessage\(\) \{(.*?)\n\}", app_source, re.DOTALL)
     assert submit is not None
     source = submit.group(1)
-    assert "const researchRequested = Boolean(dom.researchMode?.checked);" in source
-    assert "...window.PARMARChatPresentation.researchRequestOption(researchRequested)" in source
+    assert "const researchRequested = false;" in source
+    assert "researchRequestOption" not in source
     assert "const requestId = beginRequest();" in source
     assert "if (requestId === null) return;" in source
 

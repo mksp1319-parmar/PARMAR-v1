@@ -14,6 +14,11 @@ const ACTIVE_CONVERSATION_KEY = 'parmar-active-conversation-v1';
 const MAX_SAVED_MEMORIES = 25;
 const SIDEBAR_DRAWER_BREAKPOINT = 920;
 const DISCOVERY_DRAWER_BREAKPOINT = 1100;
+const chatMessageUiState = new WeakMap();
+const chatMessageMeasurementCallbacks = new WeakMap();
+const chatMessageContentObservers = new WeakMap();
+let chatMessageResizeObserver = null;
+let chatMessageMeasurementFrame = null;
 const PANEL_TRANSITION_MS = 260;
 const PANEL_EDGE_ZONE = 24;
 const PANEL_DIRECTION_LOCK = 10;
@@ -389,6 +394,7 @@ const dom = {
   discoverySections: Array.from(document.querySelectorAll('.discovery-section')),
   panelScrim: document.getElementById('panel-scrim'),
   chatThread: document.getElementById('chat-thread'),
+  chatJumpLatest: document.getElementById('chat-jump-latest'),
   chatInput: document.getElementById('chat-input'),
   chatSubmit: document.getElementById('chat-submit'),
   chatAttachmentButton: document.getElementById('chat-attachment-button'),
@@ -516,6 +522,9 @@ const state = {
   requestInFlight: false,
   chatRevealGeneration: 0,
   chatRevealCancel: null,
+  chatFollowLatest: true,
+  chatPreserveScroll: false,
+  chatSpeakingButton: null,
   chatVoiceInputActive: false,
   chatVoiceStartPending: false,
   vokiInterface: null,
@@ -3668,18 +3677,7 @@ function renderHistory() {
     return;
   }
 
-  let previousGroup = null;
   conversations.forEach((session) => {
-    const timestamp = Number(session.updatedAt || session.createdAt);
-    const group = historyGroupLabel(timestamp);
-    if (group !== previousGroup) {
-      const heading = document.createElement('li');
-      heading.className = 'history-group-label';
-      heading.textContent = group;
-      heading.setAttribute('aria-hidden', 'true');
-      dom.historyList.appendChild(heading);
-      previousGroup = group;
-    }
     const firstUserMessage = session.messages.find((message) => message.role === 'user');
     const title = session.title || firstUserMessage?.text || 'PARMAR response';
     const item = document.createElement('li');
@@ -3692,19 +3690,7 @@ function renderHistory() {
 
     const titleElement = document.createElement('span');
     titleElement.textContent = String(title).slice(0, 56);
-    const dateElement = document.createElement('small');
-    if (state.authMode === 'authenticated') {
-      const updatedAt = Number(session.updatedAt || session.createdAt);
-      dateElement.textContent = Number.isFinite(updatedAt)
-        ? new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(new Date(updatedAt))
-        : 'Server conversation';
-    } else {
-      const updatedAt = Number(session.updatedAt || session.createdAt);
-      dateElement.textContent = Number.isFinite(updatedAt)
-        ? new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(new Date(updatedAt))
-        : 'Saved locally';
-    }
-    button.append(titleElement, dateElement);
+    button.appendChild(titleElement);
     button.disabled = state.historySelectionId === session.id;
     button.addEventListener('click', () => continueConversation(button.dataset.sessionId));
     item.appendChild(button);
@@ -4333,18 +4319,6 @@ async function selectServerConversation(conversationId, { navigateToChat = true 
   }
 }
 
-function historyGroupLabel(timestamp) {
-  if (!Number.isFinite(timestamp)) return 'Earlier';
-  const date = new Date(timestamp);
-  const startOfToday = new Date();
-  startOfToday.setHours(0, 0, 0, 0);
-  const daysOld = Math.floor((startOfToday.getTime() - new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime()) / 86_400_000);
-  if (daysOld <= 0) return 'Today';
-  if (daysOld === 1) return 'Yesterday';
-  if (daysOld < 7) return 'Previous 7 days';
-  return 'Earlier';
-}
-
 function renderReviewEmptyState(container, message) {
   if (!container) return;
   const emptyState = document.createElement(container.tagName === 'UL' ? 'li' : 'p');
@@ -4388,8 +4362,24 @@ function resizeChatInput() {
     dom.chatInput.value = limitedValue;
     dom.chatInput.setSelectionRange(cursor, cursor);
   }
+  const inputStyle = window.getComputedStyle(dom.chatInput);
+  const lineHeight = Number.parseFloat(inputStyle.lineHeight);
+  const verticalPadding = Number.parseFloat(inputStyle.paddingTop)
+    + Number.parseFloat(inputStyle.paddingBottom);
+  const singleLineHeight = Math.max(
+    Number.parseFloat(inputStyle.minHeight),
+    lineHeight + verticalPadding,
+  );
   dom.chatInput.style.height = 'auto';
-  dom.chatInput.style.height = `${Math.min(dom.chatInput.scrollHeight, 180)}px`;
+  dom.chatInput.style.height = `${Math.min(dom.chatInput.scrollHeight, 140)}px`;
+  const composer = dom.chatInput.closest('.chat-composer');
+  if (composer) {
+    const wrapsToMultipleLines = dom.chatInput.value.length > 0
+      && dom.chatInput.scrollHeight > singleLineHeight + 1;
+    composer.dataset.expanded = String(
+      dom.chatInput.value.includes('\n') || wrapsToMultipleLines,
+    );
+  }
   updateChatCharacterCount();
 }
 
@@ -4555,6 +4545,222 @@ function createCopyButton(text) {
   return button;
 }
 
+function getChatMessageUiState(message) {
+  let messageState = chatMessageUiState.get(message);
+  if (!messageState) {
+    messageState = { expanded: false, liked: false, disliked: false };
+    chatMessageUiState.set(message, messageState);
+  }
+  return messageState;
+}
+
+function createMessageActionButton(action, label, iconPath) {
+  const button = document.createElement('button');
+  button.className = 'message-action-button';
+  button.type = 'button';
+  button.dataset.chatAction = action;
+  button.setAttribute('aria-label', label);
+  button.title = label;
+  const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  icon.setAttribute('viewBox', '0 0 24 24');
+  icon.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  path.setAttribute('d', iconPath);
+  icon.appendChild(path);
+  button.append(icon);
+  const accessibleLabel = document.createElement('span');
+  accessibleLabel.className = 'sr-only';
+  accessibleLabel.textContent = label;
+  button.appendChild(accessibleLabel);
+  return button;
+}
+
+async function copyChatResponse(text, button = null) {
+  try {
+    if (!navigator.clipboard?.writeText) throw new Error('Clipboard access is unavailable.');
+    await navigator.clipboard.writeText(text);
+    if (button) {
+      button.dataset.state = 'copied';
+      button.setAttribute('aria-label', 'Response copied');
+      button.title = 'Response copied';
+    }
+    setChatControlStatus('Complete response copied.', 'success');
+  } catch (error) {
+    if (button) {
+      button.dataset.state = 'unavailable';
+      button.setAttribute('aria-label', 'Copy unavailable');
+      button.title = 'Copy unavailable';
+    }
+    setChatControlStatus(error instanceof Error ? error.message : 'The response could not be copied.', 'unavailable');
+  }
+}
+
+async function shareChatResponse(text) {
+  try {
+    if (typeof navigator.share === 'function') {
+      await navigator.share({ text });
+      setChatControlStatus('Response shared.', 'success');
+      return;
+    }
+    await copyChatResponse(text);
+    setChatControlStatus('Native sharing is unavailable; the complete response was copied instead.', 'info');
+  } catch (error) {
+    if (error?.name !== 'AbortError') {
+      setChatControlStatus(error instanceof Error ? error.message : 'The response could not be shared.', 'unavailable');
+    }
+  }
+}
+
+function createAssistantMessageActions(message) {
+  const actions = document.createElement('div');
+  actions.className = 'message-actions';
+  actions.setAttribute('role', 'group');
+  actions.setAttribute('aria-label', 'Assistant message actions');
+  const messageState = getChatMessageUiState(message);
+  const text = String(message.text ?? '');
+
+  const like = createMessageActionButton('like', 'Like', 'M7 10v10H4V10h3Zm3 10h7.2a2 2 0 0 0 1.96-1.6l1.2-6A2 2 0 0 0 17.4 10H13l.6-3.1A2.5 2.5 0 0 0 11.2 4L7 10v10');
+  const dislike = createMessageActionButton('dislike', 'Dislike', 'M7 14V4H4v10h3Zm3-10h7.2a2 2 0 0 1 1.96 1.6l1.2 6A2 2 0 0 1 17.4 14H13l.6 3.1a2.5 2.5 0 0 1-2.4 2.9L7 14V4');
+  const copy = createMessageActionButton('copy', 'Copy', 'M8 8V5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-3M5 8h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2Z');
+  const speaker = createMessageActionButton('speaker', 'Open VOKKI voice', 'M4 10v4h3l4 3V7l-4 3H4Zm11-1a5 5 0 0 1 0 6m2-9a8 8 0 0 1 0 12');
+  const share = createMessageActionButton('share', 'Share', 'M12 16V4m-5 5 5-5 5 5M5 13v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5');
+  const moreWrap = document.createElement('div');
+  moreWrap.className = 'message-more-wrap';
+  const more = createMessageActionButton('more', 'More', 'M5 12h.01M12 12h.01M19 12h.01');
+  more.setAttribute('aria-haspopup', 'menu');
+  more.setAttribute('aria-expanded', 'false');
+  const menu = document.createElement('div');
+  menu.className = 'message-more-menu';
+  menu.setAttribute('role', 'menu');
+  menu.setAttribute('aria-label', 'More message actions');
+  menu.hidden = true;
+
+  const addMenuAction = (label, callback) => {
+    const item = document.createElement('button');
+    item.className = 'message-more-menu-item';
+    item.type = 'button';
+    item.setAttribute('role', 'menuitem');
+    item.textContent = label;
+    item.addEventListener('click', () => {
+      menu.hidden = true;
+      more.setAttribute('aria-expanded', 'false');
+      callback();
+    });
+    menu.appendChild(item);
+  };
+  addMenuAction('Copy response', () => copyChatResponse(text, copy));
+  addMenuAction('Share response', () => { void shareChatResponse(text); });
+  moreWrap.append(more, menu);
+
+  like.setAttribute('aria-pressed', String(messageState.liked));
+  dislike.setAttribute('aria-pressed', String(messageState.disliked));
+  like.dataset.state = messageState.liked ? 'selected' : 'idle';
+  dislike.dataset.state = messageState.disliked ? 'selected' : 'idle';
+  like.addEventListener('click', () => {
+    messageState.liked = !messageState.liked;
+    if (messageState.liked) messageState.disliked = false;
+    like.setAttribute('aria-pressed', String(messageState.liked));
+    dislike.setAttribute('aria-pressed', String(messageState.disliked));
+    like.dataset.state = messageState.liked ? 'selected' : 'idle';
+    dislike.dataset.state = messageState.disliked ? 'selected' : 'idle';
+  });
+  dislike.addEventListener('click', () => {
+    messageState.disliked = !messageState.disliked;
+    if (messageState.disliked) messageState.liked = false;
+    dislike.setAttribute('aria-pressed', String(messageState.disliked));
+    like.setAttribute('aria-pressed', String(messageState.liked));
+    dislike.dataset.state = messageState.disliked ? 'selected' : 'idle';
+    like.dataset.state = messageState.liked ? 'selected' : 'idle';
+  });
+  copy.addEventListener('click', () => { void copyChatResponse(text, copy); });
+  speaker.addEventListener('click', () => {
+    setChatControlStatus('Opening the dedicated VOKKI voice workspace. Speech remains owned by VOKKI.', 'info');
+    selectSection('voki', 'voki');
+  });
+  share.addEventListener('click', () => { void shareChatResponse(text); });
+  more.addEventListener('click', () => {
+    const willOpen = menu.hidden;
+    menu.hidden = !willOpen;
+    more.setAttribute('aria-expanded', String(willOpen));
+    if (willOpen) menu.querySelector('[role="menuitem"]')?.focus();
+  });
+  actions.append(like, dislike, copy, speaker, share, moreWrap);
+  return actions;
+}
+
+function addExpandableMessageControl(bubble, message, followLatest = false) {
+  const expand = document.createElement('button');
+  expand.className = 'message-expand';
+  expand.type = 'button';
+  expand.textContent = 'Show more';
+  expand.setAttribute('aria-expanded', 'false');
+  expand.hidden = true;
+  const messageState = getChatMessageUiState(message);
+  const measureOverflow = () => {
+    if (!bubble.isConnected) return;
+    bubble.classList.add('message-bubble-clamped');
+    const hasOverflow = bubble.scrollHeight > bubble.clientHeight + 1;
+    bubble.classList.toggle('message-bubble-clamped', !messageState.expanded && hasOverflow);
+    expand.hidden = !hasOverflow;
+    expand.textContent = messageState.expanded ? 'Show less' : 'Show more';
+    expand.setAttribute('aria-expanded', String(messageState.expanded));
+  };
+  chatMessageMeasurementCallbacks.set(expand, measureOverflow);
+  if (typeof window.MutationObserver === 'function') {
+    const contentObserver = new window.MutationObserver(scheduleExpandableMessageMeasurements);
+    contentObserver.observe(bubble, { childList: true, characterData: true, subtree: true });
+    chatMessageContentObservers.set(bubble, contentObserver);
+  }
+  if (typeof window.ResizeObserver === 'function') {
+    chatMessageResizeObserver ??= new window.ResizeObserver(scheduleExpandableMessageMeasurements);
+    if (bubble.parentElement) chatMessageResizeObserver.observe(bubble.parentElement);
+  }
+  expand.addEventListener('click', () => {
+    const shouldFollowLatest = chatIsNearLatest();
+    state.chatFollowLatest = shouldFollowLatest;
+    messageState.expanded = !messageState.expanded;
+    bubble.classList.toggle('message-bubble-clamped', !messageState.expanded);
+    expand.textContent = messageState.expanded ? 'Show less' : 'Show more';
+    expand.setAttribute('aria-expanded', String(messageState.expanded));
+    if (followLatest && shouldFollowLatest) scrollChatToLatest(false);
+    scheduleExpandableMessageMeasurements();
+  });
+  window.requestAnimationFrame(measureOverflow);
+  return expand;
+}
+
+function scheduleExpandableMessageMeasurements() {
+  if (chatMessageMeasurementFrame !== null) return;
+  chatMessageMeasurementFrame = window.requestAnimationFrame(() => {
+    chatMessageMeasurementFrame = null;
+    dom.chatThread?.querySelectorAll('.message-expand').forEach((button) => {
+      chatMessageMeasurementCallbacks.get(button)?.();
+    });
+  });
+}
+
+function chatIsNearLatest() {
+  if (!dom.chatThread) return true;
+  return dom.chatThread.scrollHeight - dom.chatThread.scrollTop - dom.chatThread.clientHeight < 72;
+}
+
+function updateChatJumpButton() {
+  if (!dom.chatJumpLatest) return;
+  const shouldShow = Boolean(dom.chatThread?.childElementCount)
+    && !chatIsNearLatest();
+  dom.chatJumpLatest.hidden = !shouldShow;
+}
+
+function scrollChatToLatest(smooth = false) {
+  if (!dom.chatThread) return;
+  state.chatFollowLatest = true;
+  dom.chatThread.scrollTo({
+    top: dom.chatThread.scrollHeight,
+    behavior: smooth && !motionIsReduced() ? 'smooth' : 'auto',
+  });
+  window.requestAnimationFrame(updateChatJumpButton);
+}
+
 function cancelChatResponseReveal() {
   state.chatRevealGeneration += 1;
   state.chatRevealCancel?.();
@@ -4584,18 +4790,29 @@ function appendWaitingIndicator(researchRequested = false) {
   content.appendChild(bubble);
   message.append(avatar, content);
   dom.chatThread?.appendChild(message);
-  if (dom.chatThread) dom.chatThread.scrollTop = dom.chatThread.scrollHeight;
+  if (state.chatFollowLatest) scrollChatToLatest(false);
+  updateChatJumpButton();
   return message;
 }
 
 function renderSessionMessages(animateLatest = false, revealLatestAssistant = false) {
   if (!dom.chatThread) return;
+  chatMessageResizeObserver?.disconnect();
+  dom.chatThread.querySelectorAll('.message-bubble').forEach((bubble) => {
+    chatMessageContentObservers.get(bubble)?.disconnect();
+  });
+  const previousScrollTop = dom.chatThread.scrollTop;
+  const preserveScroll = state.chatPreserveScroll;
+  state.chatPreserveScroll = false;
+  const shouldFollowLatest = !preserveScroll || chatIsNearLatest();
   cancelChatResponseReveal();
   const session = state.sessions.find((entry) => entry.id === state.currentSessionId);
   dom.chatThread.replaceChildren();
 
   if (!session || !session.messages.length) {
     renderEmptyChatState();
+    state.chatFollowLatest = true;
+    updateChatJumpButton();
     return;
   }
 
@@ -4615,14 +4832,6 @@ function renderSessionMessages(animateLatest = false, revealLatestAssistant = fa
 
     const content = document.createElement('div');
     content.className = 'message-content';
-    const meta = document.createElement('div');
-    meta.className = 'message-meta';
-    if (message.timestamp && Number.isFinite(Date.parse(message.timestamp))) {
-      const time = document.createElement('time');
-      time.dateTime = message.timestamp;
-      time.textContent = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).format(new Date(message.timestamp));
-      meta.appendChild(time);
-    }
 
     const bubble = document.createElement('div');
     bubble.className = 'message-bubble';
@@ -4640,7 +4849,13 @@ function renderSessionMessages(animateLatest = false, revealLatestAssistant = fa
         visibleElement: visibleText,
         accessibleElement: accessibleText,
         text: String(message.text ?? ''),
-        complete: () => visibleText.replaceChildren(window.PARMARChatMarkdown.render(message.text)),
+        complete: () => {
+          bubble.replaceChildren(window.PARMARChatMarkdown.render(message.text));
+          const expand = addExpandableMessageControl(bubble, message, true);
+          content.append(expand, createAssistantMessageActions(message, bubble));
+          if (state.chatFollowLatest) scrollChatToLatest(false);
+          updateChatJumpButton();
+        },
       };
     } else {
       bubble.appendChild(window.PARMARChatMarkdown.render(String(message.text ?? '')));
@@ -4658,17 +4873,28 @@ function renderSessionMessages(animateLatest = false, revealLatestAssistant = fa
       window.PARMARChatPresentation?.renderResearchResult(content, message.analysis);
     }
 
-    const actions = document.createElement('div');
-    actions.className = 'message-actions';
-    actions.appendChild(createCopyButton(String(message.text ?? '')));
-
-    if (meta.firstChild) content.appendChild(meta);
-    content.append(bubble, actions);
+    content.appendChild(bubble);
+    if (!revealThisMessage) {
+      if (role === 'assistant') {
+        content.append(
+          addExpandableMessageControl(bubble, message, true),
+          createAssistantMessageActions(message, bubble),
+        );
+      } else {
+        const actions = document.createElement('div');
+        actions.className = 'message-actions';
+        actions.appendChild(createCopyButton(String(message.text ?? '')));
+        content.appendChild(actions);
+      }
+    }
     wrapper.append(avatar, content);
     dom.chatThread.appendChild(wrapper);
   });
 
-  dom.chatThread.scrollTop = dom.chatThread.scrollHeight;
+  state.chatFollowLatest = shouldFollowLatest;
+  if (shouldFollowLatest) scrollChatToLatest(false);
+  else dom.chatThread.scrollTop = previousScrollTop;
+  updateChatJumpButton();
   if (revealTargets) {
     const revealGeneration = state.chatRevealGeneration;
     state.chatRevealCancel = window.PARMARChatPresentation.startProgressiveReveal({
@@ -4678,6 +4904,9 @@ function renderSessionMessages(animateLatest = false, revealLatestAssistant = fa
         state.chatRevealGeneration === revealGeneration
         && dom.chatThread.contains(revealTargets.visibleElement)
       ),
+      onProgress: () => {
+        if (state.chatFollowLatest) scrollChatToLatest(false);
+      },
       onComplete: () => {
         revealTargets.complete();
         if (state.chatRevealGeneration === revealGeneration) state.chatRevealCancel = null;
@@ -4715,6 +4944,7 @@ function appendMessageToSession(sessionId, role, text, analysis) {
   if (session.id === state.currentSessionId) {
     const releasedAssistant = role === 'assistant'
       && window.PARMARChatPresentation?.isAuthoritativelyReleased(analysis);
+    state.chatPreserveScroll = true;
     renderSessionMessages(true, Boolean(releasedAssistant));
   }
   return true;
@@ -5873,6 +6103,49 @@ function bindEvents() {
     dom.chatInput.addEventListener('input', resizeChatInput);
     dom.chatInput.addEventListener('input', rememberCurrentChatDraft);
   }
+
+  dom.chatJumpLatest?.addEventListener('click', () => scrollChatToLatest(true));
+  dom.chatThread?.addEventListener('scroll', () => {
+    state.chatFollowLatest = chatIsNearLatest();
+    updateChatJumpButton();
+  }, { passive: true });
+  if (dom.chatThread && typeof window.ResizeObserver === 'function') {
+    new window.ResizeObserver(updateChatJumpButton).observe(dom.chatThread);
+    const composer = dom.chatInput?.closest('.chat-composer');
+    if (composer) {
+      new window.ResizeObserver(() => {
+        dom.chatThread.style.setProperty('--chat-composer-clearance', `${composer.offsetHeight + 24}px`);
+        updateChatJumpButton();
+      }).observe(composer);
+    }
+  }
+  window.addEventListener('resize', updateChatJumpButton, { passive: true });
+  window.addEventListener('resize', scheduleExpandableMessageMeasurements, { passive: true });
+  document.fonts?.addEventListener('loadingdone', scheduleExpandableMessageMeasurements);
+  if (document.fonts?.ready) {
+    void document.fonts.ready.then(scheduleExpandableMessageMeasurements);
+  }
+  document.addEventListener('click', (event) => {
+    if (event.target instanceof Element && event.target.closest('.message-more-wrap')) return;
+    dom.chatThread?.querySelectorAll('.message-more-menu:not([hidden])').forEach((menu) => {
+      menu.hidden = true;
+      menu.closest('.message-more-wrap')
+        ?.querySelector('[data-chat-action="more"]')
+        ?.setAttribute('aria-expanded', 'false');
+    });
+  });
+  dom.chatThread?.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') return;
+    const menu = event.target instanceof Element
+      ? event.target.closest('.message-more-menu')
+      : null;
+    if (!menu) return;
+    menu.hidden = true;
+    const more = menu.closest('.message-more-wrap')?.querySelector('[data-chat-action="more"]');
+    more?.setAttribute('aria-expanded', 'false');
+    more?.focus();
+    event.stopPropagation();
+  });
 
   dom.chatAttachmentButton?.addEventListener('click', () => {
     setChatControlStatus('File attachments are unavailable in this build. No file was selected or uploaded.', 'unavailable');
