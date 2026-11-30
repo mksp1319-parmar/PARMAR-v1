@@ -16,6 +16,7 @@ from PARMAR.conversations import (
     MAX_CONVERSATIONS_PER_USER,
     MAX_MESSAGE_LENGTH,
     MAX_MESSAGES_PER_CONVERSATION,
+    MAX_PROMPT_WORDS,
 )
 from PARMAR.identity import LocalDemoPrincipalResolver
 from PARMAR.identity_store import SQLiteIdentityRepository
@@ -1116,6 +1117,29 @@ def test_chat_rejects_oversized_message_before_provider_or_conversation_creation
     )
 
     assert errors == [(413, "Chat message exceeds the conversation storage limit")]
+    assert repositories._conversations == {}
+
+
+def test_chat_rejects_more_than_10000_words_before_provider_or_conversation_creation(
+    monkeypatch,
+    repositories,
+    authenticated_user,
+):
+    class UnexpectedChatService:
+        def __init__(self, external_authorization=None):
+            pass
+
+        def respond(self, *_args, **_kwargs):
+            pytest.fail("An oversized prompt reached the provider flow")
+
+    monkeypatch.setattr(futuristic_app, "ChatService", UnexpectedChatService)
+    _request, _response, errors = send_chat(
+        monkeypatch,
+        {"message": " ".join(["word"] * (MAX_PROMPT_WORDS + 1))},
+        authenticated=authenticated_user,
+    )
+
+    assert errors == [(413, "Chat message exceeds the 10,000-word limit")]
     assert repositories._conversations == {}
 
 

@@ -268,11 +268,7 @@ def test_voki_and_chat_share_server_selected_conversation_without_history_replay
     app_source = app_path.read_text(encoding="utf-8")
     html_source = html_path.read_text(encoding="utf-8")
     voki_source = voki_path.read_text(encoding="utf-8")
-    new_chat = re.search(
-        r"dom\.newSessionBtn\.addEventListener\('click', \(\) => \{(.*?)\n\s*\}\);",
-        app_source,
-        re.DOTALL,
-    )
+    new_chat = re.search(r"function startNewChat\(\) \{(.*?)\n\}", app_source, re.DOTALL)
     restore = re.search(
         r"async function refreshServerConversationHistory\([^)]*\) \{(.*?)\n\}",
         app_source,
@@ -384,14 +380,20 @@ def test_workspace_toolbar_routes_real_research_through_chat_without_a_fake_work
         assert capability in html_source
     assert 'disabled aria-describedby="files-unavailable"' in html_source
     assert 'id="research-mode"' not in html_source
-    assert 'data-action="research-chat"' not in html_source
+    assert 'data-action="research-chat"' in html_source
     assert "Enable Research in Chat" not in html_source
     assert "Research workflow" not in html_source
+    assert 'id="chat-tools-menu"' in html_source
+    assert 'id="chat-tool-web-search"' in html_source
+    assert 'data-chat-tool="deep-research"' in html_source
+    assert 'data-chat-tool="ai-agents"' in html_source
     assert "Ready for evidence" not in html_source
     assert "discovery-source-list" not in html_source
     assert "discovery-evidence-list" not in html_source
     assert "research_client_error" in app_source
     assert "researchRequestOption(researchRequested)" not in app_source
+    assert "const researchRequested = state.selectedChatTools.has('web-search');" in app_source
+    assert "...(researchRequested ? { research: true } : {})" in app_source
     assert "renderResearchResult(content, message.analysis)" in app_source
     assert "Research request in progress… Waiting for PARMAR’s response. This is transport status only." in app_source
     assert "metadata-only" in html_source
@@ -412,23 +414,20 @@ def test_workspace_toolbar_routes_real_research_through_chat_without_a_fake_work
     assert "fetch('/api/news'" not in app_source
 
 
-def test_chat_does_not_expose_research_mode_or_request_research():
+def test_chat_search_is_an_explicit_universal_tool_selection():
     app_source = (Path(__file__).parents[1] / "interface" / "static" / "app.js").read_text(encoding="utf-8")
     submit = re.search(r"async function submitChatMessage\(\) \{(.*?)\n\}", app_source, re.DOTALL)
     assert submit is not None
     source = submit.group(1)
-    assert "const researchRequested = false;" in source
+    assert "const researchRequested = state.selectedChatTools.has('web-search');" in source
+    assert "...(researchRequested ? { research: true } : {})" in source
     assert "researchRequestOption" not in source
     assert "const requestId = beginRequest();" in source
     assert "if (requestId === null) return;" in source
 
-    new_chat = re.search(
-        r"if \(dom\.newSessionBtn\) \{\s*dom\.newSessionBtn\.addEventListener\('click', \(\) => \{(.*?)\n\s*\}\);",
-        app_source,
-        re.DOTALL,
-    )
+    new_chat = re.search(r"function startNewChat\(\) \{(.*?)\n\}", app_source, re.DOTALL)
     assert new_chat is not None
-    assert "if (dom.researchMode) dom.researchMode.checked = false;" in new_chat.group(1)
+    assert "state.selectedChatTools.clear();" in new_chat.group(1)
 
 
 def test_drawer_state_is_accessible_and_independent_from_voki_lifecycle():
@@ -505,7 +504,7 @@ def test_chat_release_guard_copy_and_reveal_cancellation_are_integrated():
     cancel = re.search(r"function cancelChatResponseReveal\(\) \{(.*?)\n\}", app_source, re.DOTALL)
     submit = re.search(r"async function submitChatMessage\(\) \{(.*?)\n\}", app_source, re.DOTALL)
     append = re.search(r"function appendMessageToSession\(sessionId, role, text, analysis\) \{(.*?)\n\}", app_source, re.DOTALL)
-    new_chat = re.search(r"if \(dom\.newSessionBtn\) \{(.*?)\n\s*\}", app_source, re.DOTALL)
+    new_chat = re.search(r"function startNewChat\(\) \{(.*?)\n\}", app_source, re.DOTALL)
     continue_conversation = re.search(r"function continueConversation\([^)]*\) \{(.*?)\n\}", app_source, re.DOTALL)
     server_conversation = re.search(r"async function selectServerConversation\([^)]*\) \{(.*?)\n\}", app_source, re.DOTALL)
     assert render and cancel and submit and append and new_chat and continue_conversation and server_conversation
@@ -535,13 +534,17 @@ def test_chat_release_guard_copy_and_reveal_cancellation_are_integrated():
 
 def test_chat_composer_keyboard_and_duplicate_request_guards_remain():
     app_source = (Path(__file__).parents[1] / "interface" / "static" / "app.js").read_text(encoding="utf-8")
-    events = re.search(r"if \(dom\.chatSubmit\) \{(.*?)\n\s*if \(dom\.memoryEnabledToggle\)", app_source, re.DOTALL)
+    keyboard = re.search(
+        r"dom\.chatInput\.addEventListener\('keydown', \(event\) => \{(.*?)\n\s*\}\);",
+        app_source,
+        re.DOTALL,
+    )
     request = re.search(r"function beginRequest\(\) \{(.*?)\n\}", app_source, re.DOTALL)
     submit = re.search(r"async function submitChatMessage\(\) \{(.*?)\n\}", app_source, re.DOTALL)
-    assert events and request and submit
-    assert "event.key === 'Enter' && !event.shiftKey && !event.isComposing" in events.group(1)
-    assert "event.preventDefault()" in events.group(1)
-    assert "dom.chatInput.addEventListener('input', resizeChatInput)" in events.group(1)
+    assert keyboard and request and submit
+    assert "event.key === 'Enter' && !event.shiftKey && !event.isComposing" in keyboard.group(1)
+    assert "event.preventDefault()" in keyboard.group(1)
+    assert "dom.chatInput.addEventListener('input', resizeChatInput)" in app_source
     assert "state.requestInFlight" in request.group(1)
     assert "if (requestId === null) return;" in submit.group(1)
 
@@ -574,7 +577,7 @@ def test_vokki_identity_uses_real_lifecycle_and_not_a_speaking_orb_for_local_dem
     assert "setLifecycle(lifecycleState)" in avatar_source
 
 
-def test_history_filter_and_groups_use_only_loaded_owned_conversations():
+def test_history_filter_uses_only_loaded_owned_conversations():
     app_source = (Path(__file__).parents[1] / "interface" / "static" / "app.js").read_text(encoding="utf-8")
     html_source = (Path(__file__).parents[1] / "interface" / "static" / "index.html").read_text(encoding="utf-8")
     render = re.search(r"function renderHistory\(\) \{(.*?)\n\}", app_source, re.DOTALL)
@@ -583,7 +586,6 @@ def test_history_filter_and_groups_use_only_loaded_owned_conversations():
     assert 'id="history-filter"' in html_source
     assert "state.serverConversationIds.has(session.id)" in render.group(1)
     assert "session.messages.some((message) => String(message.text || '').toLocaleLowerCase().includes(query))" in render.group(1)
-    assert "historyGroupLabel(timestamp)" in render.group(1)
     assert "No loaded conversations match this filter." in render.group(1)
     assert "apiRequest" not in render.group(1)
 

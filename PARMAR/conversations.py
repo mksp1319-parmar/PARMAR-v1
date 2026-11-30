@@ -7,6 +7,7 @@ import os
 import re
 import sqlite3
 import threading
+import unicodedata
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
@@ -26,11 +27,30 @@ from PARMAR.research.models import (
 MAX_CONVERSATIONS_PER_USER = 50
 MAX_TOTAL_CONVERSATIONS = 10_000
 MAX_MESSAGES_PER_CONVERSATION = 100
-MAX_MESSAGE_LENGTH = 4_000
-MAX_CONVERSATION_CHARACTERS = 50_000
+MAX_PROMPT_WORDS = 10_000
+MAX_MESSAGE_LENGTH = 100_000
+MAX_CONVERSATION_CHARACTERS = 2_000_000
 MAX_TOTAL_STORED_MESSAGE_CHARACTERS = 50_000_000
 MAX_CONVERSATION_TITLE_LENGTH = 56
 MAX_RESEARCH_ENVELOPE_BYTES = 128 * 1024
+
+
+def count_prompt_words(value: str) -> int:
+    """Count Unicode letter/number runs as words, matching the Chat frontend."""
+    if not isinstance(value, str):
+        return 0
+    count = 0
+    in_word = False
+    for character in value:
+        category = unicodedata.category(character)
+        is_word_character = category[0] in {"L", "N"} or category in {"Mn", "Mc", "Me"}
+        if is_word_character:
+            if not in_word:
+                count += 1
+                in_word = True
+        else:
+            in_word = False
+    return count
 
 
 def _serialize_research(result: ResearchResult) -> str:

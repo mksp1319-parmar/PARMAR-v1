@@ -332,6 +332,7 @@ const dom = {
   settingsPanels: Array.from(document.querySelectorAll('[data-settings-panel]')),
   settingsSection: document.getElementById('section-settings'),
   settingsHomeView: document.getElementById('settings-home-view'),
+  settingsHomeBack: document.getElementById('settings-home-back'),
   settingsDetailView: document.getElementById('settings-detail-view'),
   settingsPageTitle: document.getElementById('settings-page-title'),
   settingsPageDescription: document.getElementById('settings-page-description'),
@@ -355,10 +356,11 @@ const dom = {
   chatHistoryToggle: document.getElementById('chat-history-toggle'),
   chatHistoryClose: document.getElementById('chat-history-close'),
   chatHistoryScrim: document.getElementById('chat-history-scrim'),
+  chatNewSessionButton: document.getElementById('chat-new-session-button'),
+  sidebarNewChatButton: document.getElementById('sidebar-new-chat-button'),
   chatAvailabilityNote: document.getElementById('chat-availability-note'),
   chatModeBadge: document.getElementById('chat-mode-badge'),
   chatKeyboardHint: document.getElementById('chat-keyboard-hint'),
-  chatCharacterCount: document.getElementById('chat-character-count'),
   historyStatus: document.getElementById('history-status'),
   homeContinueList: document.getElementById('home-continue-list'),
   homeAttention: document.getElementById('home-attention'),
@@ -396,11 +398,12 @@ const dom = {
   chatThread: document.getElementById('chat-thread'),
   chatJumpLatest: document.getElementById('chat-jump-latest'),
   chatInput: document.getElementById('chat-input'),
+  chatSelectedTools: document.getElementById('chat-selected-tools'),
+  chatToolsMenu: document.getElementById('chat-tools-menu'),
   chatSubmit: document.getElementById('chat-submit'),
   chatAttachmentButton: document.getElementById('chat-attachment-button'),
   chatMicrophoneButton: document.getElementById('chat-microphone-button'),
   chatControlStatus: document.getElementById('chat-control-status'),
-  researchMode: document.getElementById('research-mode'),
   memoryEnabledToggle: document.getElementById('memory-enabled-toggle'),
   memoryEnabledLabel: document.getElementById('memory-enabled-label'),
   memoryEnabledDescription: document.getElementById('memory-enabled-description'),
@@ -493,6 +496,7 @@ const state = {
   chatHistoryCompactViewport: null,
   chatDrafts: new Map(),
   newChatDraft: '',
+  selectedChatTools: new Set(),
   chatTransportError: false,
   historyQuery: '',
   conversationId: null,
@@ -520,6 +524,12 @@ const state = {
   pendingApprovalId: null,
   requestSequence: 0,
   requestInFlight: false,
+  chatAbortController: null,
+  chatGenerationActive: false,
+  chatGenerationRequestId: null,
+  chatStopRequested: false,
+  newChatActionInProgress: false,
+  lastNewChatActionAt: 0,
   chatRevealGeneration: 0,
   chatRevealCancel: null,
   chatFollowLatest: true,
@@ -1366,15 +1376,17 @@ function setRequestPending(pending) {
     dom.analyzeBtn,
     dom.chatSubmit,
     dom.chatMicrophoneButton,
-    dom.researchMode,
     ...document.querySelectorAll('[data-voki-submit], [data-voki-decision]'),
     ...document.querySelectorAll('.approval-actions button'),
   ].filter(Boolean);
   controls.forEach((control) => {
-    control.disabled = pending;
+    control.disabled = control === dom.chatSubmit
+      ? (pending && !state.chatGenerationActive)
+      : pending;
     control.setAttribute('aria-busy', String(pending));
   });
   document.body.dataset.requestPending = String(pending);
+  renderChatSendState();
   renderChatAvailability();
   renderHome();
 }
@@ -1389,10 +1401,21 @@ function beginRequest() {
 
 function finishRequest(requestId) {
   if (requestId !== state.requestSequence) return;
+  if (state.chatGenerationRequestId === requestId) {
+    state.chatGenerationActive = false;
+    state.chatGenerationRequestId = null;
+    state.chatAbortController = null;
+    state.chatStopRequested = false;
+  }
   setRequestPending(false);
 }
 
 function invalidatePendingRequest() {
+  state.chatAbortController?.abort();
+  state.chatAbortController = null;
+  state.chatGenerationActive = false;
+  state.chatGenerationRequestId = null;
+  state.chatStopRequested = false;
   state.requestSequence += 1;
   setRequestPending(false);
 }
@@ -1566,8 +1589,12 @@ function renderChatAvailability() {
     dom.chatAvailabilityNote.textContent = status.message;
   }
 
-  const chatEnabled = state.authMode === 'anonymous' && online && !state.requestInFlight;
-  if (dom.chatSubmit) dom.chatSubmit.disabled = !chatEnabled;
+  const chatEnabled = state.authMode === 'anonymous' && online;
+  if (dom.chatSubmit) {
+    dom.chatSubmit.disabled = state.chatGenerationActive
+      ? state.chatStopRequested
+      : !chatEnabled || state.requestInFlight;
+  }
   if (dom.chatMicrophoneButton) dom.chatMicrophoneButton.disabled = !chatEnabled;
   dom.chatSubmit?.removeAttribute('aria-describedby');
   if (dom.chatModeBadge) dom.chatModeBadge.dataset.state = status.state;
@@ -2753,7 +2780,12 @@ function navigateWorkspaceAction(button) {
     return;
   }
   if (button.dataset.action === 'research-chat') {
-    if (dom.researchMode) dom.researchMode.checked = true;
+    state.selectedChatTools.add('web-search');
+    renderChatToolChips();
+    setChatControlStatus(
+      'Web Search is selected. PARMAR will apply the configured research service and its authorization checks.',
+      'info',
+    );
     if (button.dataset.navKey) selectSection('chat', button.dataset.navKey);
     else selectSection('chat');
     closeWorkspacePanel('right');
@@ -2882,6 +2914,15 @@ function openSettingsHome() {
     writeSettingsHistory(null, { replace: true });
   }
   showSettingsHome({ focus: true, restoreScroll: true });
+}
+
+function leaveSettingsHome() {
+  const historyState = window.history.state;
+  if (historyState?.parmarSettingsRoute && typeof historyState.settingsReturnSection === 'string') {
+    window.history.back();
+    return;
+  }
+  selectSection('home');
 }
 
 function restoreSettingsRoute(event) {
@@ -4355,9 +4396,8 @@ function resetReviewState(message = 'PARMAR is ready for a request.') {
 
 function resizeChatInput() {
   if (!dom.chatInput) return;
-  const characters = Array.from(dom.chatInput.value);
-  if (characters.length > 4000) {
-    const limitedValue = characters.slice(0, 4000).join('');
+  const limitedValue = truncateChatPrompt(dom.chatInput.value);
+  if (limitedValue !== dom.chatInput.value) {
     const cursor = Math.min(dom.chatInput.selectionStart, limitedValue.length);
     dom.chatInput.value = limitedValue;
     dom.chatInput.setSelectionRange(cursor, cursor);
@@ -4371,23 +4411,66 @@ function resizeChatInput() {
     lineHeight + verticalPadding,
   );
   dom.chatInput.style.height = 'auto';
-  dom.chatInput.style.height = `${Math.min(dom.chatInput.scrollHeight, 140)}px`;
+  const naturalHeight = dom.chatInput.scrollHeight;
+  dom.chatInput.style.height = `${Math.min(naturalHeight, 100)}px`;
   const composer = dom.chatInput.closest('.chat-composer');
   if (composer) {
+    dom.chatInput.scrollTop = 0;
     const wrapsToMultipleLines = dom.chatInput.value.length > 0
-      && dom.chatInput.scrollHeight > singleLineHeight + 1;
+      && naturalHeight > singleLineHeight + lineHeight * 0.75;
     composer.dataset.expanded = String(
       dom.chatInput.value.includes('\n') || wrapsToMultipleLines,
     );
   }
-  updateChatCharacterCount();
 }
 
-function updateChatCharacterCount() {
-  if (!dom.chatInput || !dom.chatCharacterCount) return;
-  const length = Array.from(dom.chatInput.value).length;
-  dom.chatCharacterCount.textContent = `${length.toLocaleString()} / 4,000`;
-  dom.chatCharacterCount.dataset.state = length >= 3900 ? 'near-limit' : 'normal';
+
+const CHAT_WORD_LIMIT = 10000;
+
+// A word is a maximal Unicode letter, mark, or number run; punctuation separates words.
+function countChatPromptWords(value) {
+  if (typeof value !== 'string' || !value) return 0;
+  const matches = value.match(/[\p{L}\p{M}\p{N}]+/gu);
+  return matches ? matches.length : 0;
+}
+
+function truncateChatPrompt(value) {
+  if (typeof value !== 'string') return '';
+  if (countChatPromptWords(value) <= CHAT_WORD_LIMIT) return value;
+  const matches = Array.from(value.matchAll(/[\p{L}\p{M}\p{N}]+/gu));
+  if (matches.length <= CHAT_WORD_LIMIT) return value;
+  const boundary = matches[CHAT_WORD_LIMIT - 1];
+  return value.slice(0, boundary.index + boundary[0].length);
+}
+
+function renderChatSendState() {
+  if (!dom.chatSubmit) return;
+  if (state.chatGenerationActive) {
+    dom.chatSubmit.dataset.generation = 'active';
+    dom.chatSubmit.disabled = state.chatStopRequested;
+    dom.chatSubmit.setAttribute('aria-label', state.chatStopRequested ? 'Stopping generation' : 'Stop generation');
+    dom.chatSubmit.title = state.chatStopRequested ? 'Stopping generation' : 'Stop generation';
+    dom.chatSubmit.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="1.5"/></svg>';
+  } else {
+    dom.chatSubmit.dataset.generation = 'idle';
+    dom.chatSubmit.setAttribute('aria-label', 'Send message');
+    dom.chatSubmit.title = 'Send message';
+    dom.chatSubmit.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 23.1V.9M.9 12 12 .9l11.1 11.1"/></svg>';
+  }
+}
+
+function stopChatGeneration() {
+  if (!state.chatGenerationActive) return;
+  if (!state.chatAbortController) {
+    state.chatStopRequested = true;
+    renderChatSendState();
+    setChatControlStatus('This browser cannot cancel the active request. PARMAR may still finish processing it.', 'unavailable');
+    return;
+  }
+  state.chatStopRequested = true;
+  state.chatAbortController.abort();
+  renderChatSendState();
+  setChatControlStatus('Cancellation requested. Waiting for the active request to stop.', 'info');
 }
 
 function setChatControlStatus(message, status = 'info') {
@@ -4395,6 +4478,137 @@ function setChatControlStatus(message, status = 'info') {
   dom.chatControlStatus.textContent = message;
   dom.chatControlStatus.hidden = !message;
   dom.chatControlStatus.dataset.state = status;
+}
+
+function updateChatKeyboardInset() {
+  const composer = dom.chatInput?.closest('.chat-composer');
+  if (!composer || !window.visualViewport) return;
+  const visibleBottom = window.visualViewport.offsetTop + window.visualViewport.height;
+  const inset = Math.max(0, window.innerHeight - visibleBottom);
+  composer.style.setProperty('--chat-keyboard-inset', `${Math.round(inset)}px`);
+}
+
+function renderChatToolChips() {
+  const container = dom.chatSelectedTools;
+  if (!container) return;
+  const chipLabels = { 'web-search': 'Web Search' };
+  const chips = Array.from(state.selectedChatTools, (tool) => {
+    const label = chipLabels[tool];
+    if (!label) return null;
+    const chip = document.createElement('span');
+    chip.className = 'chat-tool-chip';
+    const text = document.createElement('span');
+    text.textContent = label;
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'chat-tool-chip-remove';
+    remove.setAttribute('aria-label', `Remove ${label} tool`);
+    remove.title = `Remove ${label}`;
+    remove.textContent = '×';
+    remove.addEventListener('click', () => {
+      state.selectedChatTools.delete(tool);
+      renderChatToolChips();
+      setChatControlStatus(`${label} removed from the Chat request.`, 'info');
+      dom.chatInput?.focus({ preventScroll: true });
+    });
+    chip.append(text, remove);
+    return chip;
+  }).filter(Boolean);
+  container.replaceChildren(...chips);
+  container.hidden = chips.length === 0;
+  dom.chatToolsMenu?.querySelector('[data-chat-tool="web-search"]')
+    ?.setAttribute('aria-pressed', String(state.selectedChatTools.has('web-search')));
+}
+
+function setChatToolsMenuOpen(open, { focusFirst = false, restoreFocus = false } = {}) {
+  const menu = dom.chatToolsMenu;
+  const trigger = dom.chatAttachmentButton;
+  if (!menu || !trigger) return;
+  menu.hidden = !open;
+  menu.inert = !open;
+  trigger.setAttribute('aria-expanded', String(open));
+  if (open && focusFirst) {
+    window.requestAnimationFrame(() => menu.querySelector('[data-chat-tool]')?.focus());
+  } else if (!open && restoreFocus) {
+    trigger.focus({ preventScroll: true });
+  }
+}
+
+function moveChatToolsMenuFocus(event) {
+  const menu = dom.chatToolsMenu;
+  if (!menu || menu.hidden) return;
+  const options = Array.from(menu.querySelectorAll('[data-chat-tool]'));
+  const currentIndex = options.indexOf(document.activeElement);
+  if (event.key === 'Escape') {
+    event.preventDefault();
+    setChatToolsMenuOpen(false, { restoreFocus: true });
+    return;
+  }
+  if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key) || !options.length) return;
+  event.preventDefault();
+  const nextIndex = event.key === 'Home'
+    ? 0
+    : event.key === 'End'
+      ? options.length - 1
+      : (currentIndex + (event.key === 'ArrowDown' ? 1 : -1) + options.length) % options.length;
+  options[nextIndex]?.focus();
+}
+
+function activateChatTool(toolId) {
+  if (toolId === 'web-search') {
+    if (state.selectedChatTools.has(toolId)) {
+      state.selectedChatTools.delete(toolId);
+      setChatControlStatus('Web Search removed from the Chat request.', 'info');
+    } else {
+      state.selectedChatTools.add(toolId);
+      setChatControlStatus(
+        'Web Search is selected. PARMAR will apply the configured research service and its authorization checks.',
+        'info',
+      );
+    }
+    renderChatToolChips();
+    setChatToolsMenuOpen(false, { restoreFocus: true });
+    return;
+  }
+
+  const destinations = {
+    'knowledge-hub': {
+      section: 'knowledge',
+      status: 'Knowledge Hub opened. Its local notes cannot currently be attached to a Chat request.',
+    },
+    'study-learn': {
+      section: 'learning',
+      status: 'Learning Workspace opened. It records study sessions; in-chat tutoring is unavailable.',
+    },
+    workflows: {
+      section: 'workflow',
+      status: 'Workflow Builder opened. Saved workflows are drafts and do not execute.',
+    },
+  };
+  const destination = destinations[toolId];
+  if (destination) {
+    setChatToolsMenuOpen(false);
+    setChatControlStatus(destination.status, 'info');
+    selectSection(destination.section);
+    return;
+  }
+
+  const unavailable = {
+    'upload-files': 'File uploads are unavailable: this build has no approved Chat upload and retention path. No file was selected or uploaded.',
+    photos: 'Photo attachments are unavailable: Chat has no approved image upload and provider-transfer path.',
+    camera: 'Camera capture is unavailable: Chat has no approved image attachment path.',
+    think: 'Advanced reasoning selection is unavailable: Chat has no user-selectable reasoning mode.',
+    'deep-research': 'Deep Research is unavailable: no multi-step research orchestration is connected to Chat.',
+    'create-image': 'Image generation is unavailable: no image-generation service is configured.',
+    'create-video': 'Video generation is unavailable: no video-generation service is configured.',
+    'create-document': 'Document generation is unavailable in this Chat build.',
+    'create-slides': 'Slide generation is unavailable: no presentation-generation service is configured.',
+    code: 'Interactive Code assistance is unavailable in this Chat build.',
+    'data-analysis': 'Data Analysis is unavailable: no dataset analysis or charting service is connected.',
+    'ai-agents': 'AI agent delegation is unavailable: no executable PARMAR agents are connected.',
+  };
+  setChatControlStatus(unavailable[toolId] || 'This Chat tool is unavailable.', 'unavailable');
+  setChatToolsMenuOpen(false, { restoreFocus: true });
 }
 
 function setChatHistoryOpen(open, { focus = false } = {}) {
@@ -4688,21 +4902,76 @@ function createAssistantMessageActions(message) {
   return actions;
 }
 
+function measureRenderedMessageLines(bubble) {
+  const wasClamped = bubble.classList.contains('message-bubble-clamped');
+  bubble.classList.remove('message-bubble-clamped');
+  bubble.style.removeProperty('--message-clamp-height');
+  const bubbleBounds = bubble.getBoundingClientRect();
+  if (!bubbleBounds.width || !bubbleBounds.height) {
+    if (wasClamped) bubble.classList.add('message-bubble-clamped');
+    return { lines: [], clampHeight: 0 };
+  }
+
+  const lineHeight = Number.parseFloat(window.getComputedStyle(bubble).lineHeight);
+  const lineTolerance = Math.max(1, Math.min(Number.isFinite(lineHeight) ? lineHeight * 0.35 : 8, 8));
+  const walker = document.createTreeWalker(bubble, NodeFilter.SHOW_TEXT, {
+    acceptNode(node) {
+      if (!node.nodeValue?.trim() || node.parentElement?.closest('[hidden], [aria-hidden="true"]')) {
+        return NodeFilter.FILTER_REJECT;
+      }
+      return NodeFilter.FILTER_ACCEPT;
+    },
+  });
+  const range = document.createRange();
+  const fragments = [];
+  while (walker.nextNode()) {
+    range.selectNodeContents(walker.currentNode);
+    for (const rect of range.getClientRects()) {
+      if (rect.width > 0 && rect.height > 0) {
+        fragments.push({ top: rect.top, bottom: rect.bottom });
+      }
+    }
+  }
+  range.detach();
+  fragments.sort((left, right) => left.top - right.top || left.bottom - right.bottom);
+
+  const lines = [];
+  fragments.forEach((fragment) => {
+    const previous = lines[lines.length - 1];
+    if (previous && fragment.top - previous.top <= lineTolerance) {
+      previous.top = Math.min(previous.top, fragment.top);
+      previous.bottom = Math.max(previous.bottom, fragment.bottom);
+    } else {
+      lines.push({ ...fragment });
+    }
+  });
+  const ninthLine = lines[8];
+  return {
+    lines,
+    clampHeight: ninthLine
+      ? Math.max(1, Math.ceil(ninthLine.bottom - bubbleBounds.top + 1))
+      : 0,
+  };
+}
+
 function addExpandableMessageControl(bubble, message, followLatest = false) {
   const expand = document.createElement('button');
   expand.className = 'message-expand';
   expand.type = 'button';
-  expand.textContent = 'Show more';
+  expand.textContent = 'Show More';
   expand.setAttribute('aria-expanded', 'false');
   expand.hidden = true;
   const messageState = getChatMessageUiState(message);
   const measureOverflow = () => {
     if (!bubble.isConnected) return;
-    bubble.classList.add('message-bubble-clamped');
-    const hasOverflow = bubble.scrollHeight > bubble.clientHeight + 1;
-    bubble.classList.toggle('message-bubble-clamped', !messageState.expanded && hasOverflow);
+    const measurement = measureRenderedMessageLines(bubble);
+    const hasOverflow = measurement.lines.length > 9;
+    if (hasOverflow && !messageState.expanded) {
+      bubble.style.setProperty('--message-clamp-height', `${measurement.clampHeight}px`);
+      bubble.classList.add('message-bubble-clamped');
+    }
     expand.hidden = !hasOverflow;
-    expand.textContent = messageState.expanded ? 'Show less' : 'Show more';
+    expand.textContent = messageState.expanded ? 'Show Less' : 'Show More';
     expand.setAttribute('aria-expanded', String(messageState.expanded));
   };
   chatMessageMeasurementCallbacks.set(expand, measureOverflow);
@@ -4719,8 +4988,7 @@ function addExpandableMessageControl(bubble, message, followLatest = false) {
     const shouldFollowLatest = chatIsNearLatest();
     state.chatFollowLatest = shouldFollowLatest;
     messageState.expanded = !messageState.expanded;
-    bubble.classList.toggle('message-bubble-clamped', !messageState.expanded);
-    expand.textContent = messageState.expanded ? 'Show less' : 'Show more';
+    expand.textContent = messageState.expanded ? 'Show Less' : 'Show More';
     expand.setAttribute('aria-expanded', String(messageState.expanded));
     if (followLatest && shouldFollowLatest) scrollChatToLatest(false);
     scheduleExpandableMessageMeasurements();
@@ -5330,7 +5598,8 @@ async function analyzeRequest() {
     }
     if (!updateState(result)) throw new TypeError('Invalid analysis response');
     appendMessageToSession(sessionId, 'assistant', result.message || 'PARMAR review complete.', result);
-  } catch {
+  } catch (error) {
+    if (error?.name === 'AbortError') return;
     if (requestId !== state.requestSequence) return;
     if (state.currentSessionId === sessionId) {
       showRequestUnavailable('PARMAR could not complete the review. No result was received. Please try again.');
@@ -5442,7 +5711,13 @@ async function startDevelopmentSession() {
 }
 
 async function submitChatMessage() {
-  const researchRequested = false;
+  if (countChatPromptWords(dom.chatInput?.value || '') > CHAT_WORD_LIMIT) {
+    dom.chatInput.value = truncateChatPrompt(dom.chatInput.value);
+    resizeChatInput();
+    setChatControlStatus('The prompt limit is 10,000 words. The extra input was not accepted.', 'unavailable');
+    return;
+  }
+  const researchRequested = state.selectedChatTools.has('web-search');
   const originalInputValue = dom.chatInput?.value || '';
   const text = originalInputValue.trim();
   if (!text) return;
@@ -5463,6 +5738,13 @@ async function submitChatMessage() {
   renderChatAvailability();
   const requestId = beginRequest();
   if (requestId === null) return;
+  const abortController = typeof AbortController === 'function' ? new AbortController() : null;
+  state.chatAbortController = abortController;
+  state.chatGenerationActive = true;
+  state.chatGenerationRequestId = requestId;
+  state.chatStopRequested = false;
+  renderChatSendState();
+  renderChatAvailability();
 
   const authenticated = state.authMode === 'authenticated';
   const authEpoch = state.authEpoch;
@@ -5500,12 +5782,14 @@ async function submitChatMessage() {
     const response = await apiRequest('/api/chat', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
+      ...(abortController ? { signal: abortController.signal } : {}),
       body: JSON.stringify({
         message: text,
         language: state.settings.language,
         response_length: state.settings.responseLength,
         response_style: state.settings.responseStyle,
         custom_instructions: state.settings.customInstructions,
+        ...(researchRequested ? { research: true } : {}),
         ...(requestedConversationId ? { conversation_id: requestedConversationId } : {}),
         ...(Object.keys(context).length ? { context } : {}),
       }),
@@ -5565,8 +5849,12 @@ async function submitChatMessage() {
     publishVerifiedVokiEvent(result);
     publishConversationSelection(authenticated ? result.conversation_id : sessionId, true);
     dom.requestInput.value = text;
-  } catch {
+  } catch (error) {
     if (requestId !== state.requestSequence) return;
+    if (error?.name === 'AbortError') {
+      setChatControlStatus('The browser request stopped. Provider-side cancellation could not be confirmed.', 'info');
+      return;
+    }
     state.chatTransportError = true;
     renderChatAvailability();
     const failureMessage = researchRequested
@@ -5737,6 +6025,61 @@ function trapWorkspacePanelFocus(event, side) {
   }
 }
 
+function startNewChat() {
+  const now = Date.now();
+  if (state.newChatActionInProgress || now - state.lastNewChatActionAt < 400) return;
+  state.newChatActionInProgress = true;
+  state.lastNewChatActionAt = now;
+  try {
+    rememberCurrentChatDraft();
+    state.newChatDraft = '';
+    state.chatTransportError = false;
+    invalidatePendingRequest();
+    cancelChatResponseReveal();
+    state.historyLoadGeneration += 1;
+    state.historySelectionGeneration += 1;
+    state.historyLoading = false;
+    state.historyError = false;
+    state.historyRetryConversationId = null;
+    state.historySelectionId = null;
+    state.currentSessionId = null;
+    state.conversationId = null;
+    if (state.authMode === 'authenticated') clearActiveConversationId();
+    state.pendingApprovalId = null;
+    state.selectedChatTools.clear();
+    renderChatToolChips();
+    const session = state.authMode === 'authenticated' ? null : ensureCurrentSession();
+    publishConversationSelection(session?.id ?? null);
+    renderSessionMessages();
+    renderHistory();
+    selectSection('chat', 'chat');
+    if (dom.requestInput) dom.requestInput.value = '';
+    if (dom.chatInput) dom.chatInput.value = '';
+    resizeChatInput();
+    if (isCompactChatHistoryViewport()) setChatHistoryOpen(false, { focus: true });
+    setVokiState('UNKNOWN');
+    setBadge('UNKNOWN');
+    document.body.dataset.state = 'UNKNOWN';
+    if (dom.riskLevel) dom.riskLevel.textContent = '—';
+    if (dom.approvalState) dom.approvalState.textContent = 'Not assessed';
+    if (dom.outcomeState) dom.outcomeState.textContent = 'Not assessed';
+    renderReviewEmptyState(dom.pipelineEl, 'No request has been reviewed yet. Start in Chat to show pipeline stages here.');
+    renderReviewEmptyState(dom.riskCenterEl, 'No risk assessment is available until a request is reviewed.');
+    renderReviewEmptyState(dom.explanationList, 'No decision context is available until a request is reviewed.');
+    if (dom.approvalActions) dom.approvalActions.hidden = true;
+    if (dom.approvalStateTag) dom.approvalStateTag.textContent = 'No decision pending';
+    if (dom.approvalAction) dom.approvalAction.textContent = 'No active proposal';
+    if (dom.approvalRisk) dom.approvalRisk.textContent = '—';
+    if (dom.approvalConflicts) dom.approvalConflicts.textContent = 'No explicit conflict detected.';
+    if (dom.approvalSafety) dom.approvalSafety.textContent = 'Awaiting review.';
+    if (dom.approvalAlternative) dom.approvalAlternative.textContent = 'A recommendation will appear when available.';
+    if (dom.systemState) dom.systemState.textContent = 'NOT ASSESSED';
+    if (dom.statusMessage) dom.statusMessage.textContent = 'PARMAR is ready for a request.';
+  } finally {
+    state.newChatActionInProgress = false;
+  }
+}
+
 function bindEvents() {
   window.addEventListener('parmar-aether-status-changed', renderSystemOverview);
   updateHomeClock();
@@ -5818,7 +6161,7 @@ function bindEvents() {
     void createAuthenticatedProfile(event);
   });
 
-  document.querySelectorAll('.nav-item, .sidebar-brand[data-section], .text-button[data-section], .text-button[data-action], .workspace-launch[data-section], .capability-button[data-section], .capability-button[data-action], .capability-menu [data-section], .composer-voki[data-section], .home-action[data-section], .home-action[data-action], .home-voki-action[data-section], .home-quick-grid [data-section], .home-quick-grid [data-action], .home-dashboard-card [data-section], .home-quote-card[data-section], .settings-workspace-link[data-section], .settings-workspace-link[data-action]').forEach((button) => {
+  document.querySelectorAll('.nav-item, .sidebar-brand[data-section], .text-button[data-section], .text-button[data-action], .workspace-launch[data-section], .capability-button[data-section], .capability-button[data-action], .capability-menu [data-section], .composer-voki[data-section], .home-action[data-section], .home-action[data-action], .home-voki-action[data-section], .home-quick-grid [data-section], .home-quick-grid [data-action], .home-dashboard-card [data-section], .home-quote-card[data-section], .settings-workspace-link[data-section], .settings-workspace-link[data-action], .settings-integration-link[data-customize-category]').forEach((button) => {
     button.addEventListener('click', () => navigateWorkspaceAction(button));
   });
   dom.settingsLogoutBtn?.addEventListener('click', () => dom.logoutBtn?.click());
@@ -5838,6 +6181,7 @@ function bindEvents() {
     writeSettingsHistory(null, { replace: true });
     showSettingsHome({ focus: true, restoreScroll: true });
   });
+  dom.settingsHomeBack?.addEventListener('click', leaveSettingsHome);
   window.addEventListener('popstate', restoreSettingsRoute);
   dom.settingsSearch?.addEventListener('input', () => renderSettingsSearch(dom.settingsSearch.value));
   dom.settingsSearch?.addEventListener('keydown', handleSettingsSearchKeydown);
@@ -6090,7 +6434,10 @@ function bindEvents() {
   }
 
   if (dom.chatSubmit) {
-    dom.chatSubmit.addEventListener('click', submitChatMessage);
+    dom.chatSubmit.addEventListener('click', () => {
+      if (state.chatGenerationActive) stopChatGeneration();
+      else void submitChatMessage();
+    });
     dom.chatInput.addEventListener('keydown', (event) => {
       if (
         event.key === 'Enter' && !event.shiftKey && !event.isComposing
@@ -6102,15 +6449,52 @@ function bindEvents() {
     });
     dom.chatInput.addEventListener('input', resizeChatInput);
     dom.chatInput.addEventListener('input', rememberCurrentChatDraft);
+    dom.chatInput.addEventListener('paste', (event) => {
+      if (!event.clipboardData) return;
+      event.preventDefault();
+      const pasted = event.clipboardData.getData('text');
+      const start = dom.chatInput.selectionStart;
+      const end = dom.chatInput.selectionEnd;
+      const candidate = `${dom.chatInput.value.slice(0, start)}${pasted}${dom.chatInput.value.slice(end)}`;
+      const limited = truncateChatPrompt(candidate);
+      dom.chatInput.value = limited;
+      dom.chatInput.setSelectionRange(limited.length, limited.length);
+      dom.chatInput.dispatchEvent(new Event('input', { bubbles: true }));
+      rememberCurrentChatDraft();
+      if (limited !== candidate) {
+        setChatControlStatus('The prompt limit is 10,000 words. The extra pasted input was not accepted.', 'unavailable');
+      }
+    });
   }
 
   dom.chatJumpLatest?.addEventListener('click', () => scrollChatToLatest(true));
+  dom.chatAttachmentButton?.addEventListener('click', () => {
+    setChatToolsMenuOpen(Boolean(dom.chatToolsMenu?.hidden), { focusFirst: Boolean(dom.chatToolsMenu?.hidden) });
+  });
+  dom.chatAttachmentButton?.addEventListener('keydown', (event) => {
+    if (event.key !== 'ArrowDown') return;
+    event.preventDefault();
+    setChatToolsMenuOpen(true, { focusFirst: true });
+  });
+  dom.chatToolsMenu?.addEventListener('click', (event) => {
+    if (!(event.target instanceof Element)) return;
+    const option = event.target.closest('[data-chat-tool]');
+    if (option) activateChatTool(option.dataset.chatTool);
+  });
+  dom.chatToolsMenu?.addEventListener('keydown', moveChatToolsMenuFocus);
+  dom.chatToolsMenu?.addEventListener('focusout', (event) => {
+    if (
+      event.relatedTarget !== dom.chatAttachmentButton
+      && !dom.chatToolsMenu?.contains(event.relatedTarget)
+    ) setChatToolsMenuOpen(false);
+  });
   dom.chatThread?.addEventListener('scroll', () => {
     state.chatFollowLatest = chatIsNearLatest();
     updateChatJumpButton();
   }, { passive: true });
   if (dom.chatThread && typeof window.ResizeObserver === 'function') {
     new window.ResizeObserver(updateChatJumpButton).observe(dom.chatThread);
+    if (dom.chatInput) new window.ResizeObserver(resizeChatInput).observe(dom.chatInput);
     const composer = dom.chatInput?.closest('.chat-composer');
     if (composer) {
       new window.ResizeObserver(() => {
@@ -6120,13 +6504,26 @@ function bindEvents() {
     }
   }
   window.addEventListener('resize', updateChatJumpButton, { passive: true });
+  window.addEventListener('resize', resizeChatInput, { passive: true });
   window.addEventListener('resize', scheduleExpandableMessageMeasurements, { passive: true });
-  document.fonts?.addEventListener('loadingdone', scheduleExpandableMessageMeasurements);
+  window.addEventListener('resize', updateChatKeyboardInset, { passive: true });
+  window.visualViewport?.addEventListener('resize', resizeChatInput, { passive: true });
+  window.visualViewport?.addEventListener('resize', updateChatKeyboardInset, { passive: true });
+  window.visualViewport?.addEventListener('scroll', updateChatKeyboardInset, { passive: true });
+  document.fonts?.addEventListener('loadingdone', resizeChatInput);
   if (document.fonts?.ready) {
-    void document.fonts.ready.then(scheduleExpandableMessageMeasurements);
+    void document.fonts.ready.then(() => {
+      resizeChatInput();
+      scheduleExpandableMessageMeasurements();
+    });
   }
+  updateChatKeyboardInset();
   document.addEventListener('click', (event) => {
-    if (event.target instanceof Element && event.target.closest('.message-more-wrap')) return;
+    if (!(event.target instanceof Element)) return;
+    if (event.target.closest('.message-more-wrap')) return;
+    if (!event.target.closest('#chat-tools-menu, #chat-attachment-button')) {
+      setChatToolsMenuOpen(false);
+    }
     dom.chatThread?.querySelectorAll('.message-more-menu:not([hidden])').forEach((menu) => {
       menu.hidden = true;
       menu.closest('.message-more-wrap')
@@ -6147,9 +6544,6 @@ function bindEvents() {
     event.stopPropagation();
   });
 
-  dom.chatAttachmentButton?.addEventListener('click', () => {
-    setChatControlStatus('File attachments are unavailable in this build. No file was selected or uploaded.', 'unavailable');
-  });
   dom.chatMicrophoneButton?.addEventListener('click', () => {
     const voiceInterface = state.vokiInterface;
     const voiceInput = voiceInterface?.voiceInput;
@@ -6204,52 +6598,10 @@ function bindEvents() {
   if (dom.memoryClearAll) dom.memoryClearAll.addEventListener('click', clearAllMemories);
 
   if (dom.newSessionBtn) {
-    dom.newSessionBtn.addEventListener('click', () => {
-      rememberCurrentChatDraft();
-      state.newChatDraft = '';
-      state.chatTransportError = false;
-      invalidatePendingRequest();
-      cancelChatResponseReveal();
-      state.historyLoadGeneration += 1;
-      state.historySelectionGeneration += 1;
-      state.historyLoading = false;
-      state.historyError = false;
-      state.historyRetryConversationId = null;
-      state.historySelectionId = null;
-      state.currentSessionId = null;
-      state.conversationId = null;
-      if (state.authMode === 'authenticated') clearActiveConversationId();
-      state.pendingApprovalId = null;
-      if (dom.researchMode) dom.researchMode.checked = false;
-      const session = state.authMode === 'authenticated' ? null : ensureCurrentSession();
-      publishConversationSelection(session?.id ?? null);
-      renderSessionMessages();
-      renderHistory();
-      selectSection('chat', 'chat');
-      if (dom.requestInput) dom.requestInput.value = '';
-      if (dom.chatInput) dom.chatInput.value = '';
-      resizeChatInput();
-      if (isCompactChatHistoryViewport()) setChatHistoryOpen(false, { focus: true });
-      setVokiState('UNKNOWN');
-      setBadge('UNKNOWN');
-      document.body.dataset.state = 'UNKNOWN';
-      if (dom.riskLevel) dom.riskLevel.textContent = '—';
-      if (dom.approvalState) dom.approvalState.textContent = 'Not assessed';
-      if (dom.outcomeState) dom.outcomeState.textContent = 'Not assessed';
-      renderReviewEmptyState(dom.pipelineEl, 'No request has been reviewed yet. Start in Chat to show pipeline stages here.');
-      renderReviewEmptyState(dom.riskCenterEl, 'No risk assessment is available until a request is reviewed.');
-      renderReviewEmptyState(dom.explanationList, 'No decision context is available until a request is reviewed.');
-      if (dom.approvalActions) dom.approvalActions.hidden = true;
-      if (dom.approvalStateTag) dom.approvalStateTag.textContent = 'No decision pending';
-      if (dom.approvalAction) dom.approvalAction.textContent = 'No active proposal';
-      if (dom.approvalRisk) dom.approvalRisk.textContent = '—';
-      if (dom.approvalConflicts) dom.approvalConflicts.textContent = 'No explicit conflict detected.';
-      if (dom.approvalSafety) dom.approvalSafety.textContent = 'Awaiting review.';
-      if (dom.approvalAlternative) dom.approvalAlternative.textContent = 'A recommendation will appear when available.';
-      if (dom.systemState) dom.systemState.textContent = 'NOT ASSESSED';
-      if (dom.statusMessage) dom.statusMessage.textContent = 'PARMAR is ready for a request.';
-    });
+    dom.newSessionBtn.addEventListener('click', startNewChat);
   }
+  dom.chatNewSessionButton?.addEventListener('click', startNewChat);
+  dom.sidebarNewChatButton?.addEventListener('click', startNewChat);
 
   if (dom.parmarCore) {
     const resetVokiPointer = () => {

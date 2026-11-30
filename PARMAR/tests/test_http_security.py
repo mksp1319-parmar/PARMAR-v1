@@ -490,6 +490,7 @@ def test_static_png_is_served_with_image_content_type(tmp_path):
 
     assert response["statuses"] == [200]
     assert response["headers"]["Content-Type"] == "image/png"
+    assert response["headers"]["Cache-Control"] == "no-cache, must-revalidate"
     assert request.wfile.getvalue() == image_content
 
 

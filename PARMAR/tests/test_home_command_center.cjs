@@ -37,7 +37,7 @@ test('Home matches the reference-led dashboard while Core and VOKKI remain separ
   assert.match(home, /id="home-clock"/);
   assert.match(home, /Weather<br \/>not connected/);
   assert.match(home, /Needs your attention/);
-  for (const action of ['Ask Anything', 'Research in Chat', 'Open AETHER', 'View Memory', 'Talk to VOKKI', 'Use Simulator', 'Open Approvals', 'System Settings']) {
+  for (const action of ['Ask Anything', 'Research Chat', 'Open AETHER', 'View Memory', 'Talk to VOKKI', 'Use Simulator', 'Open Approvals', 'System Settings']) {
     assert.match(home, new RegExp(`>${action}<`));
   }
   assert.equal((home.match(/data-action="research-chat"/g) || []).length, 1);
@@ -108,7 +108,6 @@ test('Primary navigation and accessible secondary workspaces retain their labels
     ['AETHER', 'aether'],
     ['Marketplace', 'marketplace'],
     ['Learning Workspace', 'learning'],
-    ['Research', 'research'],
     ['Decision review', 'core'],
     ['Risk &amp; Safety', 'safety'],
     ['Simulation', 'simulator'],
@@ -152,12 +151,14 @@ test('Home actions navigate to the existing workflows', () => {
   const context = vm.createContext({
     dom: {
       newSessionBtn: { click() { calls.push('new-session'); } },
-      researchMode: { checked: false },
       chatInput,
       requestInput,
       vokiInput: { focus() { calls.push('focus-voki'); } },
       approvalActions: { querySelector() { return { focus() { calls.push('focus-approval'); } }; } },
     },
+    state: { selectedChatTools: new Set() },
+    renderChatToolChips() { calls.push('render-chat-tools'); },
+    setChatControlStatus() { calls.push('set-chat-tool-status'); },
     selectSection: (...args) => navigations.push(args),
     closeWorkspacePanel() {},
   });
@@ -169,8 +170,8 @@ test('Home actions navigate to the existing workflows', () => {
   assert.deepEqual(navigations.pop(), ['chat', 'new-chat']);
 
   navigate({ dataset: { action: 'research-chat' } });
-  assert.equal(context.dom.researchMode.checked, true);
-  assert.deepEqual(calls.splice(0), ['focus-chat']);
+  assert.equal(context.state.selectedChatTools.has('web-search'), true);
+  assert.deepEqual(calls.splice(0), ['render-chat-tools', 'set-chat-tool-status', 'focus-chat']);
   assert.deepEqual(navigations.pop(), ['chat']);
 
   navigate({ dataset: { section: 'core', homeFocus: 'request' } });

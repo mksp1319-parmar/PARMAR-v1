@@ -22,7 +22,9 @@ from PARMAR.chat.service import ChatService
 from PARMAR.audit.decision_logs import DecisionLogManager
 from PARMAR.conversations import (
     MAX_MESSAGE_LENGTH,
+    MAX_PROMPT_WORDS,
     MAX_MESSAGES_PER_CONVERSATION,
+    count_prompt_words,
     ConversationRepository,
     ConversationLimitExceeded,
     ConversationStorageUnavailable,
@@ -2649,6 +2651,9 @@ class PARMARRequestHandler(BaseHTTPRequestHandler):
             if len(message) > MAX_MESSAGE_LENGTH:
                 self.send_error(413, "Chat message exceeds the conversation storage limit")
                 return
+            if count_prompt_words(message) > MAX_PROMPT_WORDS:
+                self.send_error(413, "Chat message exceeds the 10,000-word limit")
+                return
             orchestration_mode = payload.get("orchestration_mode", SINGLE_PROVIDER)
             if not isinstance(orchestration_mode, str) or orchestration_mode not in {
                 SINGLE_PROVIDER,
@@ -3019,6 +3024,7 @@ class PARMARRequestHandler(BaseHTTPRequestHandler):
 
         self.send_response(200)
         self.send_header("Content-Type", mime_type)
+        self.send_header("Cache-Control", "no-cache, must-revalidate")
         self.send_header("Content-Length", str(len(content)))
         self.end_headers()
         self.wfile.write(content)

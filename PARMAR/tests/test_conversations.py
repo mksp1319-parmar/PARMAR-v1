@@ -10,13 +10,24 @@ from PARMAR.conversations import (
     MAX_CONVERSATIONS_PER_USER,
     MAX_MESSAGE_LENGTH,
     MAX_MESSAGES_PER_CONVERSATION,
+    MAX_PROMPT_WORDS,
     MAX_RESEARCH_ENVELOPE_BYTES,
     ConversationLimitExceeded,
     ConversationStorageUnavailable,
     InMemoryConversationRepository,
     SQLiteConversationRepository,
+    count_prompt_words,
 )
 from PARMAR.research.models import ResearchResult, ResearchSource, ResearchStatus
+
+
+def test_prompt_word_count_handles_unicode_whitespace_and_limit():
+    assert count_prompt_words("hello   नमस्ते\nहिंग्लिश, world!") == 4
+    assert count_prompt_words("कृपया-परीक्षा") == 2
+    assert count_prompt_words("don't co-operate ab_cd") == 6
+    assert count_prompt_words("漢字 123 हिंदी") == 3
+    assert count_prompt_words(" ".join(["word"] * MAX_PROMPT_WORDS)) == MAX_PROMPT_WORDS
+    assert count_prompt_words(" ".join(["word"] * (MAX_PROMPT_WORDS + 1))) == MAX_PROMPT_WORDS + 1
 
 
 def test_create_generates_server_id_and_records_owner():

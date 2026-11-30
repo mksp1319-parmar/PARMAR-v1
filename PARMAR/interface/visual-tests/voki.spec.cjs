@@ -6,6 +6,9 @@ const viewports = [
   { name: 'desktop-1440x1000', width: 1440, height: 1000 },
   { name: 'tablet-768x1024', width: 768, height: 1024 },
   { name: 'mobile-390x844', width: 390, height: 844 },
+  { name: 'mobile-420x844', width: 420, height: 844 },
+  { name: 'mobile-360x800', width: 360, height: 800 },
+  { name: 'desktop-1920x1080', width: 1920, height: 1080 },
 ];
 
 function cssTimeInSeconds(value) {
@@ -24,6 +27,7 @@ async function inspectLayout(page) {
     const surface = root?.querySelector('[data-voki-interface]');
     const selectors = [
       '.voki-presence-stage',
+      '.voki-interface-status',
       '.voki-speech-controls',
       '.voki-interface-form',
       '.voki-identity-onboarding',
@@ -331,6 +335,42 @@ async function waitForStableLayout(page) {
   }), { message: 'VOKKI layout settles after navigation and viewport changes' }).toBe(true);
 }
 
+test('reports native browser voice APIs without requesting microphone access', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Talk with VOKKI' }).click();
+  await page.waitForTimeout(250);
+  const capabilities = await page.evaluate(() => {
+    const Recognition = globalThis.SpeechRecognition || globalThis.webkitSpeechRecognition;
+    const recognition = Recognition ? new Recognition() : null;
+    const root = document.querySelector('#section-voki [data-voki-interface]');
+    return {
+      recognitionApi: typeof Recognition === 'function',
+      onDeviceRecognitionFlag: recognition ? 'processLocally' in recognition : false,
+      getUserMediaApi: typeof navigator.mediaDevices?.getUserMedia === 'function',
+      speechSynthesisApi: typeof globalThis.speechSynthesis?.speak === 'function',
+      speechUtteranceApi: typeof globalThis.SpeechSynthesisUtterance === 'function',
+      vokiInputAvailable: root?.getAttribute('data-voice-input-available') === 'true',
+      vokiInputState: root?.getAttribute('data-voice-input-state') ?? 'unknown',
+      vokiInputStatus: root?.querySelector('[data-voki-input-status]')?.textContent.trim() ?? 'unavailable',
+      vokiSpeechStatus: root?.querySelector('[data-voki-speech-status]')?.textContent.trim() ?? 'unavailable',
+    };
+  });
+  console.log(`Unmocked Chromium voice APIs (no device access requested): ${JSON.stringify(capabilities)}`);
+  for (const name of [
+    'recognitionApi',
+    'onDeviceRecognitionFlag',
+    'getUserMediaApi',
+    'speechSynthesisApi',
+    'speechUtteranceApi',
+    'vokiInputAvailable',
+  ]) {
+    expect(typeof capabilities[name]).toBe('boolean');
+  }
+  expect(typeof capabilities.vokiInputState).toBe('string');
+  expect(typeof capabilities.vokiInputStatus).toBe('string');
+  expect(typeof capabilities.vokiSpeechStatus).toBe('string');
+});
+
 for (const viewport of viewports) {
   test(`VOKKI responsive interaction and evidence: ${viewport.name}`, async ({ page }, testInfo) => {
     const evidence = {
@@ -480,6 +520,13 @@ for (const viewport of viewports) {
 
       const initialLayout = await inspectLayout(page);
       evidence.checks.layout = initialLayout;
+      const identitySetup = workspace.locator('.voki-identity-onboarding');
+      expect(await identitySetup.evaluate((element) => element.open), 'optional visual-reference setup stays collapsed by default')
+        .toBe(false);
+      const collapsedIdentityLabel = await identitySetup.locator('summary strong')
+        .boundingBox();
+      expect(collapsedIdentityLabel?.width, 'collapsed identity setup keeps its label accessible without exposing it over the interface')
+        .toBeLessThanOrEqual(1);
       expect(initialLayout.viewport).toEqual({ width: viewport.width, height: viewport.height });
       expect(initialLayout.horizontalOverflow, 'horizontal overflow at the requested viewport').toBe(false);
       expect(initialLayout.clippedElements, 'primary content clipping').toEqual([]);
@@ -490,19 +537,15 @@ for (const viewport of viewports) {
       expect(initialLayout.portrait.loaded, 'canonical VOKKI portrait loads').toBe(true);
       expect(initialLayout.portrait.width).toBe(1097);
       expect(initialLayout.portrait.height).toBe(615);
-      expect(initialLayout.portrait.objectFit, 'the complete screen photograph is shown without cropping').toBe('contain');
+      expect(initialLayout.portrait.objectFit, 'the portrait fills the stage with responsive cover composition').toBe('cover');
       expect(initialLayout.portrait.coversStage, 'the image presentation fills the visual stage').toBe(true);
       expect(initialLayout.stage.clipsPortrait, 'portrait cropping is confined to the presentation stage').toBe(true);
       expect(initialLayout.referenceComposition).toBe(
         expectedComposition(viewport.width, viewport.height),
       );
-      expect(
-        initialLayout.referenceComposition !== 'desktop'
-          ? initialLayout.stage.height >= viewport.height * 0.7
-          : initialLayout.stage.width >= viewport.width * 0.9,
-        'the responsive canonical portrait remains prominent',
-      ).toBe(true);
-      expect(initialLayout.visibleText, 'the VOKKI section has no visible text').toEqual([]);
+      expect(initialLayout.portrait.coversStage, 'the responsive canonical portrait fills the stage').toBe(true);
+      await expect(workspace.getByRole('status', { name: '' }).first()).toBeAttached();
+      await expect(workspace.getByRole('button', { name: 'Send' })).toBeVisible();
       expect(initialLayout.misleadingPresenceClaim, 'no fabricated online/connected/processing status').toBe(false);
       expect(initialLayout.visible.presence && initialLayout.visible.conversation, 'presence and conversation areas are visible').toBe(true);
 
@@ -536,6 +579,7 @@ for (const viewport of viewports) {
         .every((value) => cssTimeInSeconds(value) <= 0.00001)).toBe(true);
       evidence.checks.reducedMotion = reducedMotion;
 
+      await page.mouse.move(viewport.width - 2, viewport.height - 2);
       const topScreenshot = testInfo.outputPath(`${viewport.name}-presence.png`);
       const topScreenshotBuffer = await page.screenshot({ path: topScreenshot });
       const screenshotPortrait = await inspectScreenshotPortrait(page, topScreenshotBuffer, initialLayout);

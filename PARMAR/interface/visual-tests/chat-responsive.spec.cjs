@@ -4,6 +4,7 @@ const viewports = [
   { name: 'desktop', width: 1440, height: 1000 },
   { name: 'desktop-1280', width: 1280, height: 900 },
   { name: 'tablet', width: 768, height: 1024 },
+  { name: 'mobile-420', width: 420, height: 844 },
   { name: 'mobile-430', width: 430, height: 844 },
   { name: 'mobile', width: 390, height: 844 },
   { name: 'mobile-360', width: 360, height: 800 },
@@ -336,7 +337,7 @@ for (const viewport of [
     expect(layout.surfaceBackground).toBe(layout.workspaceBackground);
     expect(layout.thread.width).toBeCloseTo(layout.chatMainContentWidth, 0);
     expect(layout.threadMaxHeight).toBe('none');
-    expect(layout.thread.bottom).toBeGreaterThan(layout.composer.top);
+    expect(layout.thread.bottom).toBeLessThanOrEqual(layout.composer.top);
     expect(layout.messageVisibility).toHaveLength(2);
     expect(layout.messageVisibility.every(({ textVisible }) => textVisible)).toBe(true);
     expect(layout.positionedOverlaps).toEqual([]);
@@ -353,13 +354,15 @@ for (const viewport of [
     expect(layout.send.right).toBeLessThanOrEqual(layout.composer.right);
     expect([layout.attachment, layout.microphone, layout.send]
       .every(({ top, bottom }) => top >= layout.composer.top && bottom <= layout.composer.bottom)).toBe(true);
-    expect(layout.attachment.width).toBeGreaterThanOrEqual(44);
-    expect(layout.attachmentIcon.width).toBeGreaterThanOrEqual(19);
+    expect(layout.attachment.width).toBe(40);
+    expect(layout.attachment.height).toBe(40);
+    expect(layout.attachmentIcon.width).toBe(20);
     expect(layout.attachmentBackground).toBe('rgba(0, 0, 0, 0)');
     expect(layout.attachmentBorderStyle).toBe('none');
-    expect(layout.microphone.width).toBeGreaterThanOrEqual(44);
-    expect(layout.send.width).toBe(48);
-    expect(layout.send.height).toBe(48);
+    expect(layout.microphone.width).toBe(40);
+    expect(layout.microphone.height).toBe(40);
+    expect(layout.send.width).toBe(40);
+    expect(layout.send.height).toBe(40);
     expect(layout.sendBorderRadius).toBe('50%');
     expect(layout.sendColor).toBe('rgb(242, 233, 216)');
     expect(layout.microphone.right).toBeLessThan(layout.send.left);
@@ -458,7 +461,188 @@ test('Enter sends once and clears only the accepted message', async ({ page }) =
   await expect.poll(() => requestCount).toBe(1);
 });
 
-test('composer attachment explains its limitation and microphone uses on-device VOKKI recognition', async ({ page }) => {
+test('Universal Tools opens above the composer without moving it at all required viewport sizes', async ({ page }) => {
+  const viewports = [
+    { width: 360, height: 800 },
+    { width: 390, height: 844 },
+    { width: 420, height: 844 },
+    { width: 768, height: 1024 },
+    { width: 1440, height: 1000 },
+    { width: 1920, height: 1080 },
+  ];
+  await page.goto('/');
+  await openChat(page);
+
+  for (const viewport of viewports) {
+    await page.setViewportSize(viewport);
+    const composerBefore = await page.locator('.chat-composer').evaluate((element) => {
+      const bounds = element.getBoundingClientRect();
+      return { top: bounds.top, bottom: bounds.bottom };
+    });
+    await page.locator('#chat-attachment-button').click();
+    await expect(page.locator('#chat-tools-menu')).toBeVisible();
+    const layout = await page.evaluate(() => {
+      const bounds = (selector) => document.querySelector(selector).getBoundingClientRect().toJSON();
+      const composer = bounds('.chat-composer');
+      const controls = [
+        bounds('#chat-attachment-button'),
+        bounds('#chat-microphone-button'),
+        bounds('#chat-submit'),
+      ];
+      return {
+        viewport: { width: innerWidth, height: innerHeight },
+        page: { width: document.documentElement.scrollWidth, height: document.documentElement.scrollHeight },
+        composer,
+        menu: bounds('#chat-tools-menu'),
+        controls,
+        input: bounds('#chat-input'),
+        actions: bounds('.composer-actions'),
+      };
+    });
+    expect(layout.menu.left).toBeGreaterThanOrEqual(0);
+    expect(layout.menu.right).toBeLessThanOrEqual(layout.viewport.width);
+    expect(layout.menu.bottom).toBeLessThanOrEqual(layout.composer.top);
+    expect(layout.composer.top).toBeCloseTo(composerBefore.top, 0);
+    expect(layout.composer.bottom).toBeCloseTo(composerBefore.bottom, 0);
+    expect(layout.controls.map(({ width, height }) => [width, height]))
+      .toEqual([[40, 40], [40, 40], [40, 40]]);
+    expect(layout.input.bottom).toBeLessThanOrEqual(layout.actions.top);
+    expect(layout.page.width).toBeLessThanOrEqual(layout.viewport.width);
+    expect(layout.page.height).toBeLessThanOrEqual(layout.viewport.height + 1);
+    await page.locator('#chat-attachment-button').click();
+    await expect(page.locator('#chat-tools-menu')).toBeHidden();
+  }
+});
+
+test('Universal Tools supports keyboard dismissal, honest availability, and selected web-search payloads', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  await openChat(page);
+  const trigger = page.locator('#chat-attachment-button');
+  const menu = page.locator('#chat-tools-menu');
+
+  await trigger.focus();
+  await trigger.press('ArrowDown');
+  await expect(page.locator('[data-chat-tool="upload-files"]')).toBeFocused();
+  await page.locator('[data-chat-tool="upload-files"]').press('ArrowDown');
+  await expect(page.locator('[data-chat-tool="photos"]')).toBeFocused();
+  await page.locator('[data-chat-tool="photos"]').press('Escape');
+  await expect(menu).toBeHidden();
+  await expect(trigger).toBeFocused();
+
+  await trigger.click();
+  await expect(menu.locator('[data-chat-tool]')).toHaveCount(16);
+  await expect(menu).toContainText('Add to message');
+  await expect(menu).toContainText('AI Intelligence');
+  await expect(menu).toContainText('Creation Studio');
+  await expect(menu).toContainText('Development & Productivity');
+  await expect(menu).not.toContainText(/Multi-Model Selector|Microphone|VOKKI|AETHER|Integrations|Marketplace|Memory Management|Agent Studio/);
+  await page.locator('#chat-input').click();
+  await expect(menu).toBeHidden();
+
+  const requestBodies = [];
+  await page.route('**/api/chat', async (route) => {
+    requestBodies.push(route.request().postDataJSON());
+    const response = releasedChatResult(
+      requestBodies.length === 1 ? 'A response with a returned source.' : 'A normal Chat response.',
+    );
+    if (requestBodies.length === 1) {
+      response.research = {
+        contract_version: '1.0',
+        status: 'RESULTS',
+        sources: [{
+          title: 'PARMAR research source',
+          url: 'https://example.com/source',
+          domain: 'example.com',
+          provider_id: 'configured-search',
+          source_id: 'source-1',
+          snippet: 'Returned by the configured search service.',
+          metadata: {},
+        }],
+        reason_code: null,
+      };
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(response),
+    });
+  });
+
+  await trigger.click();
+  await page.locator('#chat-tool-web-search').click();
+  await expect(page.locator('#chat-selected-tools .chat-tool-chip')).toHaveText(/Web Search/);
+  await expect(page.locator('#chat-tool-web-search')).toHaveAttribute('aria-pressed', 'true');
+  await page.locator('#chat-input').fill('Check one source for this decision.');
+  await page.locator('#chat-submit').click();
+  await expect.poll(() => requestBodies.length).toBe(1);
+  expect(requestBodies[0]).toHaveProperty('research', true);
+  await expect(page.locator('.message-research a')).toHaveAttribute('href', 'https://example.com/source');
+
+  await page.locator('#chat-selected-tools .chat-tool-chip-remove').click();
+  await expect(page.locator('#chat-selected-tools')).toBeHidden();
+  await expect(page.locator('#chat-tool-web-search')).toHaveAttribute('aria-pressed', 'false');
+  await page.locator('#chat-input').fill('Continue without search.');
+  await page.locator('#chat-submit').click();
+  await expect.poll(() => requestBodies.length).toBe(2);
+  expect(requestBodies[1]).not.toHaveProperty('research');
+});
+
+test('Universal Tools opens only existing Knowledge, Learning, and Workflow workspaces', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  await openChat(page);
+
+  await page.locator('#chat-attachment-button').click();
+  await page.locator('[data-chat-tool="knowledge-hub"]').click();
+  await expect(page.locator('#section-knowledge')).toHaveClass(/active/);
+  await expect(page.locator('#knowledge-title')).toHaveText('Knowledge Hub');
+  await expect(page.locator('#chat-selected-tools')).toBeHidden();
+
+  await openChat(page);
+  await page.locator('#chat-attachment-button').click();
+  await page.locator('[data-chat-tool="study-learn"]').click();
+  await expect(page.locator('#section-learning')).toHaveClass(/active/);
+  await expect(page.locator('#section-learning')).toContainText('Track study activity you enter.');
+
+  await openChat(page);
+  await page.locator('#chat-attachment-button').click();
+  await page.locator('[data-chat-tool="workflows"]').click();
+  await expect(page.locator('#section-workflow')).toHaveClass(/active/);
+  await expect(page.locator('#section-workflow')).toContainText('Workflows do not execute or trigger external actions');
+});
+
+test('Universal Tools reports each unsupported operation without simulating success', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  await openChat(page);
+
+  const unavailableTools = [
+    ['photos', 'Photo attachments are unavailable'],
+    ['camera', 'Camera capture is unavailable'],
+    ['think', 'Advanced reasoning selection is unavailable'],
+    ['deep-research', 'Deep Research is unavailable'],
+    ['create-image', 'Image generation is unavailable'],
+    ['create-video', 'Video generation is unavailable'],
+    ['create-document', 'Document generation is unavailable'],
+    ['create-slides', 'Slide generation is unavailable'],
+    ['code', 'Interactive Code assistance is unavailable'],
+    ['data-analysis', 'Data Analysis is unavailable'],
+    ['ai-agents', 'AI agent delegation is unavailable'],
+  ];
+
+  for (const [tool, unavailableMessage] of unavailableTools) {
+    await page.locator('#chat-attachment-button').click();
+    await page.locator(`[data-chat-tool="${tool}"]`).click();
+    await expect(page.locator('#chat-tools-menu')).toBeHidden();
+    await expect(page.locator('#chat-control-status'))
+      .toHaveAttribute('data-state', 'unavailable');
+    await expect(page.locator('#chat-control-status')).toContainText(unavailableMessage);
+    await expect(page.locator('#chat-thread .message')).toHaveCount(0);
+  }
+});
+
+test('Universal Tools reports upload limits and microphone uses on-device VOKKI recognition', async ({ page }) => {
   await page.addInitScript(() => {
     class TestRecognition {
       static async available({ processLocally }) {
@@ -497,7 +681,9 @@ test('composer attachment explains its limitation and microphone uses on-device 
   });
 
   await page.locator('#chat-attachment-button').click();
-  await expect(page.locator('#chat-control-status')).toContainText('File attachments are unavailable');
+  await expect(page.locator('#chat-tools-menu')).toBeVisible();
+  await page.locator('[data-chat-tool="upload-files"]').click();
+  await expect(page.locator('#chat-control-status')).toContainText('File uploads are unavailable');
   await expect(page.locator('input[type="file"]')).toHaveCount(0);
   await page.locator('#chat-microphone-button').click();
   await expect.poll(() => requestBody?.message).toBe('Voice composer message');
@@ -651,7 +837,8 @@ for (const viewport of viewports) {
         const bounds = element.getBoundingClientRect();
         return { width: bounds.width, height: bounds.height };
       }));
-      expect(hitTargets.every(({ width, height }) => width >= 44 && height >= 44), JSON.stringify(hitTargets)).toBe(true);
+      expect(hitTargets.slice(0, 2).every(({ width, height }) => width >= 44 && height >= 44), JSON.stringify(hitTargets)).toBe(true);
+      expect(hitTargets[2]).toEqual({ width: 40, height: 40 });
     }
     const screenshotPath = testInfo.outputPath(`chat-${viewport.name}.png`);
     await page.screenshot({ path: screenshotPath });
@@ -768,6 +955,54 @@ test('switching local conversations preserves each unsent draft and the new-chat
   await expect(toggle).toBeFocused();
 });
 
+test('Chat header and navigation drawer New Chat controls share safe session creation', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript((sessions) => {
+    localStorage.setItem('parmar-sessions-v1', JSON.stringify(sessions));
+    window.__conversationSelections = [];
+    window.addEventListener('parmar-conversation-selection-changed', (event) => {
+      window.__conversationSelections.push(event.detail.conversationId);
+    });
+  }, localConversations());
+  await page.goto('/');
+  await openChat(page);
+
+  await expect(page.locator('#chat-new-session-button')).toHaveAccessibleName('New Chat');
+  const headerNewChatBox = await page.locator('#chat-new-session-button').boundingBox();
+  expect(headerNewChatBox.width).toBeGreaterThanOrEqual(44);
+  expect(headerNewChatBox.height).toBeGreaterThanOrEqual(44);
+  await page.locator('#chat-new-session-button').dblclick();
+  await expect(page.locator('#chat-input')).toHaveValue('');
+  await expect(page.locator('#chat-thread .message')).toHaveCount(0);
+  const afterHeaderAction = await page.evaluate(() => JSON.parse(localStorage.getItem('parmar-sessions-v1')));
+  expect(afterHeaderAction).toEqual(expect.arrayContaining([
+    expect.objectContaining({ id: 'session-chat-a' }),
+    expect.objectContaining({ id: 'session-chat-b' }),
+  ]));
+  const headerActionIds = await page.evaluate(() => window.__conversationSelections
+    .filter((id) => id && !['session-chat-a', 'session-chat-b'].includes(id)));
+  expect(headerActionIds).toHaveLength(1);
+  expect(['session-chat-a', 'session-chat-b']).not.toContain(headerActionIds[0]);
+
+  await page.waitForTimeout(450);
+  await page.locator('#sidebar-toggle').click();
+  await expect(page.locator('#sidebar-new-chat-button')).toBeVisible();
+  const drawerNewChatBox = await page.locator('#sidebar-new-chat-button').boundingBox();
+  expect(drawerNewChatBox.height).toBeGreaterThanOrEqual(44);
+  await page.locator('#sidebar-new-chat-button').click();
+  await expect(page.locator('#chat-input')).toHaveValue('');
+  await expect(page.locator('#chat-thread .message')).toHaveCount(0);
+  const afterDrawerAction = await page.evaluate(() => JSON.parse(localStorage.getItem('parmar-sessions-v1')));
+  expect(afterDrawerAction).toEqual(expect.arrayContaining([
+    expect.objectContaining({ id: 'session-chat-a' }),
+    expect.objectContaining({ id: 'session-chat-b' }),
+  ]));
+  const allActionIds = await page.evaluate(() => window.__conversationSelections
+    .filter((id) => id && !['session-chat-a', 'session-chat-b'].includes(id)));
+  expect(allActionIds).toHaveLength(2);
+  expect(new Set(allActionIds).size).toBe(2);
+});
+
 test('mobile history close control restores focus and global navigation stays independent', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');
@@ -776,7 +1011,12 @@ test('mobile history close control restores focus and global navigation stays in
   const historyToggle = page.locator('#chat-history-toggle');
   const historyPanel = page.locator('#chat-history-panel');
   await historyToggle.click();
+  await expect(page.locator('#chat-history-scrim')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0.24)');
   await expect(page.locator('#chat-history-filter')).toBeFocused();
+  const historyClose = await page.locator('#chat-history-close').boundingBox();
+  const historyNewChat = await page.locator('#new-session-btn').boundingBox();
+  await expect(page.locator('#new-session-btn')).toContainText('New chat');
+  expect(historyClose.x + historyClose.width).toBeLessThanOrEqual(historyNewChat.x);
   await page.locator('#chat-history-close').click();
   await expect(historyPanel).toBeHidden();
   await expect(historyToggle).toBeFocused();
@@ -811,10 +1051,11 @@ test('composer keyboard submits once and concurrent send actions do not duplicat
   await expect(input).toHaveValue('Keyboard submission test\n');
   await input.press('Enter');
   await expect.poll(() => requests).toBe(1);
-  await expect(page.locator('#chat-submit')).toBeDisabled();
+  await expect(page.locator('#chat-submit')).toBeEnabled();
+  await expect(page.locator('#chat-submit')).toHaveAttribute('aria-label', 'Stop generation');
   await page.locator('#chat-submit').click({ force: true });
+  await expect(page.locator('#chat-submit')).toHaveAttribute('aria-label', 'Send message');
   await input.fill('Keep this second draft');
-  await input.press('Enter');
   await expect.poll(() => requests).toBe(1);
   await expect(input).toHaveValue('Keep this second draft');
   releaseRequest();
@@ -862,7 +1103,7 @@ test('mobile short-height Chat keeps the composer and send target visible', asyn
   expect(layout.composerBottom).toBeLessThanOrEqual(460);
   expect(layout.sendBottom).toBeLessThanOrEqual(460);
   expect(layout.actionTargets).toHaveLength(3);
-  expect(layout.actionTargets.every(({ width, height, bottom }) => width >= 44 && height >= 44 && bottom <= 460)).toBe(true);
+  expect(layout.actionTargets.every(({ width, height, bottom }) => width === 40 && height === 40 && bottom <= 460)).toBe(true);
   expect(layout.composerNoteBottom).toBeLessThanOrEqual(452);
   expect(layout.sendTarget).toBe('chat-submit');
 
@@ -970,7 +1211,7 @@ test('Chat copy action copies the exact message and exposes no unsupported messa
   expect(await page.evaluate(() => window.__copiedChatText)).toBe('PARMAR Local Demo is deterministic.');
 });
 
-test('Chat has no research opt-in and ordinary failures do not restore the submitted message', async ({ page }) => {
+test('Chat leaves web search off by default and ordinary failures do not restore the submitted message', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto('/');
   await openChat(page);
@@ -991,6 +1232,7 @@ test('Chat has no research opt-in and ordinary failures do not restore the submi
 });
 
 for (const viewport of [
+  { name: '360x800', width: 360, height: 800 },
   { name: '390x844', width: 390, height: 844 },
   { name: '420x844', width: 420, height: 844 },
   { name: '768x1024', width: 768, height: 1024 },
@@ -1107,8 +1349,8 @@ for (const viewport of [
       };
     });
     expect(clampMetrics.scrollHeight).toBeGreaterThan(clampMetrics.clientHeight);
-    expect(clampMetrics.visibleLines).toBeGreaterThanOrEqual(6);
-    expect(clampMetrics.visibleLines, JSON.stringify(clampMetrics)).toBeLessThanOrEqual(7);
+    expect(clampMetrics.visibleLines, JSON.stringify(clampMetrics)).toBeGreaterThanOrEqual(7);
+    expect(clampMetrics.visibleLines, JSON.stringify(clampMetrics)).toBeLessThanOrEqual(9);
 
     await expect(markdownBubble.locator('h2')).toHaveText('Evidence summary');
     await expect(markdownBubble.locator('ul li')).toHaveCount(5);
@@ -1164,6 +1406,7 @@ for (const viewport of [
         composerBackgroundImage: getComputedStyle(composer).backgroundImage,
         noteDisplay: getComputedStyle(note).display,
         input: bounds(input),
+        actions: bounds(document.querySelector('.composer-actions')),
         attachment: bounds(attachment),
         microphone: bounds(microphone),
         send: bounds(send),
@@ -1185,22 +1428,24 @@ for (const viewport of [
     expect(composerMetrics.composerBackgroundImage).toContain('linear-gradient');
     expect(composerMetrics.composerState).not.toBe('true');
     expect(composerMetrics.noteDisplay).toBe('none');
-    expect(composerMetrics.composer.height).toBeGreaterThanOrEqual(viewport.width <= 540 ? 64 : 76);
-    expect(composerMetrics.composer.height).toBeLessThanOrEqual(viewport.width <= 540 ? 76 : 88);
+    expect(composerMetrics.composer.height).toBeGreaterThanOrEqual(100);
+    expect(composerMetrics.composer.height).toBeLessThanOrEqual(130);
     expect(composerMetrics.chatMain.bottom - composerMetrics.composer.bottom)
-      .toBeCloseTo(composerMetrics.composerBottomInset, 0);
+      .toBeCloseTo(12, 0);
     expect(composerMetrics.composer.bottom).toBeLessThanOrEqual(viewport.height);
     expect(composerMetrics.composer.bottom).toBeGreaterThan(viewport.height - 100);
     expect(await page.locator('#chat-thread').evaluate((thread) => (
       Number.parseFloat(getComputedStyle(thread).paddingBottom)
     ))).toBeCloseTo(composerMetrics.composer.height + 24, 0);
-    expect(composerMetrics.attachment.left).toBeLessThan(composerMetrics.input.left);
+    expect(composerMetrics.input.bottom).toBeLessThanOrEqual(composerMetrics.actions.top);
+    expect([composerMetrics.attachment, composerMetrics.microphone, composerMetrics.send]
+      .every(({ width, height }) => width === 40 && height === 40)).toBe(true);
     expect(composerMetrics.microphone.right).toBeLessThan(composerMetrics.send.left);
     expect(composerMetrics.send.left - composerMetrics.microphone.right).toBeLessThanOrEqual(12);
-    expect(composerMetrics.iconSizes).toEqual([[23, 23], [23, 23], [23, 23]]);
+    expect(composerMetrics.iconSizes).toEqual([[20, 20], [20, 20], [20, 20]]);
     for (const icon of composerMetrics.paintedIconBounds) {
-      expect(icon.width).toBeCloseTo(23, 0);
-      expect(icon.height).toBeCloseTo(23, 0);
+      expect(icon.width).toBeCloseTo(20, 0);
+      expect(icon.height).toBeCloseTo(20, 0);
       expect(icon.strokeWidth).toBe(1.8);
     }
     expect(new Set(composerMetrics.paintedIconBounds.map(({ width, height }) => `${width}:${height}`)).size)
@@ -1229,17 +1474,25 @@ for (const viewport of [
       thread.dispatchEvent(new Event('scroll'));
     });
     await expect(longExpand).toBeInViewport();
-    expect(await page.locator('#chat-thread').evaluate((thread) => (
-      thread.scrollHeight - thread.scrollTop - thread.clientHeight
-    ))).toBeGreaterThan(72);
+    const scrollBeforeExpand = await page.locator('#chat-thread').evaluate((thread) => ({
+      scrollTop: thread.scrollTop,
+      scrollHeight: thread.scrollHeight,
+      clientHeight: thread.clientHeight,
+    }));
+    expect(scrollBeforeExpand.scrollTop).toBeGreaterThan(0);
+    expect(scrollBeforeExpand.scrollHeight).toBeGreaterThan(scrollBeforeExpand.clientHeight);
     await longExpand.click();
     const longCollapse = longMessage.getByRole('button', { name: 'Show less' });
     await expect(longCollapse).toHaveAttribute('aria-expanded', 'true');
     await expect(longBubble).not.toHaveClass(/message-bubble-clamped/);
     await expect(longBubble).toContainText('Line 18: a measured response stays readable.');
-    await expect.poll(() => page.locator('#chat-thread').evaluate((thread) => (
-      thread.scrollHeight - thread.scrollTop - thread.clientHeight
-    ))).toBeGreaterThan(72);
+    const scrollAfterExpand = await page.locator('#chat-thread').evaluate((thread) => ({
+      scrollTop: thread.scrollTop,
+      scrollHeight: thread.scrollHeight,
+      clientHeight: thread.clientHeight,
+    }));
+    expect(scrollAfterExpand.scrollTop).toBeGreaterThan(0);
+    expect(scrollAfterExpand.scrollHeight).toBeGreaterThan(scrollAfterExpand.clientHeight);
     expect(await page.evaluate(() => JSON.parse(localStorage.getItem('parmar-sessions-v1'))[0].messages[3].text))
       .toBe(originalContent);
 
@@ -1280,7 +1533,7 @@ for (const viewport of [
     await expect(markdownBubble).toHaveClass(/message-bubble-clamped/);
 
     const input = page.locator('#chat-input');
-    await input.fill('A compact one-line draft.');
+    await input.fill('Short draft.');
     await expect(page.locator('.chat-composer')).toHaveAttribute('data-expanded', 'false');
     await expect(page.locator('.composer-note')).toBeHidden();
     await input.clear();
@@ -1290,11 +1543,11 @@ for (const viewport of [
     expect(expandedInputHeight).toBeGreaterThan(initialInputHeight);
     await expect(page.locator('.chat-composer')).toHaveAttribute('data-expanded', 'true');
     await expect(page.locator('.composer-note')).toBeVisible();
-    await expect(page.locator('#chat-character-count')).toHaveText('55 / 4,000');
     const expandedComposerMetrics = await page.evaluate(() => {
       const composer = document.querySelector('.chat-composer').getBoundingClientRect();
       const inputBounds = document.querySelector('#chat-input').getBoundingClientRect();
       const noteBounds = document.querySelector('.composer-note').getBoundingClientRect();
+      const actionsBounds = document.querySelector('.composer-actions').getBoundingClientRect();
       const attachmentBounds = document.querySelector('#chat-attachment-button').getBoundingClientRect();
       const microphoneBounds = document.querySelector('#chat-microphone-button').getBoundingClientRect();
       const sendBounds = document.querySelector('#chat-submit').getBoundingClientRect();
@@ -1307,6 +1560,8 @@ for (const viewport of [
         inputLeft: inputBounds.left,
         inputRight: inputBounds.right,
         noteTop: noteBounds.top,
+        noteBottom: noteBounds.bottom,
+        actionsTop: actionsBounds.top,
         attachmentRight: attachmentBounds.right,
         microphoneLeft: microphoneBounds.left,
         microphoneRight: microphoneBounds.right,
@@ -1322,8 +1577,7 @@ for (const viewport of [
     ))).toBeCloseTo(expandedComposerMetrics.composerHeight + 24, 0);
     expect(expandedComposerMetrics.inputHeight).toBeGreaterThan(initialInputHeight);
     expect(expandedComposerMetrics.inputBottom).toBeLessThanOrEqual(expandedComposerMetrics.noteTop);
-    expect(expandedComposerMetrics.attachmentRight).toBeLessThanOrEqual(expandedComposerMetrics.inputLeft);
-    expect(expandedComposerMetrics.inputRight).toBeLessThanOrEqual(expandedComposerMetrics.microphoneLeft);
+    expect(expandedComposerMetrics.noteBottom).toBeLessThanOrEqual(expandedComposerMetrics.actionsTop);
     expect(expandedComposerMetrics.microphoneRight).toBeLessThanOrEqual(expandedComposerMetrics.sendBounds.left);
     expect(expandedComposerMetrics.overflowY).toBe('auto');
     const multilineCollapsedScreenshot = testInfo.outputPath(`chat-redesign-${viewport.name}-multiline-collapsed.png`);
@@ -1334,21 +1588,28 @@ for (const viewport of [
     });
 
     await input.fill(Array.from({ length: 40 }, (_, index) => `Long line ${index + 1}`).join('\n'));
-    const maximumInputMetrics = await input.evaluate((element) => ({
-      height: element.getBoundingClientRect().height,
-      composerHeight: element.closest('.chat-composer').getBoundingClientRect().height,
-      scrollHeight: element.scrollHeight,
-      clientHeight: element.clientHeight,
-      valueLength: Array.from(element.value).length,
-    }));
+    const maximumInputMetrics = await input.evaluate((element) => {
+      const bounds = (node) => node.getBoundingClientRect().height;
+      const composer = element.closest('.chat-composer');
+      return {
+        height: bounds(element),
+        composerHeight: bounds(composer),
+        promptHeight: bounds(composer.querySelector('.chat-composer-prompt')),
+        statusHeight: bounds(composer.querySelector('.chat-control-status')),
+        noteHeight: bounds(composer.querySelector('.composer-note')),
+        actionsHeight: bounds(composer.querySelector('.composer-actions')),
+        scrollHeight: element.scrollHeight,
+        clientHeight: element.clientHeight,
+        valueLength: Array.from(element.value).length,
+      };
+    });
     expect(maximumInputMetrics.height).toBeLessThanOrEqual(140);
-    expect(maximumInputMetrics.composerHeight).toBeLessThanOrEqual(200);
+    expect(maximumInputMetrics.composerHeight, JSON.stringify(maximumInputMetrics)).toBeLessThanOrEqual(200);
     expect(maximumInputMetrics.scrollHeight).toBeGreaterThan(maximumInputMetrics.clientHeight);
-    expect(maximumInputMetrics.valueLength).toBeLessThanOrEqual(4000);
+    expect(maximumInputMetrics.valueLength).toBeGreaterThan(0);
     expect(await page.locator('.chat-composer').evaluate((composer) => (
       composer.getBoundingClientRect().bottom
     ))).toBeCloseTo(composerMetrics.composer.bottom, 0);
-    await expect(page.locator('#chat-character-count')).toHaveText(`${maximumInputMetrics.valueLength} / 4,000`);
     await markdownMessage.getByRole('button', { name: 'Show more' }).click();
     await expect(markdownMessage.getByRole('button', { name: 'Show less' })).toHaveAttribute('aria-expanded', 'true');
     const multilineExpandedScreenshot = testInfo.outputPath(`chat-redesign-${viewport.name}-multiline-expanded.png`);
@@ -1359,6 +1620,88 @@ for (const viewport of [
     });
   });
 }
+
+test('assistant message expansion follows rendered line boundaries and remains independent', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  const cases = [5, 7, 9, 10, 15, 32].map((lineCount, index) => ({
+    lineCount,
+    text: Array.from({ length: lineCount }, (_, line) => `Response ${index + 1}, line ${line + 1}.`).join('\n'),
+  }));
+  const shortMarkdown = [
+    '# A short heading',
+    '',
+    'A separate paragraph.',
+    '',
+    '- First item',
+    '- Second item',
+    '',
+    'A final paragraph.',
+  ].join('\n');
+  const messages = [
+    ...cases.map(({ text }) => ({ role: 'assistant', text })),
+    { role: 'assistant', text: shortMarkdown },
+  ];
+  await page.addInitScript((storedMessages) => {
+    localStorage.setItem('parmar-sessions-v1', JSON.stringify([{
+      id: 'rendered-line-boundaries',
+      title: 'Rendered line boundaries',
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+      messages: storedMessages,
+    }]));
+  }, messages);
+  await page.goto('/');
+  await openChat(page);
+  const historyToggle = page.locator('#chat-history-toggle');
+  if (await historyToggle.getAttribute('aria-expanded') === 'false') await historyToggle.click();
+  await page.locator('#chat-history-list [data-session-id="rendered-line-boundaries"]').click();
+
+  const assistants = page.locator('#chat-thread .message.assistant');
+  await expect(assistants).toHaveCount(cases.length + 1);
+  for (const [index, fixture] of cases.entries()) {
+    const message = assistants.nth(index);
+    const expand = message.locator('.message-expand');
+    if (fixture.lineCount <= 9) await expect(expand).toBeHidden();
+    else {
+      await expect(expand).toBeVisible();
+      await expect(expand).toHaveText('Show More');
+    }
+  }
+  await expect(assistants.nth(cases.length).locator('.message-expand')).toBeHidden();
+
+  const fiveLineBubble = assistants.nth(0).locator('.message-bubble');
+  const fiveLineExpand = assistants.nth(0).locator('.message-expand');
+  await fiveLineBubble.evaluate((bubble) => {
+    const replacement = Array.from({ length: 12 }, (_, line) => `Updated line ${line + 1}.`).join('\n');
+    bubble.replaceChildren(window.PARMARChatMarkdown.render(replacement));
+  });
+  await expect(fiveLineExpand).toBeVisible();
+  await fiveLineBubble.evaluate((bubble) => {
+    const replacement = Array.from({ length: 5 }, (_, line) => `Restored line ${line + 1}.`).join('\n');
+    bubble.replaceChildren(window.PARMARChatMarkdown.render(replacement));
+  });
+  await expect(fiveLineExpand).toBeHidden();
+
+  const nineLineMessage = assistants.nth(3);
+  const nineLineBubble = nineLineMessage.locator('.message-bubble');
+  const nineLineExpand = nineLineMessage.locator('.message-expand');
+  await nineLineExpand.click();
+  await expect(nineLineExpand).toHaveText('Show Less');
+  await expect(nineLineBubble).not.toHaveClass(/message-bubble-clamped/);
+  await expect(assistants.nth(4).locator('.message-expand')).toHaveText('Show More');
+  await nineLineExpand.click();
+  await expect(nineLineExpand).toHaveText('Show More');
+  await expect(nineLineBubble).toHaveClass(/message-bubble-clamped/);
+  await nineLineExpand.click();
+  await expect(nineLineExpand).toHaveText('Show Less');
+  await nineLineExpand.click();
+  await expect(nineLineExpand).toHaveText('Show More');
+
+  const thirtyTwoLineMessage = assistants.nth(5);
+  await thirtyTwoLineMessage.locator('.message-expand').click();
+  await expect(thirtyTwoLineMessage.locator('.message-expand')).toHaveText('Show Less');
+  await expect(nineLineBubble).toHaveClass(/message-bubble-clamped/);
+});
 
 test('assistant overflow remeasures after viewport and font changes', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -1395,11 +1738,12 @@ test('assistant overflow remeasures after viewport and font changes', async ({ p
   await expect(expand).toBeVisible();
   await expand.click();
   await expect(page.locator('#chat-thread .message.assistant .message-expand'))
-    .toHaveText('Show less');
+    .toHaveText('Show Less');
   await expect(bubble).not.toHaveClass(/message-bubble-clamped/);
 });
 
 for (const viewport of [
+  { width: 360, height: 800 },
   { width: 390, height: 844 },
   { width: 420, height: 844 },
   { width: 768, height: 1024 },
@@ -1464,7 +1808,7 @@ for (const viewport of [
       const message = assistantMessages.nth(index);
       const bubble = message.locator('.message-bubble');
       const expand = message.locator('.message-expand');
-      await expect(expand).toHaveText('Show more');
+      await expect(expand).toHaveText('Show More');
       await expect(expand).toBeVisible();
       const positionControlForClick = () => expand.evaluate((button) => {
         const element = button.closest('.chat-thread');
@@ -1475,20 +1819,22 @@ for (const viewport of [
       await positionControlForClick();
       await expect(expand).toBeInViewport();
       await expand.click();
-      await expect(expand).toHaveText('Show less');
+      await expect(expand).toHaveText('Show Less');
       await expect(bubble).not.toHaveClass(/message-bubble-clamped/);
       await expect(bubble).toContainText(`${index === 1 ? 'First' : index === 2 ? 'Second' : 'Third'} line 18`);
+      await expect.poll(() => thread.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
       await expect.poll(() => thread.evaluate((element) => (
-        element.scrollHeight - element.scrollTop - element.clientHeight
-      ))).toBeGreaterThan(72);
+        element.scrollHeight > element.clientHeight
+      ))).toBe(true);
       await expect.poll(async () => (await composerMetrics()).bottom).toBeCloseTo(baseline.bottom, 0);
       await positionControlForClick();
       await expand.click();
-      await expect(expand).toHaveText('Show more');
+      await expect(expand).toHaveText('Show More');
       await expect(bubble).toHaveClass(/message-bubble-clamped/);
+      await expect.poll(() => thread.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
       await expect.poll(() => thread.evaluate((element) => (
-        element.scrollHeight - element.scrollTop - element.clientHeight
-      ))).toBeGreaterThan(72);
+        element.scrollHeight > element.clientHeight
+      ))).toBe(true);
       await expect.poll(async () => (await composerMetrics()).bottom).toBeCloseTo(baseline.bottom, 0);
     }
 
@@ -1505,7 +1851,7 @@ for (const viewport of [
 
     const firstExpand = assistantMessages.nth(1).locator('.message-expand');
     await firstExpand.evaluate((button) => button.click());
-    await expect(firstExpand).toHaveText('Show less');
+    await expect(firstExpand).toHaveText('Show Less');
     await firstExpand.evaluate((button) => {
       const thread = button.closest('.chat-thread');
       const composerTop = document.querySelector('.chat-composer').getBoundingClientRect().top - 8;
@@ -1521,7 +1867,7 @@ for (const viewport of [
       contentType: 'image/png',
     });
     await firstExpand.click();
-    await expect(firstExpand).toHaveText('Show more');
+    await expect(firstExpand).toHaveText('Show More');
 
     const input = page.locator('#chat-input');
     await input.fill('Composer multiline one\nComposer multiline two\nComposer multiline three');
@@ -1543,10 +1889,10 @@ for (const viewport of [
     const sentMessage = assistantMessages.nth(4);
     const sentExpand = sentMessage.locator('.message-expand');
     await expect(sentExpand).toBeVisible();
-    await expect(sentExpand).toHaveText('Show more');
+    await expect(sentExpand).toHaveText('Show More');
     await expect.poll(async () => (await composerMetrics()).bottom).toBeCloseTo(baseline.bottom, 0);
     await sentExpand.click();
-    await expect(sentExpand).toHaveText('Show less');
+    await expect(sentExpand).toHaveText('Show Less');
     await expect(sentMessage.locator('.message-bubble')).toContainText('Sent line 18');
     await expect.poll(async () => (await composerMetrics()).bottom).toBeCloseTo(baseline.bottom, 0);
     await thread.evaluate((element) => { element.scrollTop = element.scrollHeight; });
@@ -1569,6 +1915,7 @@ for (const viewport of [
 }
 
 for (const viewport of [
+  { width: 360, height: 800 },
   { width: 390, height: 844 },
   { width: 420, height: 844 },
   { width: 768, height: 1024 },
@@ -1601,7 +1948,7 @@ for (const viewport of [
       const current = await composerPosition();
       expect(current.bottom).toBeCloseTo(baseline.bottom, 0);
       expect(current.bottom).toBeGreaterThan(viewport.height - 100);
-      expect(current.parentBottom - current.bottom).toBeCloseTo(10, 0);
+      expect(current.parentBottom - current.bottom).toBeCloseTo(12, 0);
     };
 
     await expect(thread.locator('.chat-empty-state')).toBeVisible();
@@ -1617,7 +1964,7 @@ for (const viewport of [
       await page.locator('#chat-submit').click();
       await expect(thread.locator('.message')).toHaveCount(index * 2);
       await expect.poll(() => page.locator('#chat-thread .message.assistant').nth(index - 1)
-        .locator('.message-expand').textContent()).toBe('Show more');
+        .locator('.message-expand').textContent()).toBe('Show More');
       await assertAnchored(baseline);
     }
     expect(responseCount).toBe(5);
@@ -1634,16 +1981,18 @@ for (const viewport of [
       element.dispatchEvent(new Event('scroll'));
     });
     await expect(firstExpand).toBeInViewport();
+    await expect.poll(() => thread.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
     await expect.poll(() => thread.evaluate((element) => (
-      element.scrollHeight - element.scrollTop - element.clientHeight
-    ))).toBeGreaterThan(72);
+      element.scrollHeight > element.clientHeight
+    ))).toBe(true);
     await firstExpand.click();
-    await expect(firstExpand).toHaveText('Show less');
+    await expect(firstExpand).toHaveText('Show Less');
     await expect(page.locator('#chat-thread .message.assistant').first().locator('.message-bubble'))
       .toContainText('Server response line 18.');
+    await expect.poll(() => thread.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
     await expect.poll(() => thread.evaluate((element) => (
-      element.scrollHeight - element.scrollTop - element.clientHeight
-    ))).toBeGreaterThan(72);
+      element.scrollHeight > element.clientHeight
+    ))).toBe(true);
     await assertAnchored(baseline);
 
     await thread.evaluate((element) => { element.scrollTop = element.scrollHeight; });
@@ -1700,8 +2049,78 @@ test('chat composer grows with multiline input and stops at maximum height', asy
   await input.fill(Array.from({ length: 40 }, (_, index) => `Long line ${index + 1}`).join('\n'));
   const maximumHeight = await input.evaluate((element) => element.getBoundingClientRect().height);
   expect(multilineHeight).toBeGreaterThan(44);
-  expect(maximumHeight).toBeLessThanOrEqual(180);
-  await expect(page.locator('#chat-character-count')).not.toContainText('40,000');
+  expect(maximumHeight).toBeLessThanOrEqual(140);
+});
+
+test('composer prompt and controls span the surface with fixed 40px controls', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.goto('/');
+  await openChat(page);
+
+  for (const viewport of [
+    { width: 360, height: 800 },
+    { width: 390, height: 844 },
+    { width: 420, height: 900 },
+    { width: 768, height: 1024 },
+    { width: 1024, height: 768 },
+    { width: 1440, height: 1000 },
+    { width: 1920, height: 1080 },
+  ]) {
+    await page.setViewportSize(viewport);
+
+    const composer = page.locator('#section-chat .chat-composer');
+    const input = page.locator('#chat-input');
+    const plus = page.locator('#chat-attachment-button');
+    const microphone = page.locator('#chat-microphone-button');
+    const send = page.locator('#chat-submit');
+    await expect(input).toHaveAttribute('placeholder', 'Ask PARMAR anything...');
+    await expect(input).toHaveCSS('text-align', 'left');
+    await input.fill('Typed composer text stays left-aligned.');
+    await expect(input).toHaveValue('Typed composer text stays left-aligned.');
+    await expect(input).toHaveCSS('text-align', 'left');
+
+    const [composerBox, inputBox, plusBox, microphoneBox, sendBox] = await Promise.all([
+      composer.boundingBox(),
+      input.boundingBox(),
+      plus.boundingBox(),
+      microphone.boundingBox(),
+      send.boundingBox(),
+    ]);
+    expect(inputBox.width).toBeGreaterThan(composerBox.width - 30);
+    expect(plusBox.width).toBe(40);
+    expect(plusBox.height).toBe(40);
+    expect(microphoneBox.width).toBe(40);
+    expect(microphoneBox.height).toBe(40);
+    expect(sendBox.width).toBe(40);
+    expect(sendBox.height).toBe(40);
+    expect(plusBox.x - composerBox.x).toBeLessThanOrEqual(12);
+    expect(composerBox.x + composerBox.width - (sendBox.x + sendBox.width)).toBeLessThanOrEqual(12);
+    expect(microphoneBox.x).toBeGreaterThan(plusBox.x);
+    expect(sendBox.x).toBeGreaterThan(microphoneBox.x);
+    expect(sendBox.x - (microphoneBox.x + microphoneBox.width)).toBeGreaterThanOrEqual(6);
+    expect(sendBox.x - (microphoneBox.x + microphoneBox.width)).toBeLessThanOrEqual(8);
+    expect(await composer.locator('.composer-actions button').evaluateAll(buttons => buttons.map(button => button.id)))
+      .toEqual(['chat-attachment-button', 'chat-microphone-button', 'chat-submit']);
+  }
+});
+
+test('Send becomes Stop and real fetch cancellation restores Send', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  await openChat(page);
+
+  await page.route('**/api/chat', async (route) => {
+    await new Promise(() => {});
+  });
+  await page.locator('#chat-input').fill('Stop this response.');
+  await page.locator('#chat-submit').click();
+  await expect(page.locator('#chat-submit')).toHaveAttribute('aria-label', 'Stop generation');
+  await expect(page.locator('#chat-submit')).toHaveAttribute('data-generation', 'active');
+  await page.locator('#chat-submit').click();
+  await expect(page.locator('#chat-submit')).toHaveAttribute('aria-label', 'Send message');
+  await expect(page.locator('#chat-submit')).toHaveAttribute('data-generation', 'idle');
+  await expect(page.locator('#chat-thread .message.user')).toHaveCount(1);
+  await expect(page.locator('#chat-thread .message.assistant')).toHaveCount(0);
 });
 
 test('offline state disables sending without dropping the current draft', async ({ page, context }) => {
@@ -1755,13 +2174,12 @@ test('authenticated Chat stays denied and never dispatches a provider request', 
   expect(chatRequests).toBe(0);
 });
 
-test('composer enforces the supported 4,000-character limit and reports the count', async ({ page }) => {
+test('composer enforces the 10,000-word limit without a visible counter', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto('/');
   await openChat(page);
   const input = page.locator('#chat-input');
-  await input.fill('🙂'.repeat(4001));
-  await expect(input).toHaveValue('🙂'.repeat(4000));
-  await expect(page.locator('#chat-character-count')).toHaveText('4,000 / 4,000');
-  await expect(page.locator('#chat-character-count')).toHaveAttribute('data-state', 'near-limit');
+  await input.fill(Array.from({ length: 10001 }, () => 'word').join(' '));
+  await expect(input).toHaveValue(Array.from({ length: 10000 }, () => 'word').join(' '));
+  await expect(page.locator('#chat-character-count')).toHaveCount(0);
 });

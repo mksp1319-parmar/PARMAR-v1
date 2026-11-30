@@ -6,8 +6,8 @@
   const lifecycleLabels = {
     UNKNOWN: 'STATE UNAVAILABLE',
     IDLE: 'READY',
+    THINKING: 'THINKING',
     LISTENING: 'LISTENING',
-    THINKING: 'PROCESSING',
     ANALYZING: 'REVIEWING REQUEST',
     RISK_CHECK: 'CHECKING',
     WAITING_FOR_HUMAN: 'APPROVAL REQUIRED',
@@ -23,6 +23,7 @@
   const lifecyclePresence = {
     UNKNOWN: 'unknown',
     IDLE: 'ready',
+    THINKING: 'processing',
     LISTENING: 'listening',
     THINKING: 'processing',
     ANALYZING: 'checking',

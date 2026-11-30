@@ -22,6 +22,10 @@
         <button class="panel-close sidebar-close" id="sidebar-close" type="button" aria-label="Close navigation" title="Close navigation">×</button>
 
         <div class="nav-label">Workspace</div>
+        <button class="sidebar-new-chat-button" id="sidebar-new-chat-button" type="button" aria-label="New Chat" title="New Chat">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 5.5 4 4M4 20l4.4-.9L19.7 7.8a1.8 1.8 0 0 0-2.5-2.5L5.9 16.6 4 20Z" /></svg>
+          <span>New Chat</span>
+        </button>
         <nav class="nav" aria-label="Primary navigation">
           <button class="nav-item active" data-section="home" data-nav-key="home" data-primary-navigation="home" aria-label="Home" title="Home"><span class="nav-mark nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m4.5 11 7.5-6.5 7.5 6.5v8a1 1 0 0 1-1 1h-13a1 1 0 0 1-1-1Z" /><path d="M9.5 20v-6h5v6" /></svg></span><span>Home</span></button>
           <button class="nav-item" data-section="chat" data-nav-key="chat" data-primary-navigation="chats" aria-label="Chats" title="Chats"><span class="nav-mark nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 5.75h14a1.25 1.25 0 0 1 1.25 1.25v8A1.25 1.25 0 0 1 19 16.25H10l-4.5 3v-3.1A1.25 1.25 0 0 1 4.25 15V7A1.25 1.25 0 0 1 5.5 5.75Z" /><path d="M8 10h8M8 13h5" /></svg></span><span>Chats</span></button>
@@ -148,6 +152,7 @@
                 <h2 id="home-quick-actions-title"><span aria-hidden="true">◈</span> QUICK ACTIONS</h2>
                 <div class="home-quick-grid">
                   <button type="button" data-action="new-chat"><span class="home-quick-icon" aria-hidden="true">▤</span><span><strong>Ask Anything</strong><small>Chat with PARMAR</small></span></button>
+                  <button type="button" data-action="research-chat"><span class="home-quick-icon" aria-hidden="true">⌕</span><span><strong>Research Chat</strong><small>Search and discuss sources</small></span></button>
                   <button type="button" data-section="aether"><span class="home-quick-icon" aria-hidden="true">✧</span><span><strong>Open AETHER</strong><small>Check availability</small></span></button>
                   <button type="button" data-section="memory"><span class="home-quick-icon" aria-hidden="true">▣</span><span><strong>View Memory</strong><small>Your saved notes</small></span></button>
                   <button type="button" data-section="voki"><span class="home-quick-icon" aria-hidden="true">◉</span><span><strong>Talk to VOKKI</strong><small>Open the assistant workspace</small></span></button>
@@ -239,84 +244,87 @@
                     <img class="voki-avatar-default-image" data-voki-default-image src="/static/assets/voki/Vokki-screen.png" alt="" />
                   </div>
                 </div>
-                <div class="voki-presence-caption sr-only"><span class="voki-presence-caption-line"></span><span>PARMAR / VOKKI</span><span class="voki-presence-caption-line"></span></div>
+                <div class="voki-presence-caption"><span class="voki-presence-caption-line"></span><span>VOKKI</span><span>PARMAR ASSISTANT</span><span class="voki-presence-caption-line"></span></div>
               </div>
-              <div class="voki-interface-topline sr-only"><span class="presence-small" aria-hidden="true">V</span><span>VOKKI</span><span class="conversation-divider"></span><span>PARMAR review &amp; release boundary</span></div>
-              <p class="voki-interface-note sr-only">VOKKI’s friendly conversational style is guidance for configured conversational providers, not a separate chat system. Local Demo remains deterministic and does not generate natural conversation.</p>
-              <div class="voki-interface-status sr-only">
-                <span class="eyebrow">PARMAR lifecycle</span>
-                <strong data-voki-lifecycle data-lifecycle="UNKNOWN" role="status" aria-live="polite">STATE UNAVAILABLE</strong>
-                <span class="voki-presence-state-label" data-voki-presence-label>STATE UNAVAILABLE</span>
-                <p data-voki-transport aria-live="polite">No request in progress.</p>
-              </div>
-              <p class="voki-interface-output sr-only" data-voki-output aria-live="polite">PARMAR state is not available until a request is reviewed.</p>
-              <section class="voki-history sr-only" data-voki-history hidden aria-label="Selected conversation history">
+              <aside class="voki-assistant-panel" aria-label="VOKKI assistant workspace">
+                <div class="voki-interface-topline"><span class="presence-small" aria-hidden="true">V</span><span>VOKKI</span><span class="conversation-divider"></span><span>PARMAR review &amp; release boundary</span></div>
+                <div class="voki-interface-status">
+                  <span class="eyebrow">Assistant presence</span>
+                  <strong data-voki-lifecycle data-lifecycle="UNKNOWN" role="status" aria-live="polite">STATE UNAVAILABLE</strong>
+                  <span class="voki-presence-state-label" data-voki-presence-label>STATE UNAVAILABLE</span>
+                  <p data-voki-transport aria-live="polite">No request in progress.</p>
+                </div>
+                <p class="voki-interface-output" data-voki-output aria-live="polite">PARMAR state is not available until a request is reviewed.</p>
+                <section class="voki-history" data-voki-history hidden aria-label="Selected conversation history">
                 <h2>Conversation history</h2>
                 <div class="voki-history-messages" data-voki-history-messages role="log" aria-live="off" aria-relevant="additions"></div>
               </section>
-              <section class="voki-research-results sr-only" data-voki-research-results hidden aria-label="Sources from PARMAR's released response"></section>
+                <section class="voki-research-results" data-voki-research-results hidden aria-label="Sources from PARMAR's released response"></section>
               <div class="voki-speech-controls" aria-label="VOKKI voice controls">
                 <div class="voki-input-controls" role="group" aria-label="VOKKI voice input">
-                  <button class="secondary-btn" type="button" data-voki-talk disabled aria-describedby="voki-input-status voki-input-privacy"><span class="sr-only">Talk</span></button>
-                  <button class="voki-stop-speech" type="button" data-voki-cancel-voice hidden><span class="sr-only">Cancel listening</span></button>
-                  <p class="voki-speech-status voki-input-status sr-only" data-voki-input-status id="voki-input-status" role="status" aria-live="polite">Checking on-device speech recognition support.</p>
-                  <p class="voki-input-privacy sr-only" id="voki-input-privacy">When available, speech is recognized on this device only; raw audio is not sent to a recognition service. The transcript is sent through PARMAR’s existing chat flow, like typed text. No cloud transcription fallback is used.</p>
+                    <button class="secondary-btn" type="button" data-voki-talk disabled aria-describedby="voki-input-status voki-input-privacy" title="Talk to VOKKI"><span aria-hidden="true">◉</span><span class="control-label">Talk</span></button>
+                    <button class="voki-stop-speech" type="button" data-voki-cancel-voice hidden title="Cancel listening"><span aria-hidden="true">×</span><span class="control-label">Cancel</span></button>
+                    <p class="voki-speech-status voki-input-status" data-voki-input-status id="voki-input-status" role="status" aria-live="polite">Checking on-device speech recognition support.</p>
+                    <p class="voki-input-privacy" id="voki-input-privacy">When available, speech is recognized on this device only; raw audio is not sent to a recognition service. No cloud transcription fallback is used.</p>
                 </div>
                 <label class="voki-speech-toggle" for="voki-speech-toggle">
                   <input id="voki-speech-toggle" type="checkbox" data-voki-speech-toggle aria-describedby="voki-speech-status" />
-                  <span class="sr-only">Read released responses aloud</span>
+                    <span aria-hidden="true">♫</span><span class="control-label">Speak</span>
                 </label>
                 <label class="voki-speech-toggle" for="voki-pause-toggle">
                   <input id="voki-pause-toggle" type="checkbox" data-voki-pause-toggle aria-describedby="voki-pause-status" />
-                  <span class="sr-only">Pause VOKKI interaction</span>
+                    <span aria-hidden="true">Ⅱ</span><span class="control-label">Pause</span>
                 </label>
-                <p class="voki-speech-status sr-only" data-voki-speech-status role="status" aria-live="polite">Checking browser speech availability.</p>
-                <p class="voki-speech-status sr-only" data-voki-pause-status role="status" aria-live="polite">VOKKI interaction is active.</p>
+                  <p class="voki-speech-status" data-voki-speech-status role="status" aria-live="polite">Checking browser speech availability.</p>
+                  <p class="voki-speech-status" data-voki-pause-status role="status" aria-live="polite">VOKKI interaction is active.</p>
                 <div class="voki-proactive-controls" role="group" aria-label="VOKKI proactive speech controls">
                   <label class="voki-speech-toggle" for="voki-proactive-toggle">
                     <input id="voki-proactive-toggle" type="checkbox" data-voki-proactive-toggle aria-describedby="voki-proactive-status voki-proactive-privacy" />
-                    <span class="sr-only">Enable proactive announcements</span>
+                      <span aria-hidden="true">◷</span><span class="control-label">Alerts</span>
                   </label>
                   <label class="voki-speech-toggle" for="voki-mute-toggle">
                     <input id="voki-mute-toggle" type="checkbox" data-voki-mute-toggle aria-describedby="voki-proactive-status" />
-                    <span class="sr-only">Mute VOKKI speech</span>
+                      <span aria-hidden="true">⊘</span><span class="control-label">Mute</span>
                   </label>
-                  <p class="voki-speech-status sr-only" data-voki-proactive-status id="voki-proactive-status" role="status" aria-live="polite">Proactive announcements are off.</p>
-                  <p class="voki-input-privacy sr-only" id="voki-proactive-privacy">When enabled, VOKKI may speak verified PARMAR chat results or a generic reminder for a verified pending approval, only while this page is visible and VOKKI is open. This choice lasts until the page reloads. No background listening is used; approval details and unreleased content are not spoken.</p>
+                    <p class="voki-speech-status" data-voki-proactive-status id="voki-proactive-status" role="status" aria-live="polite">Proactive announcements are off.</p>
                 </div>
-                <button class="voki-stop-speech" type="button" data-voki-stop-speech hidden><span class="sr-only">Stop speaking</span></button>
+                  <button class="voki-stop-speech" type="button" data-voki-stop-speech hidden title="Stop speaking"><span aria-hidden="true">■</span><span class="control-label">Stop</span></button>
+                  <button class="voki-replay-speech" type="button" data-voki-replay-speech hidden title="Replay released response"><span aria-hidden="true">↻</span><span class="control-label">Replay</span></button>
+                  <button class="voki-pause-speech" type="button" data-voki-pause-speech hidden title="Pause speech"><span aria-hidden="true">Ⅱ</span><span class="control-label">Pause speech</span></button>
               </div>
               <details class="voki-identity-onboarding">
-                <summary><strong class="sr-only">Optional local reference</strong><span class="sr-only">Saved on this device only, with your approval</span></summary>
-                <p class="sr-only">A camera is not needed to use VOKKI. If you choose setup during an authenticated session, one still is captured on this device and saved only after your approval. It is isolated to that session, never uploaded, and never replaces VOKKI’s canonical portrait.</p>
-                <p class="voki-identity-status sr-only" data-voki-identity-status role="status" aria-live="polite" tabindex="-1">Sign in to associate an approved local reference with this session.</p>
+                  <summary><strong>Visual reference</strong><span>Optional, local-only</span></summary>
+                  <p>A camera is not needed to use VOKKI. Optional setup is local-only, is never uploaded, and never replaces VOKKI’s canonical portrait.</p>
+                  <p class="voki-identity-status" data-voki-identity-status role="status" aria-live="polite" tabindex="-1">Sign in to associate an approved local reference with this session.</p>
                 <video class="voki-identity-video" data-voki-identity-video autoplay muted playsinline hidden aria-label="Temporary local camera preview"></video>
                 <img class="voki-identity-preview" data-voki-identity-preview alt="" hidden />
                 <div class="voki-identity-actions">
-                  <button type="button" data-voki-identity-start><span class="sr-only">Set up an optional visual reference</span></button>
-                  <button type="button" data-voki-identity-enable hidden><span class="sr-only">Enable camera for this session</span></button>
-                  <button type="button" data-voki-identity-capture hidden><span class="sr-only">Capture one still</span></button>
-                  <button type="button" data-voki-identity-approve hidden><span class="sr-only">Approve and save on this device</span></button>
-                  <button type="button" data-voki-identity-retake hidden><span class="sr-only">Retake</span></button>
-                  <button type="button" data-voki-identity-cancel hidden><span class="sr-only">Cancel / Not now</span></button>
-                  <button type="button" data-voki-identity-remove hidden><span class="sr-only">Remove saved reference</span></button>
+                    <button type="button" data-voki-identity-start>Set up</button>
+                    <button type="button" data-voki-identity-enable hidden>Enable camera</button>
+                    <button type="button" data-voki-identity-capture hidden>Capture</button>
+                    <button type="button" data-voki-identity-approve hidden>Approve &amp; save</button>
+                    <button type="button" data-voki-identity-retake hidden>Retake</button>
+                    <button type="button" data-voki-identity-cancel hidden>Not now</button>
+                    <button type="button" data-voki-identity-remove hidden>Remove</button>
                 </div>
               </details>
               <div class="voki-interface-approval" data-voki-approval hidden aria-live="polite">
-                <span class="approval-eyebrow sr-only">A decision is yours</span>
-                <strong class="approval-waiting-title sr-only">PARMAR is waiting for your decision.</strong>
-                <p class="sr-only" data-voki-approval-message></p>
+                  <span class="approval-eyebrow">A decision is yours</span>
+                  <strong class="approval-waiting-title">PARMAR is waiting for your decision.</strong>
+                  <p data-voki-approval-message></p>
                 <div class="voki-interface-actions">
-                  <button class="approve-btn" type="button" data-voki-decision="APPROVE"><span class="sr-only">Approve</span></button>
-                  <button class="reject-btn" type="button" data-voki-decision="REJECT"><span class="sr-only">Reject</span></button>
+                    <button class="approve-btn" type="button" data-voki-decision="APPROVE">Approve</button>
+                    <button class="reject-btn" type="button" data-voki-decision="REJECT">Reject</button>
                 </div>
               </div>
               <form class="voki-interface-form" data-voki-form>
                 <label class="sr-only" for="voki-interface-input">Send a request to PARMAR through VOKKI</label>
                 <textarea id="voki-interface-input" data-voki-input rows="3" maxlength="12000" placeholder="What would you like PARMAR to consider?"></textarea>
-                <button class="primary-btn" type="submit" data-voki-submit><span class="sr-only">Send to PARMAR</span><span class="button-arrow" aria-hidden="true">↗</span></button>
+                  <label class="composer-research"><input type="checkbox" data-voki-research /><span>Research</span></label>
+                  <button class="primary-btn" type="submit" data-voki-submit><span>Send</span><span class="button-arrow" aria-hidden="true">↗</span></button>
               </form>
-              <p class="voki-interface-note sr-only">Voice input requires supported on-device speech recognition and an installed local language pack. VOKKI does not make safety decisions or execute actions.</p>
+                <p class="voki-interface-note">VOKKI communicates PARMAR’s result. It does not make safety decisions or execute actions.</p>
+              </aside>
             </section>
           </section>
 
@@ -374,13 +382,23 @@
                   </button>
                   <span class="sr-only" id="chat-title">Chat</span>
                   <span class="conversation-spacer"></span>
+                  <button class="chat-new-session-button" id="chat-new-session-button" type="button" aria-label="New Chat" title="New Chat">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 5.5 4 4M4 20l4.4-.9L19.7 7.8a1.8 1.8 0 0 0-2.5-2.5L5.9 16.6 4 20Z" /></svg>
+                  </button>
                 </div>
                 <div class="chat-thread" id="chat-thread" role="log" aria-label="Conversation messages" aria-relevant="additions text" tabindex="0"></div>
                 <div class="chat-composer">
-                  <label class="sr-only" for="chat-input">Message PARMAR</label>
-                  <textarea id="chat-input" rows="1" aria-describedby="chat-keyboard-hint chat-character-count" placeholder="What would you like to think through?"></textarea>
+                  <div class="chat-composer-prompt">
+                    <div class="chat-selected-tools" id="chat-selected-tools" aria-label="Selected chat tools" hidden></div>
+                    <label class="sr-only" for="chat-input">Message PARMAR</label>
+                    <textarea id="chat-input" rows="1" aria-describedby="chat-keyboard-hint" placeholder="Ask PARMAR anything..."></textarea>
+                    <p class="chat-control-status" id="chat-control-status" role="status" aria-live="polite" hidden></p>
+                    <div class="composer-note">
+                      <span id="chat-keyboard-hint">Enter to send · Shift + Enter for a new line</span>
+                    </div>
+                  </div>
                   <div class="composer-actions">
-                    <button class="composer-icon-button" id="chat-attachment-button" type="button" aria-label="Attachments are unavailable" title="Attachments are unavailable" aria-describedby="chat-control-status">
+                    <button class="composer-icon-button" id="chat-attachment-button" type="button" aria-label="Open Universal Tools menu" title="Open Universal Tools menu" aria-controls="chat-tools-menu" aria-expanded="false" aria-haspopup="dialog">
                       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 .9v22.2M.9 12h22.2" /></svg>
                     </button>
                     <button class="composer-icon-button" id="chat-microphone-button" type="button" aria-label="Send a voice message" aria-pressed="false" title="Use on-device voice input" aria-describedby="chat-control-status chat-voice-privacy">
@@ -390,10 +408,91 @@
                       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 23.1V.9M.9 12 12 .9l11.1 11.1" /></svg>
                     </button>
                   </div>
-                  <p class="chat-control-status" id="chat-control-status" role="status" aria-live="polite" hidden></p>
-                  <div class="composer-note">
-                    <span id="chat-keyboard-hint">Enter to send · Shift + Enter for a new line</span>
-                    <span id="chat-character-count" aria-live="polite">0 / 4,000</span>
+                  <div class="chat-tools-menu" id="chat-tools-menu" role="dialog" aria-label="Universal Chat tools" hidden>
+                    <section class="chat-tools-category" role="group" aria-labelledby="chat-tools-add-heading">
+                      <h3 id="chat-tools-add-heading">Add to message</h3>
+                      <div class="chat-tools-options">
+                        <button class="chat-tool-option" type="button" data-chat-tool="upload-files">
+                          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v5h5M9 13h6M9 17h6" /></svg>
+                          <span><strong>Upload Files</strong><small>PDF, DOCX, XLSX, CSV, TXT · unavailable</small></span>
+                        </button>
+                        <button class="chat-tool-option" type="button" data-chat-tool="photos">
+                          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v16H3zM7 16l4-4 3 3 2-2 3 3M8 8h.01" /></svg>
+                          <span><strong>Photos</strong><small>Image and screenshot upload · unavailable</small></span>
+                        </button>
+                        <button class="chat-tool-option" type="button" data-chat-tool="camera">
+                          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h4l2-3h6l2 3h4v12H3zM12 10a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z" /></svg>
+                          <span><strong>Camera</strong><small>Capture and attach images · unavailable</small></span>
+                        </button>
+                        <button class="chat-tool-option" type="button" data-chat-tool="knowledge-hub">
+                          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h7v15H4zM13 5h7v15h-7zM6 8h3M15 8h3M6 12h3M15 12h3" /></svg>
+                          <span><strong>Knowledge Hub</strong><small>Chat source attachment · unavailable</small></span>
+                        </button>
+                      </div>
+                    </section>
+                    <section class="chat-tools-category" role="group" aria-labelledby="chat-tools-intelligence-heading">
+                      <h3 id="chat-tools-intelligence-heading">AI Intelligence</h3>
+                      <div class="chat-tools-options">
+                        <button class="chat-tool-option" type="button" data-chat-tool="think">
+                          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v4M12 18v4M2 12h4M18 12h4M4.9 4.9l2.8 2.8m8.6 8.6 2.8 2.8m0-14.2-2.8 2.8m-8.6 8.6-2.8 2.8M12 8v8m-4-4h8" /></svg>
+                          <span><strong>Think</strong><small>Advanced reasoning mode · unavailable</small></span>
+                        </button>
+                        <button class="chat-tool-option" id="chat-tool-web-search" type="button" data-chat-tool="web-search" aria-pressed="false">
+                          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" /><path d="m15.5 15.5 5 5" /></svg>
+                          <span><strong>Web Search</strong><small>PARMAR authorized research service · optional</small></span>
+                        </button>
+                        <button class="chat-tool-option" type="button" data-chat-tool="deep-research">
+                          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h10l4 4v14H5zM15 3v5h5M8 12h8M8 16h5" /></svg>
+                          <span><strong>Deep Research</strong><small>Multi-step research orchestration · unavailable</small></span>
+                        </button>
+                        <button class="chat-tool-option" type="button" data-chat-tool="study-learn">
+                          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 8 9-4 9 4-9 4-9-4Zm3 2v6c3 3 9 3 12 0v-6" /></svg>
+                          <span><strong>Study &amp; Learn</strong><small>Open Learning Workspace · study tracking only</small></span>
+                        </button>
+                      </div>
+                    </section>
+                    <section class="chat-tools-category" role="group" aria-labelledby="chat-tools-creation-heading">
+                      <h3 id="chat-tools-creation-heading">Creation Studio</h3>
+                      <div class="chat-tools-options">
+                        <button class="chat-tool-option" type="button" data-chat-tool="create-image">
+                          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v16H3zM7 16l4-4 3 3 2-2 3 3M8 8h.01" /></svg>
+                          <span><strong>Create Image</strong><small>Image generation service · unavailable</small></span>
+                        </button>
+                        <button class="chat-tool-option" type="button" data-chat-tool="create-video">
+                          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2" /><path d="m10 9 5 3-5 3z" /></svg>
+                          <span><strong>Create Video</strong><small>Video generation service · unavailable</small></span>
+                        </button>
+                        <button class="chat-tool-option" type="button" data-chat-tool="create-document">
+                          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h10l4 4v14H5zM15 3v5h5M8 12h8M8 16h8" /></svg>
+                          <span><strong>Create Document</strong><small>Document generation service · unavailable</small></span>
+                        </button>
+                        <button class="chat-tool-option" type="button" data-chat-tool="create-slides">
+                          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="1" /><path d="M8 21h8m-4-4v4M7 8h10M7 12h6" /></svg>
+                          <span><strong>Create Slides</strong><small>Presentation generation service · unavailable</small></span>
+                        </button>
+                      </div>
+                    </section>
+                    <section class="chat-tools-category" role="group" aria-labelledby="chat-tools-productivity-heading">
+                      <h3 id="chat-tools-productivity-heading">Development &amp; Productivity</h3>
+                      <div class="chat-tools-options">
+                        <button class="chat-tool-option" type="button" data-chat-tool="code">
+                          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 7-5 5 5 5m8-10 5 5-5 5m-2-13-4 16" /></svg>
+                          <span><strong>Code</strong><small>Interactive coding capability · unavailable</small></span>
+                        </button>
+                        <button class="chat-tool-option" type="button" data-chat-tool="data-analysis">
+                          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V4m0 16h17M8 16v-5m5 5V7m5 9v-8" /></svg>
+                          <span><strong>Data Analysis</strong><small>Dataset analysis and charts · unavailable</small></span>
+                        </button>
+                        <button class="chat-tool-option" type="button" data-chat-tool="workflows">
+                          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="6" height="5" rx="1" /><rect x="15" y="15" width="6" height="5" rx="1" /><path d="M9 6.5h3a3 3 0 0 1 3 3v5.5M12 10l3-3 3 3" /></svg>
+                          <span><strong>Workflows</strong><small>Open Workflow Builder · drafts only</small></span>
+                        </button>
+                        <button class="chat-tool-option" type="button" data-chat-tool="ai-agents">
+                          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" /><path d="M9 11h.01M15 11h.01M9 15c2 1.5 4 1.5 6 0" /></svg>
+                          <span><strong>AI Agents</strong><small>Task delegation · unavailable</small></span>
+                        </button>
+                      </div>
+                    </section>
                   </div>
                   <button class="chat-jump-latest" id="chat-jump-latest" type="button" aria-label="Jump to latest message" title="Jump to latest message" hidden>
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v15M6 13l6 6 6-6" /></svg>
@@ -683,7 +782,15 @@
           <section class="section-view" data-section="settings" id="section-settings" aria-labelledby="settings-title">
             <p class="settings-save-status" id="settings-save-status" role="status" aria-live="polite" hidden></p>
             <div class="settings-home-view" id="settings-home-view">
-              <div class="view-heading settings-heading"><div><span class="eyebrow">PARMAR / WORKSPACE PREFERENCES</span><h1 id="settings-title">Settings</h1></div><p>Choose a category to review available controls and implementation status. These preferences do not alter PARMAR’s safety decisions.</p></div>
+              <div class="view-heading settings-heading">
+                <div class="settings-heading-copy">
+                  <button class="settings-back-button settings-home-back" id="settings-home-back" type="button" aria-label="Back to previous workspace" title="Back to previous workspace">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 5-7 7 7 7M8 12h12" /></svg>
+                  </button>
+                  <div><span class="eyebrow">PARMAR / WORKSPACE PREFERENCES</span><h1 id="settings-title">Settings</h1></div>
+                </div>
+                <p>Choose a category to review available controls and implementation status. These preferences do not alter PARMAR’s safety decisions.</p>
+              </div>
               <div class="settings-search">
                 <label class="settings-search-label" for="settings-search">Search Settings</label>
                 <input id="settings-search" type="search" aria-controls="settings-search-results" aria-expanded="false" aria-describedby="settings-search-status" placeholder="Try language, dark mode, microphone, memory, or logout" autocomplete="off" />
@@ -692,20 +799,51 @@
               </div>
               <div class="settings-layout">
               <nav class="settings-category-nav" id="settings-category-nav" aria-label="Settings categories">
-                <button class="settings-category" id="settings-tab-general" type="button" aria-controls="settings-panel-account-preferences settings-panel-general settings-panel-appearance settings-panel-language settings-panel-shortcuts" data-settings-category="general" data-settings-description="Review account preferences, appearance, language, and interface preferences. Account-level preferences require an identity provider not configured in this build."><span class="settings-category-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" /><path d="m19.2 13.8 1 1.7-2 2-1.7-1a7.5 7.5 0 0 1-1.5.6l-.5 1.9h-3l-.5-1.9a7.5 7.5 0 0 1-1.5-.6l-1.7 1-2-2 1-1.7a7.5 7.5 0 0 1-.6-1.8l-1.9-.5v-3l1.9-.5a7.5 7.5 0 0 1 .6-1.5l-1-1.7 2-2 1.7 1a7.5 7.5 0 0 1 1.5-.6l.5-1.9h3l.5 1.9a7.5 7.5 0 0 1 1.5.6l1.7-1 2 2-1 1.7a7.5 7.5 0 0 1 .6 1.5l1.9.5v3l-1.9.5a7.5 7.5 0 0 1-.6 1.8Z" /></svg></span><span>General</span></button>
-                <button class="settings-category" id="settings-tab-notifications" type="button" aria-controls="settings-panel-notifications" data-settings-category="notifications" data-settings-description="Review notification settings currently supported by this build."><span class="settings-category-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M18 9a6 6 0 0 0-12 0c0 7-2.2 7-2.2 8.5h16.4C20.2 16 18 16 18 9ZM10 21h4" /></svg></span><span>Notifications</span></button>
-                <button class="settings-category" id="settings-tab-personalization" type="button" aria-controls="settings-panel-personalization settings-panel-ads" data-settings-category="personalization" data-settings-description="Review personalization settings and open supported behavior preferences in Customize."><span class="settings-category-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3.8a8.2 8.2 0 1 0 0 16.4h1.1a1.8 1.8 0 0 0 1.3-3.1 1.3 1.3 0 0 1 .9-2.2h1.2a3.7 3.7 0 0 0 3.7-3.7A7.4 7.4 0 0 0 12 3.8Z" /><path d="M7.7 10h.01M10.2 7.4h.01M14 7.6h.01" /></svg></span><span>Personalization</span></button>
-                <button class="settings-category" id="settings-tab-speech-audio" type="button" aria-controls="settings-panel-voice" data-settings-category="speech-audio" data-settings-description="Review supported voice input and audio playback in VOKKI."><span class="settings-category-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="9" y="4" width="6" height="11" rx="3" /><path d="M6 11a6 6 0 0 0 12 0m-6 6v3m-4 0h8" /></svg></span><span>Speech &amp; Audio</span></button>
-                <button class="settings-category" id="settings-tab-data-controls" type="button" aria-controls="settings-panel-history settings-panel-privacy settings-panel-memory settings-panel-storage" data-settings-category="data-controls" data-settings-description="Review available data, memory, retention, and storage controls."><span class="settings-category-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><ellipse cx="12" cy="5.5" rx="7.5" ry="2.5" /><path d="M4.5 5.5v6c0 1.4 3.4 2.5 7.5 2.5s7.5-1.1 7.5-2.5v-6M4.5 11.5v6c0 1.4 3.4 2.5 7.5 2.5s7.5-1.1 7.5-2.5v-6" /></svg></span><span>Data Controls</span></button>
-                <button class="settings-category" id="settings-tab-developer-profile" type="button" aria-controls="settings-panel-developer-profile" data-settings-category="developer-profile" data-settings-description="Review developer profile and publishing capabilities available in this build."><span class="settings-category-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m8 8-4 4 4 4m8-8 4 4-4 4m-3-11-2 14" /></svg></span><span>Developer Profile</span></button>
-                <button class="settings-category" id="settings-tab-connected-apps" type="button" aria-controls="settings-panel-tools settings-panel-remote-control" data-settings-category="connected-apps" data-settings-description="Review connected application status and open integration preferences in Customize."><span class="settings-category-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 3v6M16 15v6M5 9h6M13 15h6M7 16l10-8" /></svg></span><span>Connected Apps</span></button>
-                <button class="settings-category" id="settings-tab-security" type="button" aria-controls="settings-panel-security settings-panel-safety" data-settings-category="security" data-settings-description="Review authentication, permissions, protection, and mandatory approval boundaries."><span class="settings-category-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3.75 19 6.5v5.1c0 4.1-2.9 7-7 8.65-4.1-1.65-7-4.55-7-8.65V6.5l7-2.75Z" /><path d="m9 12 2 2 4-4" /></svg></span><span>Security</span></button>
-                <button class="settings-category" id="settings-tab-subscription" type="button" aria-controls="settings-panel-subscription" data-settings-category="subscription" data-settings-description="Review subscription and billing status when a supported provider is configured."><span class="settings-category-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2" /><path d="M3.5 9.5h17M7.5 15h4" /></svg></span><span>Subscription</span></button>
-                <button class="settings-category" id="settings-tab-devices-sessions" type="button" aria-controls="settings-panel-account settings-panel-devices" data-settings-category="devices-sessions" data-settings-description="Review the current account session and supported device controls."><span class="settings-category-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="7" y="3.75" width="10" height="16.5" rx="1.75" /><path d="M10 6.5h4M11 17.5h2" /></svg></span><span>Devices &amp; Sessions</span></button>
-                <button class="settings-category" id="settings-tab-network-offline" type="button" aria-controls="settings-panel-workspace settings-panel-providers" data-settings-category="network-offline" data-settings-description="Review connectivity, research configuration, and offline behavior."><span class="settings-category-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 9a14 14 0 0 1 18 0M6.5 12.5a8.5 8.5 0 0 1 11 0M10 16a3.2 3.2 0 0 1 4 0m-2 4h.01" /></svg></span><span>Network &amp; Offline</span></button>
-                <button class="settings-category" id="settings-tab-system-diagnostics" type="button" aria-controls="settings-panel-diagnostics" data-settings-category="system-diagnostics" data-settings-description="Review diagnostics and system health information actually available in this build."><span class="settings-category-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3.75 12h3l2-5 4.5 10 2.25-5h4.75" /></svg></span><span>System Diagnostics</span></button>
-                <button class="settings-category" id="settings-tab-updates" type="button" aria-controls="settings-panel-updates" data-settings-category="updates" data-settings-description="Review application version and update status when available."><span class="settings-category-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M20 7v5h-5M4 17v-5h5m-4.2-2a7.5 7.5 0 0 1 12.6-3L20 7M4 17l2.2 2a7.5 7.5 0 0 0 12.6-3" /></svg></span><span>Updates</span></button>
-                <button class="settings-category" id="settings-tab-about-support" type="button" aria-controls="settings-panel-help settings-panel-about" data-settings-category="about-support" data-settings-description="Review product information, documentation, and support status."><span class="settings-category-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.25" /><path d="M9.5 9.2a2.6 2.6 0 1 1 4.5 1.8c-1.2 1.1-2 1.4-2 3m0 3h.01" /></svg></span><span>About &amp; Support</span></button>
+                <section class="settings-group-card" aria-labelledby="settings-group-account">
+                  <h2 id="settings-group-account">Account &amp; profile</h2>
+                  <button class="settings-category" id="settings-tab-general" type="button" aria-controls="settings-panel-account-preferences settings-panel-general settings-panel-appearance settings-panel-language settings-panel-shortcuts" data-settings-category="general" data-settings-description="Review account preferences, appearance, language, and interface preferences. Account-level preferences require an identity provider not configured in this build."><span class="settings-category-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" /><path d="m19.2 13.8 1 1.7-2 2-1.7-1a7.5 7.5 0 0 1-1.5.6l-.5 1.9h-3l-.5-1.9a7.5 7.5 0 0 1-1.5-.6l-1.7 1-2-2 1-1.7a7.5 7.5 0 0 1-.6-1.8l-1.9-.5v-3l1.9-.5a7.5 7.5 0 0 1 .6-1.5l-1-1.7 2-2 1.7 1a7.5 7.5 0 0 1 1.5-.6l.5-1.9h3l.5 1.9a7.5 7.5 0 0 1 1.5.6l1.7-1 2 2-1 1.7a7.5 7.5 0 0 1 .6 1.5l1.9.5v3l-1.9.5a7.5 7.5 0 0 1-.6 1.8Z" /></svg></span><span class="settings-category-label">Account &amp; general preferences</span><span class="settings-category-chevron" aria-hidden="true">›</span></button>
+                  <button class="settings-category" id="settings-tab-devices-sessions" type="button" aria-controls="settings-panel-account settings-panel-devices" data-settings-category="devices-sessions" data-settings-description="Review the current account session and supported device controls."><span class="settings-category-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="7" y="3.75" width="10" height="16.5" rx="1.75" /><path d="M10 6.5h4M11 17.5h2" /></svg></span><span class="settings-category-label">Devices &amp; sessions</span><span class="settings-category-chevron" aria-hidden="true">›</span></button>
+                </section>
+                <section class="settings-group-card" aria-labelledby="settings-group-preferences">
+                  <h2 id="settings-group-preferences">Preferences &amp; appearance</h2>
+                  <button class="settings-category" id="settings-tab-personalization" type="button" aria-controls="settings-panel-personalization settings-panel-ads" data-settings-category="personalization" data-settings-description="Review personalization settings and open supported behavior preferences in Customize."><span class="settings-category-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3.8a8.2 8.2 0 1 0 0 16.4h1.1a1.8 1.8 0 0 0 1.3-3.1 1.3 1.3 0 0 1 .9-2.2h1.2a3.7 3.7 0 0 0 3.7-3.7A7.4 7.4 0 0 0 12 3.8Z" /><path d="M7.7 10h.01M10.2 7.4h.01M14 7.6h.01" /></svg></span><span class="settings-category-label">Personalization</span><span class="settings-category-chevron" aria-hidden="true">›</span></button>
+                </section>
+                <section class="settings-group-card" aria-labelledby="settings-group-ai">
+                  <h2 id="settings-group-ai">AI &amp; model configuration</h2>
+                  <button class="settings-category" id="settings-tab-network-offline" type="button" aria-controls="settings-panel-workspace settings-panel-providers" data-settings-category="network-offline" data-settings-description="Review connectivity, research configuration, and offline behavior."><span class="settings-category-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 9a14 14 0 0 1 18 0M6.5 12.5a8.5 8.5 0 0 1 11 0M10 16a3.2 3.2 0 0 1 4 0m-2 4h.01" /></svg></span><span class="settings-category-label">Network &amp; models</span><span class="settings-category-chevron" aria-hidden="true">›</span></button>
+                </section>
+                <section class="settings-group-card" aria-labelledby="settings-group-voice">
+                  <h2 id="settings-group-voice">Voice &amp; VOKKI</h2>
+                  <button class="settings-category" id="settings-tab-speech-audio" type="button" aria-controls="settings-panel-voice" data-settings-category="speech-audio" data-settings-description="Review supported voice input and audio playback in VOKKI."><span class="settings-category-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="9" y="4" width="6" height="11" rx="3" /><path d="M6 11a6 6 0 0 0 12 0m-6 6v3m-4 0h8" /></svg></span><span class="settings-category-label">Speech &amp; audio</span><span class="settings-category-chevron" aria-hidden="true">›</span></button>
+                </section>
+                <section class="settings-group-card" aria-labelledby="settings-group-data">
+                  <h2 id="settings-group-data">Memory, context, data &amp; privacy</h2>
+                  <button class="settings-category" id="settings-tab-data-controls" type="button" aria-controls="settings-panel-history settings-panel-privacy settings-panel-memory settings-panel-storage" data-settings-category="data-controls" data-settings-description="Review available data, memory, retention, and storage controls."><span class="settings-category-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><ellipse cx="12" cy="5.5" rx="7.5" ry="2.5" /><path d="M4.5 5.5v6c0 1.4 3.4 2.5 7.5 2.5s7.5-1.1 7.5-2.5v-6M4.5 11.5v6c0 1.4 3.4 2.5 7.5 2.5s7.5-1.1 7.5-2.5v-6" /></svg></span><span class="settings-category-label">Data &amp; memory</span><span class="settings-category-chevron" aria-hidden="true">›</span></button>
+                </section>
+                <section class="settings-group-card" aria-labelledby="settings-group-research">
+                  <h2 id="settings-group-research">Research &amp; tools</h2>
+                  <button class="settings-category" id="settings-tab-connected-apps" type="button" aria-controls="settings-panel-tools settings-panel-remote-control" data-settings-category="connected-apps" data-settings-description="Review connected application status and open integration preferences in Customize."><span class="settings-category-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 3v6M16 15v6M5 9h6M13 15h6M7 16l10-8" /></svg></span><span class="settings-category-label">Connected tools</span><span class="settings-category-chevron" aria-hidden="true">›</span></button>
+                </section>
+                <section class="settings-group-card" aria-labelledby="settings-group-security">
+                  <h2 id="settings-group-security">Security &amp; permissions</h2>
+                  <button class="settings-category" id="settings-tab-security" type="button" aria-controls="settings-panel-security settings-panel-safety" data-settings-category="security" data-settings-description="Review authentication, permissions, protection, and mandatory approval boundaries."><span class="settings-category-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3.75 19 6.5v5.1c0 4.1-2.9 7-7 8.65-4.1-1.65-7-4.55-7-8.65V6.5l7-2.75Z" /><path d="m9 12 2 2 4-4" /></svg></span><span class="settings-category-label">Security &amp; approvals</span><span class="settings-category-chevron" aria-hidden="true">›</span></button>
+                </section>
+                <section class="settings-group-card" aria-labelledby="settings-group-notifications">
+                  <h2 id="settings-group-notifications">Notifications</h2>
+                  <button class="settings-category" id="settings-tab-notifications" type="button" aria-controls="settings-panel-notifications" data-settings-category="notifications" data-settings-description="Review notification settings currently supported by this build."><span class="settings-category-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M18 9a6 6 0 0 0-12 0c0 7-2.2 7-2.2 8.5h16.4C20.2 16 18 16 18 9ZM10 21h4" /></svg></span><span class="settings-category-label">Notification status</span><span class="settings-category-chevron" aria-hidden="true">›</span></button>
+                </section>
+                <section class="settings-group-card" aria-labelledby="settings-group-integrations">
+                  <h2 id="settings-group-integrations">Integrations</h2>
+                  <button class="settings-category settings-integration-link" type="button" data-section="customize" data-customize-category="integrations"><span class="settings-category-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 3v6M16 15v6M5 9h6M13 15h6M7 16l10-8" /></svg></span><span class="settings-category-label">Integration requests</span><span class="settings-category-chevron" aria-hidden="true">›</span></button>
+                </section>
+                <section class="settings-group-card" aria-labelledby="settings-group-support">
+                  <h2 id="settings-group-support">Support &amp; information</h2>
+                  <button class="settings-category" id="settings-tab-about-support" type="button" aria-controls="settings-panel-help settings-panel-about" data-settings-category="about-support" data-settings-description="Review product information, documentation, and support status."><span class="settings-category-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.25" /><path d="M9.5 9.2a2.6 2.6 0 1 1 4.5 1.8c-1.2 1.1-2 1.4-2 3m0 3h.01" /></svg></span><span class="settings-category-label">About &amp; support</span><span class="settings-category-chevron" aria-hidden="true">›</span></button>
+                  <button class="settings-category" id="settings-tab-subscription" type="button" aria-controls="settings-panel-subscription" data-settings-category="subscription" data-settings-description="Review subscription and billing status when a supported provider is configured."><span class="settings-category-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2" /><path d="M3.5 9.5h17M7.5 15h4" /></svg></span><span class="settings-category-label">Subscription</span><span class="settings-category-chevron" aria-hidden="true">›</span></button>
+                  <button class="settings-category" id="settings-tab-developer-profile" type="button" aria-controls="settings-panel-developer-profile" data-settings-category="developer-profile" data-settings-description="Review developer profile and publishing capabilities available in this build."><span class="settings-category-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m8 8-4 4 4 4m8-8 4 4-4 4m-3-11-2 14" /></svg></span><span class="settings-category-label">Developer profile</span><span class="settings-category-chevron" aria-hidden="true">›</span></button>
+                  <button class="settings-category" id="settings-tab-system-diagnostics" type="button" aria-controls="settings-panel-diagnostics" data-settings-category="system-diagnostics" data-settings-description="Review diagnostics and system health information actually available in this build."><span class="settings-category-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3.75 12h3l2-5 4.5 10 2.25-5h4.75" /></svg></span><span class="settings-category-label">System diagnostics</span><span class="settings-category-chevron" aria-hidden="true">›</span></button>
+                  <button class="settings-category" id="settings-tab-updates" type="button" aria-controls="settings-panel-updates" data-settings-category="updates" data-settings-description="Review application version and update status when available."><span class="settings-category-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M20 7v5h-5M4 17v-5h5m-4.2-2a7.5 7.5 0 0 1 12.6-3L20 7M4 17l2.2 2a7.5 7.5 0 0 0 12.6-3" /></svg></span><span class="settings-category-label">Updates</span><span class="settings-category-chevron" aria-hidden="true">›</span></button>
+                </section>
               </nav>
               </div>
             </div>

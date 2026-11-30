@@ -135,6 +135,22 @@ test('primary destinations, Settings, Customize, and Integrations retain their a
   await page.locator('#sidebar [data-section="settings"]').click();
   const settings = page.locator('#settings-category-nav [data-settings-category]');
   await expect(settings).toHaveCount(14);
+  const settingsGroups = page.locator('#settings-category-nav .settings-group-card');
+  await expect(settingsGroups).toHaveCount(10);
+  for (const group of [
+    'Account & profile',
+    'Preferences & appearance',
+    'AI & model configuration',
+    'Voice & VOKKI',
+    'Memory, context, data & privacy',
+    'Research & tools',
+    'Security & permissions',
+    'Notifications',
+    'Integrations',
+    'Support & information',
+  ]) {
+    await expect(settingsGroups.filter({ hasText: group })).toHaveCount(1);
+  }
   const settingIds = await settings.evaluateAll((items) => items.map((item) => item.dataset.settingsCategory));
   for (const category of settingIds) {
     const button = page.locator(`#settings-category-nav [data-settings-category="${category}"]`);
@@ -144,6 +160,17 @@ test('primary destinations, Settings, Customize, and Integrations retain their a
     await page.locator('#settings-back-button').click();
     await expect(page.locator('#settings-home-view')).toBeVisible();
   }
+
+  await page.locator('#settings-home-back').click();
+  await expect(page.locator('#section-home')).toHaveClass(/\bactive\b/);
+  await page.locator('#sidebar [data-section="settings"]').click();
+  await expect(page.locator('#settings-home-view')).toBeVisible();
+
+  await page.locator('#settings-category-nav [data-customize-category="integrations"]').click();
+  await expect(page.locator('#section-customize')).toHaveClass(/\bactive\b/);
+  await expect(page.locator('#customize-integrations')).toBeVisible();
+  await expect(page.locator('#customize-category-nav [data-customize-category="integrations"]'))
+    .toHaveAttribute('aria-current', 'location');
 
   await page.locator('#sidebar [data-section="customize"]').click();
   const customize = page.locator('#customize-category-nav [data-customize-category]');
@@ -430,9 +457,9 @@ test('Customize search, response preferences, and the New Chat action use their 
     .toBe('detailed');
 
   await page.locator('#sidebar [data-section="chat"]').click();
-  await expect(page.getByRole('button', { name: 'New Chat' })).toBeVisible();
+  await expect(page.locator('#chat-new-session-button')).toBeVisible();
   await page.locator('#chat-input').fill('Discard this draft for a new conversation.');
-  await page.getByRole('button', { name: 'New Chat' }).click();
+  await page.locator('#chat-new-session-button').click();
   await expect(page.locator('#chat-input')).toHaveValue('');
 });
 

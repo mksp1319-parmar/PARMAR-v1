@@ -15,8 +15,8 @@
   const lifecycleExpressions = Object.freeze({
     UNKNOWN: 'unavailable',
     IDLE: 'neutral',
-    LISTENING: 'attentive',
     THINKING: 'focused',
+    LISTENING: 'attentive',
     ANALYZING: 'verifying',
     RISK_CHECK: 'verifying',
     WAITING_FOR_HUMAN: 'approval-required',
