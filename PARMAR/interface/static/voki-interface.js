@@ -219,12 +219,15 @@
       this.researchToggle = element.querySelector('[data-voki-research]');
       this.speechToggle = element.querySelector('[data-voki-speech-toggle]');
       this.speechStatus = element.querySelector('[data-voki-speech-status]');
+      this.providerStatus = element.querySelector('[data-voki-provider-status]');
       this.proactiveToggle = element.querySelector('[data-voki-proactive-toggle]');
       this.muteToggle = element.querySelector('[data-voki-mute-toggle]');
       this.pauseToggle = element.querySelector('[data-voki-pause-toggle]');
       this.pauseStatus = element.querySelector('[data-voki-pause-status]');
       this.proactiveStatus = element.querySelector('[data-voki-proactive-status]');
       this.stopSpeechButton = element.querySelector('[data-voki-stop-speech]');
+      this.pauseSpeechButton = element.querySelector('[data-voki-pause-speech]');
+      this.replaySpeechButton = element.querySelector('[data-voki-replay-speech]');
       this.talkButton = element.querySelector('[data-voki-talk]');
       this.cancelVoiceButton = element.querySelector('[data-voki-cancel-voice]');
       this.voiceInputStatus = element.querySelector('[data-voki-input-status]');
@@ -255,9 +258,12 @@
       this.conversationId = null;
       this.localSessionId = null;
       this.authenticated = false;
+      this.renderProviderReadiness(globalThis.PARMARProviderReadiness);
+      this.clearReplayResponse();
       this.syncSenseMemory();
       this.historyLoading = false;
       this.requestPending = false;
+      this.latestReleasedResult = null;
       this.historyGeneration = 0;
       this.requestGeneration = 0;
       this.paused = false;
@@ -266,6 +272,10 @@
       this.authenticationGeneration = 0;
       this.sense = new VOKKISenseState({
         onStateChange: ({ state }) => this.handleSenseState(state),
+      });
+      globalThis.addEventListener?.('parmar-provider-readiness', (event) => {
+        globalThis.PARMARProviderReadiness = event?.detail || null;
+        this.renderProviderReadiness(globalThis.PARMARProviderReadiness);
       });
       const SpeechAdapter = globalThis.PARMARVOKKISpeech?.VOKKISpeechAdapter;
       this.speech = speechAdapterFactory
@@ -305,7 +315,7 @@
             || this.submitButton?.disabled === true
             || ['REQUESTING_PERMISSION', 'LISTENING', 'CANCELLING', 'TRANSCRIBING', 'SUBMITTING']
               .includes(this.voiceInputState)
-            || ['QUEUED', 'SPEAKING'].includes(this.speech?.state),
+            || ['QUEUED', 'SPEAKING', 'PAUSED'].includes(this.speech?.state),
           onStateChange: (state) => this.handleProactiveState(state),
         })
         : null;
@@ -318,6 +328,7 @@
         message: this.voiceInput?.message || 'On-device speech recognition is unsupported in this browser.',
         available: this.voiceInput?.available === true,
       });
+      this.renderProviderReadiness(globalThis.PARMARProviderReadiness);
       this.identityOnboarding?.setStorageScope(null);
       this.renderIdentityOnboarding({
         state: 'IDLE',
@@ -371,6 +382,7 @@
       globalThis.addEventListener?.('parmar-auth-session-ready', (event) => {
         const detail = event?.detail || {};
         this.authenticated = detail.authenticated === true;
+        this.renderProviderReadiness(globalThis.PARMARProviderReadiness);
         this.requestGeneration += 1;
         this.syncSenseMemory();
         void this.identityOnboarding?.setStorageScope(detail.identityScope);
@@ -400,6 +412,8 @@
         this.submitRequest();
       });
       this.talkButton?.addEventListener('click', () => {
+        if (this.proactiveSpeech) this.proactiveSpeech.stopSpeaking();
+        else this.speech?.cancel();
         void this.voiceInput?.start((transcript) => this.submitVoiceTranscript(transcript));
       });
       this.cancelVoiceButton?.addEventListener('click', () => this.voiceInput?.cancel());
@@ -509,6 +523,21 @@
         if (this.proactiveSpeech) this.proactiveSpeech.stopSpeaking();
         else this.speech?.cancel();
       });
+      this.pauseSpeechButton?.addEventListener('click', () => {
+        const resumed = this.speech?.state === 'PAUSED'
+          ? this.speech.resume()
+          : this.speech?.pause();
+        if (!resumed) {
+          this.handleSpeechState({
+            state: 'ERROR',
+            boundary: null,
+            message: 'The browser could not pause or resume speech.',
+          });
+        }
+      });
+      this.replaySpeechButton?.addEventListener('click', () => {
+        this.speech?.replayReleasedResponse(this.latestReleasedResult);
+      });
       globalThis.addEventListener?.('parmar-verified-voki-event', (event) => {
         this.proactiveSpeech?.enqueueEvent(event?.detail);
       });
@@ -524,6 +553,8 @@
       if (conversationId === this.conversationId
         && !refresh
         && (this.historyLoading || this.loadedConversationId === conversationId)) return;
+      this.clearReplayResponse();
+      this.speech?.cancel();
       this.cancelVoiceInput();
       this.conversationGeneration += 1;
       this.conversationId = isConversationId(conversationId) ? conversationId : null;
@@ -567,6 +598,8 @@
       if (isCurrentConversation && !refresh) return;
       this.cancelVoiceInput();
       if (!isCurrentConversation) {
+        this.clearReplayResponse();
+        this.speech?.cancel();
         this.conversationGeneration += 1;
         this.historyGeneration += 1;
         const historyWasLoading = this.historyLoading;
@@ -756,6 +789,22 @@
       if (this.researchResults) this.researchResults.hidden = true;
       const contract = result?.voki_contract;
       const interpreted = interpretContract(contract);
+      this.latestReleasedResult = globalThis.PARMARVOKKISpeech?.isReleasedResponse(result)
+        ? result
+        : null;
+      if (this.providerStatus) {
+        if (result?.provider === 'Local AI / Demo' || result?.provider === 'local-demo') {
+          this.providerStatus.textContent = 'PARMAR Local Demo returned a deterministic notice; no AI model generated an answer.';
+          this.providerStatus.dataset.readiness = 'local-demo';
+        } else if (interpreted.providerStatus === 'FAILED') {
+          this.providerStatus.textContent = 'The configured provider did not return a response. No AI answer was released.';
+          this.providerStatus.dataset.readiness = 'provider-failed';
+        } else if (interpreted.providerStatus === 'COMPLETED') {
+          this.providerStatus.textContent = 'PARMAR received a provider response. Display and speech remain subject to PARMAR release checks.';
+          this.providerStatus.dataset.readiness = 'response-received';
+        }
+      }
+      this.syncSpeechControls();
       this.lifecycle.textContent = interpreted.lifecycleLabel;
       this.lifecycle.dataset.lifecycle = interpreted.lifecycleState;
       this.setPresence(interpreted.lifecycleState);
@@ -828,8 +877,49 @@
       if (this.presenceLabel) this.presenceLabel.textContent = lifecycleLabels[state];
     }
 
-    handleSpeechState({ state, boundary }) {
-      const speechState = ['IDLE', 'QUEUED', 'SPEAKING', 'ENDED', 'ERROR', 'CANCELLED'].includes(state)
+    renderProviderReadiness(payload) {
+      if (!this.providerStatus) return;
+      const selectedProvider = payload?.default_provider;
+      const providers = Array.isArray(payload?.providers) ? payload.providers : [];
+      const selected = providers.find((provider) => provider?.id === selectedProvider);
+      if (typeof selectedProvider !== 'string' || !selected) {
+        this.providerStatus.textContent = 'PARMAR provider configuration is unavailable. VOKKI cannot confirm an AI connection.';
+        this.providerStatus.dataset.readiness = 'unknown';
+        return;
+      }
+      if (!this.authenticated) {
+        this.providerStatus.textContent = 'This anonymous session uses PARMAR Local Demo, not a conversational AI model. No generated answer is available.';
+        this.providerStatus.dataset.readiness = 'local-demo';
+        return;
+      }
+      if (selectedProvider === 'local-demo') {
+        this.providerStatus.textContent = 'PARMAR selected Local Demo. It is deterministic and is not a conversational AI model.';
+        this.providerStatus.dataset.readiness = 'local-demo';
+      } else if (selected.configuration_status !== 'CONFIGURED') {
+        this.providerStatus.textContent = `PARMAR’s selected ${selectedProvider} provider is not configured. VOKKI will not invent an AI response.`;
+        this.providerStatus.dataset.readiness = 'not-configured';
+      } else if (selected.authorized !== true) {
+        this.providerStatus.textContent = `PARMAR’s selected ${selectedProvider} provider is not authorized. No external request will be sent.`;
+        this.providerStatus.dataset.readiness = 'not-authorized';
+      } else if (selected.enabled !== true) {
+        this.providerStatus.textContent = `PARMAR’s selected ${selectedProvider} provider is not enabled.`;
+        this.providerStatus.dataset.readiness = 'disabled';
+      } else {
+        this.providerStatus.textContent = `PARMAR’s ${selectedProvider} provider is configured and authorized; reachability has not been tested.`;
+        this.providerStatus.dataset.readiness = 'configured-unverified';
+      }
+    }
+
+    clearReplayResponse() {
+      this.latestReleasedResult = null;
+      if (this.replaySpeechButton) {
+        this.replaySpeechButton.hidden = true;
+        this.replaySpeechButton.disabled = true;
+      }
+    }
+
+    handleSpeechState({ state, boundary, message }) {
+      const speechState = ['IDLE', 'QUEUED', 'SPEAKING', 'PAUSED', 'ENDED', 'ERROR', 'CANCELLED'].includes(state)
         ? state
         : 'ERROR';
       this.root.dataset.speechState = speechState;
@@ -850,17 +940,21 @@
             : 'Browser speech synthesis is unavailable.',
           QUEUED: 'Released response queued for browser speech.',
           SPEAKING: 'VOKKI is speaking a released response.',
+          PAUSED: 'VOKKI speech is paused.',
           ENDED: 'Speech finished.',
-          ERROR: 'Browser speech could not complete this response.',
+          ERROR: typeof message === 'string' && message
+            ? message
+            : 'Browser speech could not complete this response.',
           CANCELLED: 'Speech cancelled.',
         }[speechState];
       }
       if (this.stopSpeechButton) {
-        this.stopSpeechButton.hidden = !['QUEUED', 'SPEAKING'].includes(speechState);
+        this.stopSpeechButton.hidden = !['QUEUED', 'SPEAKING', 'PAUSED'].includes(speechState);
       }
       this.syncSpeechControls();
       this.renderVoiceState();
       this.syncVoiceInputControls();
+      this.syncSpeechControls();
     }
 
     setPaused(paused) {
@@ -919,9 +1013,27 @@
     }
 
     syncSpeechControls() {
-      if (!this.speechToggle) return;
-      this.speechToggle.disabled = !this.speech?.available;
-      this.speechToggle.checked = Boolean(this.speech?.enabled);
+      if (this.speechToggle) {
+        this.speechToggle.disabled = !this.speech?.available;
+        this.speechToggle.checked = Boolean(this.speech?.enabled);
+      }
+      const speechState = this.speech?.state || 'IDLE';
+      if (this.pauseSpeechButton) {
+        this.pauseSpeechButton.hidden = !['SPEAKING', 'PAUSED'].includes(speechState);
+        this.pauseSpeechButton.disabled = speechState === 'PAUSED'
+          ? typeof this.speech?.synthesis?.resume !== 'function'
+          : typeof this.speech?.synthesis?.pause !== 'function';
+        const label = speechState === 'PAUSED' ? 'Resume speech' : 'Pause speech';
+        const span = this.pauseSpeechButton.querySelector?.('span');
+        if (span) span.textContent = label;
+        this.pauseSpeechButton.setAttribute?.('aria-label', label);
+      }
+      if (this.replaySpeechButton) {
+        this.replaySpeechButton.hidden = !this.latestReleasedResult;
+        this.replaySpeechButton.disabled = !this.latestReleasedResult
+          || !this.speech?.available
+          || this.paused;
+      }
       this.syncProactiveControls();
     }
 
@@ -961,11 +1073,15 @@
     }
 
     renderVoiceState() {
-      const state = this.speech?.state === 'SPEAKING' ? 'SPEAKING' : this.voiceInputState;
+      const state = ['SPEAKING', 'PAUSED'].includes(this.speech?.state)
+        ? this.speech.state
+        : this.voiceInputState;
       this.root.dataset.voiceState = state;
       if (this.presence) this.presence.dataset.voiceState = state;
       if (state === 'SPEAKING' && this.voiceInputStatus) {
         this.voiceInputStatus.textContent = 'VOKKI is speaking PARMAR’s released response.';
+      } else if (state === 'PAUSED' && this.voiceInputStatus) {
+        this.voiceInputStatus.textContent = 'VOKKI speech is paused.';
       } else if (this.voiceInputStatus) {
         this.voiceInputStatus.textContent = this.voiceInputMessage;
       }
@@ -973,7 +1089,6 @@
 
     syncVoiceInputControls() {
       if (!this.talkButton) return;
-      const busySpeech = ['QUEUED', 'SPEAKING'].includes(this.speech?.state);
       const busyVoice = [
         'REQUESTING_PERMISSION',
         'LISTENING',
@@ -984,7 +1099,6 @@
       this.talkButton.disabled = (this.voiceInput?.available !== true
         && this.voiceInput?.canCheckAvailability !== true)
         || this.voiceInput?.availabilityPending === true
-        || busySpeech
         || busyVoice
         || Boolean(this.voiceInput?.recognition)
         || this.historyLoading
@@ -1039,6 +1153,7 @@
       }
       const requestId = this.beginRequest();
       if (requestId === null || requestId === false) return;
+      this.clearReplayResponse();
       this.requestPending = true;
       this.sense?.setBusy(true);
 
@@ -1065,6 +1180,7 @@
             message,
             language: this.getLanguage(),
             assistant_surface: 'voki',
+            ...(this.authenticated ? { provider: 'gemini' } : {}),
             ...(this.conversationId ? { conversation_id: this.conversationId } : {}),
             ...(this.researchToggle?.checked === true ? { research: true } : {}),
             ...(!this.authenticated && localConversation?.messages?.length

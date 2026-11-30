@@ -61,10 +61,10 @@ def test_gemini_free_tier_allows_only_the_officially_priced_model():
     policy = ProviderFreePolicy()
 
     assert policy.record_for("gemini").free_status == FREE_API
-    assert policy.record_for("gemini").model_scope == ("gemini-3.7-flash",)
+    assert policy.record_for("gemini").model_scope == ("gemini-3.5-flash-lite",)
     assert policy.record_for("gemini").quota_status == FREE_QUOTA_AVAILABLE
-    assert policy.evaluate("gemini", "gemini-3.7-flash").outcome == "FREE_ALLOWED"
-    assert policy.evaluate("gemini", "gemini-3.7-flash").eligible is True
+    assert policy.evaluate("gemini", "gemini-3.5-flash-lite").outcome == "FREE_ALLOWED"
+    assert policy.evaluate("gemini", "gemini-3.5-flash-lite").eligible is True
     assert policy.evaluate("gemini", "unmapped-gemini-model").outcome == "UNKNOWN_PRICING_BLOCKED"
     assert policy.evaluate("gemini", "gemini-2.5-flash").outcome == "UNKNOWN_PRICING_BLOCKED"
 

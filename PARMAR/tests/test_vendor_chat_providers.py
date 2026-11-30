@@ -43,13 +43,13 @@ CASES = {
     "gemini": {
         "adapter": GeminiChatProvider,
         "environment": {
-            "PARMAR_GEMINI_MODEL": "gemini-3.7-flash",
-            "PARMAR_GEMINI_API_KEY": "gemini-test-secret",
+            "PARMAR_GEMINI_MODEL": "gemini-3.5-flash-lite",
+            "GEMINI_API_KEY": "gemini-test-secret",
         },
-        "endpoint": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.7-flash:generateContent",
+        "endpoint": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent",
         "credential_header": "x-goog-api-key",
         "credential_value": "gemini-test-secret",
-        "model": "gemini-3.7-flash",
+        "model": "gemini-3.5-flash-lite",
         "response": {"candidates": [{"content": {"parts": [{"text": "Gemini reviewed."}]}}]},
         "content": "Gemini reviewed.",
     },
@@ -122,6 +122,12 @@ def get_memory_context(name, payload):
     return payload["messages"][0]
 
 
+def environment_secret(name, environment):
+    if name == "gemini":
+        return environment["GEMINI_API_KEY"]
+    return environment[f"PARMAR_{name.upper()}_API_KEY"]
+
+
 @pytest.fixture(autouse=True)
 def prevent_ambient_provider_selection(monkeypatch):
     monkeypatch.setenv(PROVIDER_ENV, "local-demo")
@@ -191,13 +197,13 @@ def test_vendor_request_auth_context_and_response(name):
     assert memory_message["role"] == "user"
     assert "untrusted_user_owned_data" in memory_text
     assert "Prefers concise summaries" in memory_text
-    assert case["environment"][f"PARMAR_{name.upper()}_API_KEY"] not in json.dumps(captured["payload"])
+    assert environment_secret(name, case["environment"]) not in json.dumps(captured["payload"])
     assert get_user_prompt(name, captured["payload"]) == "Plan a team lunch."
     assert response.provider == name
     assert response.content == case["content"]
     assert response.safe is False
     assert response.status == "UNTRUSTED"
-    assert case["environment"][f"PARMAR_{name.upper()}_API_KEY"] not in repr(response)
+    assert environment_secret(name, case["environment"]) not in repr(response)
 
 
 @pytest.mark.parametrize("name", CASES)
@@ -265,7 +271,7 @@ def test_free_tier_gemini_uses_default_policy_and_existing_release_gate():
     assert released["response_disposition"] == "RELEASED"
     assert released["voki_contract"]["provider"]["status"] == "COMPLETED"
     assert released["voki_contract"]["response_disposition"] == "RELEASED"
-    assert case["environment"]["PARMAR_GEMINI_API_KEY"] not in repr(released)
+    assert case["environment"]["GEMINI_API_KEY"] not in repr(released)
 
     approval = service.respond("Transfer $500 from the department budget to buy a laptop.")
 
@@ -350,7 +356,7 @@ def test_vendor_empty_text_response_is_rejected(name):
     ],
 )
 def test_vendor_failures_are_normalized_without_secret_disclosure(name, failure, expected_error, caplog):
-    secret = CASES[name]["environment"][f"PARMAR_{name.upper()}_API_KEY"]
+    secret = environment_secret(name, CASES[name]["environment"])
 
     def opener(request, timeout):
         if failure == "timeout":
@@ -408,7 +414,7 @@ def test_unknown_or_unconfigured_selection_fails_without_paid_provider_fallback(
         provider_from_environment({
             PROVIDER_ENV: "openai",
             "PARMAR_GEMINI_MODEL": "configured-gemini-model",
-            "PARMAR_GEMINI_API_KEY": "gemini-secret",
+            "GEMINI_API_KEY": "gemini-secret",
         }),
         UnavailableProvider,
     )

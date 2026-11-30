@@ -59,6 +59,10 @@ class ProviderRateLimitError(ProviderRequestError):
     """The configured provider rate-limited the request."""
 
 
+class ProviderQuotaExhaustedError(ProviderRateLimitError):
+    """The configured provider reported exhausted quota."""
+
+
 class ProviderResponseError(ProviderRequestError):
     """The provider returned an unusable response."""
 
@@ -221,6 +225,13 @@ class HTTPChatProvider:
             if error.code in {401, 403}:
                 raise ProviderAuthenticationError("The configured provider rejected authentication.") from None
             if error.code == 429:
+                detail = ""
+                try:
+                    detail = error.read(MAX_PROVIDER_RESPONSE_BYTES).decode("utf-8", "replace").lower()
+                except Exception:
+                    detail = ""
+                if "quota" in detail or "resource_exhausted" in detail:
+                    raise ProviderQuotaExhaustedError("The Gemini Free Tier quota was exhausted.") from None
                 raise ProviderRateLimitError("The configured provider rate limit was reached.") from None
             raise ProviderRequestError("The configured provider returned an error response.") from None
         except (TimeoutError, socket.timeout):
@@ -394,8 +405,41 @@ class GeminiChatProvider(HTTPChatProvider):
     name = "gemini"
     endpoint_env = "PARMAR_GEMINI_ENDPOINT"
     model_env = "PARMAR_GEMINI_MODEL"
-    api_key_env = "PARMAR_GEMINI_API_KEY"
+    api_key_env = "GEMINI_API_KEY"
     default_endpoint = "https://generativelanguage.googleapis.com/v1beta"
+    default_model = "gemini-3.5-flash-lite"
+
+    @classmethod
+    def from_environment(
+        cls,
+        environ: Mapping[str, str] | None = None,
+        *,
+        opener: Callable[..., Any] | None = None,
+    ) -> GeminiChatProvider:
+        values = os.environ if environ is None else environ
+        normalized = dict(values)
+        normalized.setdefault("PARMAR_GEMINI_MODEL", normalized.get(cls.model_env) or cls.default_model)
+        timeout_value = normalized.get(TIMEOUT_ENV, str(DEFAULT_TIMEOUT_SECONDS))
+        try:
+            timeout = float(timeout_value)
+        except (TypeError, ValueError):
+            raise ProviderConfigurationError("Provider timeout must be a number from 0 to 120 seconds.") from None
+        endpoint = normalized.get(cls.endpoint_env) or cls.default_endpoint
+        model = normalized.get(cls.model_env) or cls.default_model
+        api_key = normalized.get(cls.api_key_env)
+        if not isinstance(endpoint, str) or not endpoint.strip():
+            raise ProviderConfigurationError("Missing provider configuration: PARMAR_GEMINI_ENDPOINT.")
+        if not isinstance(model, str) or not model.strip():
+            raise ProviderConfigurationError("Missing provider configuration: PARMAR_GEMINI_MODEL.")
+        if not isinstance(api_key, str) or not api_key.strip():
+            raise ProviderConfigurationError("Missing provider configuration: GEMINI_API_KEY.")
+        return cls(
+            endpoint=endpoint,
+            model=model,
+            api_key=api_key,
+            timeout_seconds=timeout,
+            opener=opener,
+        )
 
     def _request_endpoint(self) -> str:
         from urllib.parse import quote

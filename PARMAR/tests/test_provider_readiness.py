@@ -61,8 +61,8 @@ def test_external_provider_missing_credentials_is_not_configured():
             "PARMAR_OPENAI_API_KEY": "openai-test-secret",
         }),
         ("gemini", {
-            "PARMAR_GEMINI_MODEL": "gemini-3.7-flash",
-            "PARMAR_GEMINI_API_KEY": "gemini-test-secret",
+            "PARMAR_GEMINI_MODEL": "gemini-3.5-flash-lite",
+            "GEMINI_API_KEY": "gemini-test-secret",
         }),
         ("claude", {
             "PARMAR_CLAUDE_MODEL": "claude-model",
@@ -104,8 +104,8 @@ def test_configured_external_provider_remains_unauthorized_by_default():
 def test_gemini_free_tier_readiness_keeps_configuration_authorization_and_reachability_distinct():
     environment = {
         PROVIDER_ENV: "gemini",
-        "PARMAR_GEMINI_MODEL": "gemini-3.7-flash",
-        "PARMAR_GEMINI_API_KEY": "gemini-test-secret",
+        "PARMAR_GEMINI_MODEL": "gemini-3.5-flash-lite",
+        "GEMINI_API_KEY": "gemini-test-secret",
     }
     denied = ProviderConfigurationRegistry.discover(environ=environment).public_payload()
     denied_gemini = next(item for item in denied["providers"] if item["id"] == "gemini")
@@ -129,7 +129,7 @@ def test_gemini_free_tier_readiness_keeps_configuration_authorization_and_reacha
     ).public_payload()
     ready_gemini = next(item for item in ready["providers"] if item["id"] == "gemini")
 
-    assert ready_gemini["model_id"] == "gemini-3.7-flash"
+    assert ready_gemini["model_id"] == "gemini-3.5-flash-lite"
     assert ready_gemini["free_status"] == "FREE_API"
     assert ready_gemini["free_policy_outcome"] == "FREE_ALLOWED"
     assert ready_gemini["authorization_status"] == "EXTERNAL_AUTHORIZED"
@@ -142,7 +142,7 @@ def test_gemini_free_tier_readiness_keeps_configuration_authorization_and_reacha
 def test_gemini_readiness_keeps_missing_key_and_unknown_model_blocked():
     missing_key = ProviderConfigurationRegistry.discover(environ={
         PROVIDER_ENV: "gemini",
-        "PARMAR_GEMINI_MODEL": "gemini-3.7-flash",
+        "PARMAR_GEMINI_MODEL": "gemini-3.5-flash-lite",
     }).public_payload()
     missing_key_entry = next(item for item in missing_key["providers"] if item["id"] == "gemini")
 
@@ -154,7 +154,7 @@ def test_gemini_readiness_keeps_missing_key_and_unknown_model_blocked():
         environ={
             PROVIDER_ENV: "gemini",
             "PARMAR_GEMINI_MODEL": "gemini-unverified-model",
-            "PARMAR_GEMINI_API_KEY": "gemini-test-secret",
+            "GEMINI_API_KEY": "gemini-test-secret",
         },
         authorization=ExternalAuthorization(
             enabled=True,

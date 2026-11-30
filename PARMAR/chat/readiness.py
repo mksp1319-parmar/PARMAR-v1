@@ -55,7 +55,7 @@ _PROVIDER_ENV_REQUIREMENTS = {
     },
     "gemini": {
         "model": "PARMAR_GEMINI_MODEL",
-        "credential": "PARMAR_GEMINI_API_KEY",
+        "credential": "GEMINI_API_KEY",
         "endpoint": "PARMAR_GEMINI_ENDPOINT",
         "endpoint_optional": True,
     },
@@ -138,19 +138,19 @@ _OFFICIAL_VERIFICATION_RECORDS = (
         provider="gemini",
         access_type="official Gemini Developer API",
         free_status=FREE_API,
-        model_scope=("gemini-3.7-flash",),
+        model_scope=("gemini-3.5-flash-lite",),
         quota_status=FREE_QUOTA_AVAILABLE,
-        payment_requirement="gemini-3.7-flash Standard input and output are free of charge on the Free Tier; Paid Tier rates apply on paid projects",
+        payment_requirement="gemini-3.5-flash-lite Standard input and output are free of charge on the Free Tier; Paid Tier rates apply on paid projects",
         authorization_requirement="separate explicit PARMAR authorization required",
         source_reference=(
             "https://ai.google.dev/gemini-api/docs/pricing",
-            "https://ai.google.dev/gemini-api/docs/models/gemini-3.7-flash",
+            "https://ai.google.dev/gemini-api/docs/models/gemini-3.5-flash-lite",
             "https://ai.google.dev/gemini-api/docs/billing",
             "https://ai.google.dev/gemini-api/docs/rate-limits",
             "https://ai.google.dev/gemini-api/terms",
         ),
-        verification_date="2026-10-05",
-        limitations="Only the exact gemini-3.7-flash model is allow-listed by this record. Use a Google Free Tier project; this record cannot verify project billing tier, live quota, key validity, or reachability. Google states that rate limits and capacity vary and are not guaranteed. Free-tier content terms apply.",
+        verification_date="2026-11-30",
+        limitations="Only the exact gemini-3.5-flash-lite model is allow-listed by this record. Use a Google Free Tier project; this record cannot verify project billing tier, live quota, key validity, or reachability. Google states that rate limits and capacity vary and are not guaranteed. Free-tier content terms apply.",
     ),
     ProviderVerificationRecord(
         provider="claude",
@@ -450,7 +450,10 @@ class ProviderConfigurationRegistry:
         model_env = requirements["model"]
         credential_env = requirements["credential"]
         endpoint_env = requirements["endpoint"]
-        model_present = self._present(self.environ, model_env)
+        model_present = (
+            provider_id == "gemini"
+            or self._present(self.environ, model_env)
+        )
         credential_present = self._present(self.environ, credential_env)
         endpoint_present = self._present(self.environ, endpoint_env)
 
@@ -479,7 +482,11 @@ class ProviderConfigurationRegistry:
             else:
                 configuration_status = "CONFIGURED"
             configured = configuration_status == "CONFIGURED"
-            model_value = self.environ.get(model_env) if model_env else provider_id
+            model_value = (
+                self.environ.get(model_env)
+                if model_env and self._present(self.environ, model_env)
+                else ("gemini-3.5-flash-lite" if provider_id == "gemini" else provider_id)
+            )
             model_id = self._safe_model_id(model_value)
 
         enabled = configured and (provider_id == selected_provider)

@@ -29,6 +29,12 @@ from .providers import (
     PROVIDER_ENV,
     PROVIDER_REGISTRY,
     ChatProvider,
+    ProviderAuthenticationError,
+    ProviderQuotaExhaustedError,
+    ProviderRateLimitError,
+    ProviderRequestError,
+    ProviderResponseError,
+    ProviderTimeoutError,
     UnavailableProvider,
     provider_catalog,
     provider_for_selection,
@@ -733,13 +739,58 @@ class AIOrchestrator:
             )
         try:
             response = self.router.route(prompt, context=context, selection=routing)
-        except TimeoutError:
+        except (TimeoutError, ProviderTimeoutError):
             return replace(
                 plan,
                 available=False,
                 failure_reason="The selected provider timed out.",
                 failure_state="PROVIDER_TIMEOUT",
                 candidates=(CandidateResult(plan.selected_provider or "configured", plan.selected_model or "unknown", "FAILED", failure_reason="Provider timed out."),),
+                routing=routing,
+            )
+        except ProviderQuotaExhaustedError:
+            return replace(
+                plan,
+                available=False,
+                failure_reason="Gemini's Free Tier quota is exhausted. Wait for the quota reset or review usage in Google AI Studio.",
+                failure_state="FREE_TIER_QUOTA_EXHAUSTED",
+                candidates=(CandidateResult(plan.selected_provider or "configured", plan.selected_model or "unknown", "FAILED", normalized_error="FREE_TIER_QUOTA_EXHAUSTED", failure_reason="Gemini Free Tier quota exhausted."),),
+                routing=routing,
+            )
+        except ProviderAuthenticationError:
+            return replace(
+                plan,
+                available=False,
+                failure_reason="Gemini authentication failed. PARMAR did not expose or change the credential.",
+                failure_state="PROVIDER_AUTHENTICATION_FAILED",
+                candidates=(CandidateResult(plan.selected_provider or "configured", plan.selected_model or "unknown", "FAILED", normalized_error="PROVIDER_AUTHENTICATION_FAILED", failure_reason="Provider authentication failed."),),
+                routing=routing,
+            )
+        except ProviderRateLimitError:
+            return replace(
+                plan,
+                available=False,
+                failure_reason="Gemini Free Tier rate limits were reached. Wait briefly and try again.",
+                failure_state="PROVIDER_RATE_LIMITED",
+                candidates=(CandidateResult(plan.selected_provider or "configured", plan.selected_model or "unknown", "FAILED", normalized_error="PROVIDER_RATE_LIMITED", failure_reason="Provider rate limit reached."),),
+                routing=routing,
+            )
+        except ProviderRequestError:
+            return replace(
+                plan,
+                available=False,
+                failure_reason="Gemini could not be reached or returned a provider error.",
+                failure_state="PROVIDER_REQUEST_FAILED",
+                candidates=(CandidateResult(plan.selected_provider or "configured", plan.selected_model or "unknown", "FAILED", normalized_error="PROVIDER_REQUEST_FAILED", failure_reason="Provider request failed."),),
+                routing=routing,
+            )
+        except ProviderResponseError:
+            return replace(
+                plan,
+                available=False,
+                failure_reason="Gemini returned an invalid or empty response.",
+                failure_state="PROVIDER_INVALID_RESPONSE",
+                candidates=(CandidateResult(plan.selected_provider or "configured", plan.selected_model or "unknown", "INVALID_RESPONSE", normalized_error="PROVIDER_INVALID_RESPONSE", failure_reason="Provider response was invalid."),),
                 routing=routing,
             )
         except Exception:
