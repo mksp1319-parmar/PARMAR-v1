@@ -135,13 +135,14 @@ test('historical rendering and workspace changes invalidate any in-flight reveal
   const continueConversation = functionSource('continueConversation');
   const selectHistory = appSource.match(/async function selectServerConversation\([^)]*\) \{[\s\S]*?\n\}/)?.[0];
   const bindEvents = functionSource('bindEvents');
+  const startNewChat = functionSource('startNewChat');
   assert.match(renderer, /revealLatestAssistant = false/);
   assert.match(renderer, /&& index === session\.messages\.length - 1/);
   assert.match(renderer, /role === 'assistant'/);
   assert.match(continueConversation, /renderSessionMessages\(\)/);
   assert.match(selectHistory, /renderSessionMessages\(\)/);
   assert.match(bindEvents, /dom\.newSessionBtn\.addEventListener/);
-  assert.match(bindEvents, /invalidatePendingRequest\(\);[\s\S]*?renderSessionMessages\(\);/);
+  assert.match(startNewChat, /invalidatePendingRequest\(\);[\s\S]*?renderSessionMessages\(\);/);
 });
 
 test('authenticated history is fetched, selected, and rendered immediately without changing VOKKI state', () => {
@@ -279,12 +280,14 @@ test('authenticated reload restores only a server-listed conversation and clears
 
 test('New Chat cancels reveals and clears the active conversation without creating history', () => {
   const bindEvents = functionSource('bindEvents');
-  assert.match(bindEvents, /dom\.newSessionBtn\.addEventListener\('click', \(\) => \{[\s\S]*?cancelChatResponseReveal\(\)/);
-  assert.match(bindEvents, /state\.currentSessionId = null;[\s\S]*?state\.conversationId = null;/);
-  assert.match(bindEvents, /state\.historyLoadGeneration \+= 1/);
-  assert.match(bindEvents, /state\.pendingApprovalId = null/);
-  assert.match(bindEvents, /if \(state\.authMode === 'authenticated'\) clearActiveConversationId\(\)/);
-  assert.doesNotMatch(bindEvents.split("dom.newSessionBtn.addEventListener('click', () => {")[1]?.split('\n    });')[0] || '', /apiRequest\(['"]\/api\/chat/);
+  const startNewChat = functionSource('startNewChat');
+  assert.match(bindEvents, /dom\.newSessionBtn\.addEventListener\('click', startNewChat\)/);
+  assert.match(startNewChat, /cancelChatResponseReveal\(\)/);
+  assert.match(startNewChat, /state\.currentSessionId = null;[\s\S]*?state\.conversationId = null;/);
+  assert.match(startNewChat, /state\.historyLoadGeneration \+= 1/);
+  assert.match(startNewChat, /state\.pendingApprovalId = null/);
+  assert.match(startNewChat, /if \(state\.authMode === 'authenticated'\) clearActiveConversationId\(\)/);
+  assert.doesNotMatch(startNewChat, /apiRequest\(['"]\/api\/chat/);
 });
 
 test('VOKKI Reject is never bound to the Chat/Home approval handler', () => {
@@ -325,7 +328,7 @@ test('VOKKI Reject is never bound to the Chat/Home approval handler', () => {
 test('local VOKKI reads and writes through Chat sessions without owning a transcript', () => {
   const getConversation = functionSource('getLocalVokiConversation');
   const appendMessage = functionSource('appendLocalVokiConversationMessage');
-  const newChat = functionSource('bindEvents');
+  const newChat = functionSource('startNewChat');
   const vokiSource = fs.readFileSync(
     path.join(__dirname, '..', 'interface', 'static', 'voki-interface.js'),
     'utf8',

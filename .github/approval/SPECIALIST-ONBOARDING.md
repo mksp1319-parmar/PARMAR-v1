@@ -45,6 +45,100 @@ verify affiliation, specialist qualifications or organizational authority;
 those remain an administrator's evidenced responsibility. One immutable GitHub
 user ID cannot satisfy multiple required roles within the same protected stage.
 
+## 2.1 Product Owner decision route proposal (not yet authorized)
+
+The Product Owner is an accountable product-policy decision-maker, not one of
+the independent specialist roles above. The existing specialist identity
+register and approval-record schema do not contain a `Product Owner` role.
+Therefore a GitHub login, repository permission, prior Product Owner decision,
+or implementation-team designation alone must not be treated as appointment
+or authority for the Gemini programme.
+
+### Authority and nomination
+
+1. **Nominator:** The organization owner, accountable executive, or governance
+   body that the organization's charter or delegation explicitly empowers to
+   appoint a Product Owner for PARMAR. A repository administrator may transmit
+   or administer the nomination only if that organizational authority is
+   independently evidenced; repository administration by itself is
+   insufficient.
+2. **Verifier:** A separate organization owner or governance authority,
+   independent of the nominee, verifies the nominating authority, the
+   nominee's appointment, scope of delegated decisions, effective term, and
+   any limitations against an authoritative organizational source (such as a
+   signed delegation/appointment record or approved governance charter).
+   GitHub identity lookup can confirm an account and immutable user ID only;
+   it does not prove organizational appointment or product authority.
+3. **Candidate:** The nominee confirms acceptance, scope, conflicts, and
+   whether they authored or materially implemented the proposal. A candidate
+   cannot self-appoint or self-verify. A conflicted nominee must disclose the
+   conflict and be recused or have the conflict explicitly dispositioned by
+   the appointing authority before a decision is relied upon.
+4. **No verified authority, no decision:** If no charter, delegation, or
+   authorized appointing body can be evidenced, the route remains blocked.
+   Do not infer the role from repository ownership, prior task instructions,
+   a PR review, or a historical policy decision.
+
+### Identity and decision record
+
+This is a proposal for the governance authority to approve before formal use;
+it does not change or populate any register.
+
+- Prefer extending the existing approval-record workflow with a distinct
+  `Product Owner` decision role and role-specific authority validation, rather
+  than treating PO decisions as Security/Operations approvals or creating an
+  informal second approval system.
+- Before accepting a formal PO decision, update and review the applicable
+  schema, identity-register schema, role metadata, and validator so they
+  explicitly support the role. Store the verified immutable GitHub user ID,
+  login, verified affiliation, appointing authority/reference, authority
+  basis, scope, and verification/effective dates. Keep confidential HR or
+  legal appointment documents outside the public repository; record a
+  controlled reference or non-sensitive evidence description.
+- Bind each decision to a stable decision ID, exact purpose/scope, artifact
+  commit and file digests, decision (`APPROVED`, `REJECTED`, or
+  `NEEDS_CHANGES`), rationale, evidence references, conflicts, conditions,
+  limitations, timestamp, expiry/revocation, and any superseding decision.
+  Preserve prior decisions; corrections supersede rather than erase them.
+- Submit through a reviewable PR and require an attributable GitHub review by
+  the verified PO identity on the exact commit. The PO decision record must
+  not satisfy any specialist approval. An implementation author must not
+  submit or approve their own decision artifact; any exception requires an
+  explicitly approved, independently audited governance procedure before
+  use.
+- If the organization chooses a different record mechanism, it must be
+  documented and approved before decisions are treated as formal. A chat
+  message, unbound document, Agent output, ordinary PR comment, or repo
+  permission is not sufficient by itself.
+
+### Decision, rejection, conflict, and independence rules
+
+- The PO decides product purpose, user scope, data-sharing policy, experience,
+  priority, and acceptable product trade-offs only within the verified
+  appointment. Record one outcome per decision; `REJECTED` and
+  `NEEDS_CHANGES` are valid terminal records for that revision, not omitted
+  outcomes.
+- Material scope or evidence changes require a new or superseding decision
+  bound to the changed commit/digests. Preserve rejection history and reasons.
+- Conflicts are declared in the record. The appointing authority decides
+  whether the conflict requires recusal, replacement, or a documented
+  mitigation. No reviewer may silently waive their own conflict.
+- Security and Operations remain separate, independently nominated roles.
+  The PO decision-maker must not satisfy either independent review, and
+  Security and Operations reviewers must remain distinct where the applicable
+  protected stage requires distinct reviewers. The PO cannot approve security
+  sufficiency, fence correctness, project billing state, operational
+  readiness, privacy/legal acceptability, or release. Security and Operations
+  must reach their own attributable decisions; neither may rely on the PO
+  decision to replace its evidence.
+- The PO cannot waive `require_atomic_authorization_fence()` NO-GO, enable
+  provider configuration, authorize a live request, activate paid billing, or
+  approve deployment through a product-policy decision.
+
+The current user-declared ownership assertion and proposed PARMAR Gemini
+appointment are recorded separately as a non-operative draft in
+[`gemini-phase-1/OWNER-AUTHORITY-AND-PRODUCT-OWNER-APPOINTMENT-DRAFT.md`](./gemini-phase-1/OWNER-AUTHORITY-AND-PRODUCT-OWNER-APPOINTMENT-DRAFT.md).
+
 ## 3. Required repository permissions
 
 - **All reviewers:** read access, pull-request visibility and ability to submit

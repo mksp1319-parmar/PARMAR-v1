@@ -317,7 +317,7 @@ def test_chat_service_normalizes_http_provider_failures_without_secret_disclosur
     )
 
     assert response["provider_error"] is True
-    assert response["status"] == "PROVIDER_UNAVAILABLE"
+    assert response["status"] == "PROVIDER_AUTHENTICATION_FAILED"
     assert API_KEY not in repr(response)
 
 
