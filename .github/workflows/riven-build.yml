@@ -1,0 +1,63 @@
+name: PARMAR VOKKI - RIVEN 3D Build
+on:
+  workflow_dispatch:
+  push:
+    branches: [parmar/vokki-riven-3d]
+    paths:
+      - 'riven_pipeline/**'
+      - '.github/workflows/riven-build.yml'
+permissions:
+  contents: read
+jobs:
+  build-riven:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout PARMAR
+        uses: actions/checkout@v4
+      - name: Checkout pinned CharacterCreator source
+        uses: actions/checkout@v4
+        with:
+          repository: kblood/CharacterCreator
+          ref: 852e48f316b90a0937234886630e4fb4cdfd1f78
+          path: upstream/CharacterCreator
+          persist-credentials: false
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install browser dependencies
+        run: |
+          npm install --no-save playwright@1.56.1
+          npx playwright install --with-deps chromium
+      - name: Install Blender
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y blender
+          blender --version
+      - name: Build RIVEN from published CC0 character assets
+        env:
+          CHARACTERCREATOR_DIR: ${{ github.workspace }}/upstream/CharacterCreator
+          RIVEN_OUTPUT_DIR: ${{ github.workspace }}/dist
+        run: node riven_pipeline/build_riven.mjs
+      - name: Validate GLB structure
+        run: python riven_pipeline/validate_riven_glb.py dist/RIVEN.glb --out dist/RIVEN_validation.json
+      - name: Create Blender project and render preview
+        run: blender --background --python riven_pipeline/create_blend.py -- --input dist/RIVEN.glb --outdir dist
+      - name: Validate Blender deliverables
+        run: |
+          test -s dist/RIVEN.blend
+          test -s dist/RIVEN_preview_blender.png
+          test -s dist/RIVEN_validation.json
+          test -s dist/RIVEN_validation.md
+      - name: Upload RIVEN deliverables
+        uses: actions/upload-artifact@v4
+        with:
+          name: PARMAR_VOKKI_RIVEN
+          path: dist/
+          if-no-files-found: error
+          retention-days: 30
