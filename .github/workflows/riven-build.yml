@@ -37,10 +37,10 @@ jobs:
       - name: Install Blender
         run: |
           sudo apt-get update
-          sudo apt-get install -y blender
+          sudo apt-get install -y blender libegl1 libgl1 libxrender1 libxi6 libxfixes3 libxkbcommon0
           blender --background --python-expr 'import sys; print("Blender Python", sys.version)'
           python3 -m pip install --break-system-packages --target /tmp/blender-python-deps 'numpy==1.26.4'
-          PYTHONPATH=/tmp/blender-python-deps blender --background --python-expr 'import numpy; print("Blender-compatible NumPy", numpy.__version__)'
+          LIBGL_ALWAYS_SOFTWARE=1 PYTHONPATH=/tmp/blender-python-deps blender --background --python-expr 'import numpy; print("Blender-compatible NumPy", numpy.__version__)'
           blender --version
       - name: Stage published CC0 character assets for the viewer
         run: |
@@ -56,7 +56,7 @@ jobs:
       - name: Validate GLB structure
         run: python riven_pipeline/validate_riven_glb.py dist/RIVEN.glb --out dist/RIVEN_validation.json
       - name: Create Blender project and render preview
-        run: PYTHONPATH=/tmp/blender-python-deps blender --background --python riven_pipeline/create_blend.py -- --input dist/RIVEN.glb --outdir dist
+        run: LIBGL_ALWAYS_SOFTWARE=1 PYTHONPATH=/tmp/blender-python-deps blender --background --python riven_pipeline/create_blend.py -- --input dist/RIVEN.glb --outdir dist
       - name: Validate Blender deliverables
         run: |
           test -s dist/RIVEN.blend
