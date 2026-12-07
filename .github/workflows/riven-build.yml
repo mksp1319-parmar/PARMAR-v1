@@ -39,6 +39,12 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y blender
           blender --version
+      - name: Stage published CC0 character assets for the viewer
+        run: |
+          cp -a upstream/CharacterCreator/output/. upstream/CharacterCreator/web/
+          test -s upstream/CharacterCreator/web/base_body.glb
+          test -s upstream/CharacterCreator/web/hair_short04.glb
+          test -s upstream/CharacterCreator/web/clothing_jacket.glb
       - name: Build RIVEN from published CC0 character assets
         env:
           CHARACTERCREATOR_DIR: ${{ github.workspace }}/upstream/CharacterCreator
