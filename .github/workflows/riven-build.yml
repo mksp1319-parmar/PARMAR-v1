@@ -37,7 +37,9 @@ jobs:
       - name: Install Blender
         run: |
           sudo apt-get update
-          sudo apt-get install -y blender
+          sudo apt-get install -y blender python3-numpy
+          python3 -c 'import numpy; print("system numpy", numpy.__version__)'
+          blender --background --python-expr 'import numpy; print("Blender numpy", numpy.__version__)'
           blender --version
       - name: Stage published CC0 character assets for the viewer
         run: |
