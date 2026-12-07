@@ -34,6 +34,10 @@ jobs:
         working-directory: PARMAR/interface/visual-tests
         run: npx playwright install --with-deps chromium
 
+      - name: Build locally bundled VOKKI 3D runtime
+        working-directory: PARMAR/interface
+        run: npm install --no-audit --no-fund && npm run build:vendor
+
       - name: Run the actual local PARMAR interface at all required viewports
         working-directory: PARMAR/interface/visual-tests
         env:
