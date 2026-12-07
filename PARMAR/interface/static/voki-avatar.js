@@ -54,6 +54,15 @@
         this.root.dataset.avatarAppearance = 'reference-default';
       }
       this.setLifecycle('UNKNOWN');
+      this.startDesktop3D();
+    }
+
+    async startDesktop3D() {
+      if (!globalThis.PARMARVOKKI3D?.VOKKI3DRuntime || !this.root.matches('[data-voki-avatar-host]')) return false;
+      const canvas = this.root.querySelector('[data-voki-3d-canvas]');
+      if (!canvas) return false;
+      this.runtime3D = new globalThis.PARMARVOKKI3D.VOKKI3DRuntime({ host: this.root, canvas });
+      return this.runtime3D.start();
     }
 
     setIdentity() {
