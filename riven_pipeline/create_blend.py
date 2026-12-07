@@ -6,7 +6,7 @@ def arg(k, default=None): return argv[argv.index(k)+1] if k in argv else default
 src, outdir = Path(arg("--input")), Path(arg("--outdir", "dist"))
 outdir.mkdir(parents=True, exist_ok=True)
 if not src.exists(): raise SystemExit(f"Missing GLB: {src}")
-bpy.ops.preferences.addons.enable(module="io_scene_gltf2")
+bpy.ops.preferences.addon_enable(module="io_scene_gltf2")
 bpy.ops.object.select_all(action="SELECT"); bpy.ops.object.delete(use_global=False)
 bpy.ops.import_scene.gltf(filepath=str(src))
 scene=bpy.context.scene
