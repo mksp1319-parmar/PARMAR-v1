@@ -11,7 +11,7 @@ bpy.ops.import_scene.gltf(filepath=str(src))
 scene=bpy.context.scene
 objects=[o for o in scene.objects if o.type=="MESH"]
 if not objects: raise SystemExit("Imported GLB contains no mesh objects")
-scene.render.engine="BLENDER_EEVEE_NEXT" if "BLENDER_EEVEE_NEXT" in bpy.types.RenderSettings.bl_rna.properties["engine"].enum_items else "BLENDER_EEVEE"
+engine_ids={item.identifier for item in bpy.types.RenderSettings.bl_rna.properties["engine"].enum_items}; scene.render.engine="BLENDER_EEVEE_NEXT" if "BLENDER_EEVEE_NEXT" in engine_ids else "BLENDER_EEVEE"
 scene.render.resolution_x=1200; scene.render.resolution_y=1600; scene.render.resolution_percentage=100
 scene.render.image_settings.file_format="PNG"
 coords=[o.matrix_world @ Vector(corner) for o in objects for corner in o.bound_box]
@@ -26,5 +26,5 @@ scene.render.filepath=str(outdir/"RIVEN_preview_blender.png")
 bpy.ops.wm.save_as_mainfile(filepath=str(outdir/"RIVEN.blend"))
 bpy.ops.render.render(write_still=True)
 report={"blend_file":str(outdir/"RIVEN.blend"),"render_file":str(outdir/"RIVEN_preview_blender.png"),"mesh_objects":len(objects),"armatures":sum(o.type=="ARMATURE" for o in scene.objects),"morph_meshes":sum(bool(getattr(o.data,"shape_keys",None)) for o in objects),"actions":len(bpy.data.actions),"blender_version":bpy.app.version_string}
-(outdir/"RIVEN_blender_report.json").write_text(json.dumps(report,indent=2)+"\\n")
+(outdir/"RIVEN_blender_report.json").write_text(json.dumps(report,indent=2)+"\n")
 print(json.dumps(report,indent=2))
