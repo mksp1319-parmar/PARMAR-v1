@@ -84,6 +84,8 @@ jobs:
           git add PARMAR/interface/static/assets/voki/riven/RIVEN.glb PARMAR/interface/static/assets/voki/riven/manifest.json
           if ! git diff --cached --quiet; then
             git commit -m "Add verified RIVEN GLB to VOKKI assets"
+            git fetch origin parmar/vokki-riven-3d
+            git rebase FETCH_HEAD
             git push origin HEAD:parmar/vokki-riven-3d
           fi
       - name: Upload RIVEN deliverables
