@@ -18,7 +18,7 @@ def parse_glb(path: Path):
         size, kind = struct.unpack_from("<II", data, off); off += 8
         chunk = data[off:off+size]
         if len(chunk) != size: raise ValueError("Truncated GLB chunk")
-        if kind == JSON_CHUNK: doc = json.loads(chunk.decode("utf-8").rstrip(" \\0\\t\\r\\n"))
+        if kind == JSON_CHUNK: doc = json.loads(chunk.decode("utf-8").rstrip(" \0\t\r\n"))
         off += size
     if doc is None: raise ValueError("GLB JSON chunk missing")
     return doc, data
@@ -57,9 +57,9 @@ def main():
       "Speech lip-sync morph targets must be authored separately; this build does not claim speech-viseme support.",
       "Upstream documents generated outputs as CC0-1.0 when derived only from CC0 sources; upstream generator code is GPL-3.0-or-later."
     ]
-    a.out.write_text(json.dumps(report, indent=2) + "\\n", encoding="utf-8")
+    a.out.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     md = ["# RIVEN GLB validation", "", f"**Status: {report['status']}**", "", f"- File: {a.glb.name} ({len(raw):,} bytes)", f"- Meshes: {len(meshes)}", f"- Skins: {len(skins)}", f"- Joints: {joint_count}", f"- Named morph targets: {len(names)}", f"- Max morph slots: {target_slots}", f"- Animations: {len(anims)}", "", "## Animation clips", *[f"- {x}" for x in sorted(clip_names)], "", "## Limitations", *[f"- {x}" for x in report["limitations"]], "", "## Errors", *([f"- {x}" for x in errors] or ["- None"])]
-    a.out.with_suffix(".md").write_text("\\n".join(md) + "\\n", encoding="utf-8")
+    a.out.with_suffix(".md").write_text("\n".join(md) + "\n", encoding="utf-8")
     print(json.dumps(report, indent=2))
     if errors: raise SystemExit(2)
 if __name__ == "__main__": main()
