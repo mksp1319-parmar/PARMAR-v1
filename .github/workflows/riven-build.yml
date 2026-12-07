@@ -7,7 +7,7 @@ on:
       - 'riven_pipeline/**'
       - '.github/workflows/riven-build.yml'
 permissions:
-  contents: read
+  contents: write
 jobs:
   build-riven:
     runs-on: ubuntu-24.04
@@ -63,6 +63,29 @@ jobs:
           test -s dist/RIVEN_preview_blender.png
           test -s dist/RIVEN_validation.json
           test -s dist/RIVEN_validation.md
+      - name: Install the verified RIVEN GLB into PARMAR VOKKI assets
+        run: |
+          mkdir -p PARMAR/interface/static/assets/voki/riven
+          install -m 0644 dist/RIVEN.glb PARMAR/interface/static/assets/voki/riven/RIVEN.glb
+          cat > PARMAR/interface/static/assets/voki/riven/manifest.json <<'EOF'
+          {
+            "character": "RIVEN",
+            "format": "glTF 2.0 binary",
+            "asset": "/static/assets/voki/riven/RIVEN.glb",
+            "source": "CharacterCreator generated CC0 output assets",
+            "integration": "PARMAR VOKKI desktop Three.js runtime",
+            "mobile": "Existing mobile VOKKI presentation remains unchanged",
+            "speech_visemes": "Not yet implemented",
+            "verification": "GLB structural validation runs in this workflow"
+          }
+          EOF
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add PARMAR/interface/static/assets/voki/riven/RIVEN.glb PARMAR/interface/static/assets/voki/riven/manifest.json
+          if ! git diff --cached --quiet; then
+            git commit -m "Add verified RIVEN GLB to VOKKI assets"
+            git push origin HEAD:parmar/vokki-riven-3d
+          fi
       - name: Upload RIVEN deliverables
         uses: actions/upload-artifact@v4
         with:
