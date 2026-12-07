@@ -16903,3 +16903,11 @@ textarea {
     transition: none;
   }
 }
+
+
+/* VOKKI 3D runtime host; the reference image remains visible until GLB loads successfully. */
+.voki-avatar { position: relative; overflow: hidden; }
+.voki-avatar-3d-canvas { display: block; width: 100%; height: 100%; min-height: 280px; }
+.voki-avatar-3d-canvas[hidden] { display: none; }
+.voki-avatar[data-avatar-kind="riven-3d"] .voki-avatar-default-image { display: none; }
+@media (max-width: 600px) { .voki-avatar-3d-canvas { min-height: 220px; } }
