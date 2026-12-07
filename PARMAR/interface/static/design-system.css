@@ -2289,6 +2289,10 @@ body[data-active-section="voki"] .section-view.active#section-voki {
   gap: clamp(16px, 2vw, 24px);
 }
 
+#section-voki .voki-avatar[data-avatar-kind$="-3d"] .voki-avatar-default-image {
+  display: none;
+}
+
 .local-foundation-editor,
 .local-foundation-list {
   display: grid;

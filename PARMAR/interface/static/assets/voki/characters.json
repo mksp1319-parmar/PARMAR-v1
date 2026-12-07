@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "defaultCharacter": "riven",
+  "characters": [
+    {
+      "manifest": "/static/assets/voki/riven/manifest.json"
+    }
+  ]
+}

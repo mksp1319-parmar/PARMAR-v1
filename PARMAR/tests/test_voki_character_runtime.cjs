@@ -1,0 +1,228 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const test = require('node:test');
+
+const {
+  AnimationController,
+  CharacterLifecycleManager,
+  CharacterManifest,
+  CharacterRegistry,
+  CharacterSceneManager,
+  ExpressionController,
+  ResourceManager,
+  VisemeController,
+  localAssetPath,
+} = require('../interface/static/voki-character-runtime.js');
+
+const rivenManifest = {
+  version: 1,
+  id: 'riven',
+  name: 'RIVEN',
+  asset: '/static/assets/voki/riven/RIVEN.glb',
+  animations: { idle: 'idle_breathe', walk: 'walk' },
+  expressions: { smile: ['mouthSmileLeft', 'mouthSmileRight'] },
+  gaze: { left: 'look_left', blinkLeft: 'blink_left' },
+  visemes: { PP: 'viseme_PP' },
+};
+
+function fakeRoot(x = 0) {
+  return {
+    position: { x },
+    visible: true,
+    traverse(callback) {
+      callback(this);
+    },
+  };
+}
+
+test('character manifests validate local asset paths and standard viseme names', () => {
+  assert.equal(new CharacterManifest(rivenManifest).id, 'riven');
+  for (const pathValue of [
+    'https://example.test/character.glb',
+    '/static/assets/voki/../private.glb',
+    '/static/assets/voki/model.glb?remote=1',
+    '/static/assets/voki\\model.glb',
+  ]) {
+    assert.throws(() => localAssetPath(pathValue, 'Asset'), TypeError);
+  }
+  assert.throws(() => new CharacterManifest({ ...rivenManifest, visemes: { unknown: 'morph' } }), TypeError);
+});
+
+test('registry rejects duplicate identities rather than silently replacing a character', () => {
+  const registry = new CharacterRegistry();
+  registry.register(rivenManifest);
+  assert.throws(() => registry.register(rivenManifest), /already registered/);
+  assert.throws(() => registry.get('nyra'), /not registered/);
+});
+
+test('scene manager supports solo selection, multi visibility, and a single primary speaker', () => {
+  const scene = {
+    items: new Set(),
+    add(item) { this.items.add(item); },
+    remove(item) { this.items.delete(item); },
+  };
+  const manager = new CharacterSceneManager(scene);
+  const riven = fakeRoot();
+  const nyra = fakeRoot();
+  manager.add('riven', riven);
+  manager.add('nyra', nyra);
+  manager.select('riven');
+  assert.equal(riven.visible, true);
+  assert.equal(nyra.visible, false);
+  manager.setMode('MULTI-CHARACTER');
+  assert.equal(riven.visible, true);
+  assert.equal(nyra.visible, true);
+  manager.setPrimarySpeaker('nyra');
+  assert.equal(manager.primarySpeakerId, 'nyra');
+  assert.throws(() => manager.setPrimarySpeaker('althea'), /not loaded/);
+  manager.setMode('HYBRID');
+  assert.equal(riven.visible, true);
+  assert.equal(nyra.visible, true);
+  assert.equal(scene.items.size, 2);
+});
+
+test('unloading during an in-flight load disposes the late model and prevents scene insertion', async () => {
+  const registry = new CharacterRegistry();
+  registry.register(rivenManifest);
+  const sceneItems = new Set();
+  const sceneManager = {
+    add(id, model) { sceneItems.add(id); },
+    remove(id) { sceneItems.delete(id); },
+  };
+  let resolveLoad;
+  let releases = 0;
+  const manager = new CharacterLifecycleManager({
+    registry,
+    loader: { load: () => new Promise((resolve) => { resolveLoad = resolve; }) },
+    sceneManager,
+    resourceManager: { release: () => { releases += 1; } },
+  });
+  const pending = manager.load('riven');
+  await manager.unload('riven');
+  resolveLoad({ scene: fakeRoot() });
+  assert.equal(await pending, null);
+  assert.equal(releases, 1);
+  assert.equal(sceneItems.size, 0);
+  assert.equal(manager.states.get('riven'), 'UNLOADED');
+});
+
+test('morph controllers drive only mapped face, gaze, and viseme targets', () => {
+  const targets = ['mouthSmileLeft', 'mouthSmileRight', 'look_left', 'blink_left', 'viseme_PP'];
+  const mesh = {
+    morphTargetDictionary: Object.fromEntries(targets.map((target, index) => [target, index])),
+    morphTargetInfluences: targets.map(() => 0),
+  };
+  const model = { traverse: (callback) => callback(mesh) };
+  const manifest = new CharacterManifest({
+    ...rivenManifest,
+    expressions: { smile: ['mouthSmileLeft', 'mouthSmileRight'] },
+    gaze: { left: 'look_left', blinkLeft: 'blink_left' },
+  });
+  const expression = new ExpressionController(model, {
+    expressions: manifest.expressions,
+    gaze: manifest.gaze,
+  });
+  assert.equal(expression.setExpression('smile', 0.6), true);
+  assert.deepEqual(mesh.morphTargetInfluences.slice(0, 2), [0.6, 0.6]);
+  assert.equal(expression.setGaze('left'), true);
+  assert.equal(mesh.morphTargetInfluences[2], 1);
+  assert.equal(expression.setExpression('unmapped'), false);
+
+  const viseme = new VisemeController(model, new CharacterManifest(rivenManifest).visemes);
+  assert.equal(viseme.setViseme('PP', 0.8), true);
+  assert.equal(mesh.morphTargetInfluences[4], 0.8);
+  assert.equal(viseme.setViseme('aa'), false);
+  viseme.clear();
+  assert.equal(mesh.morphTargetInfluences[4], 0);
+});
+
+test('animation controller cross-fades only clips present in the loaded model', () => {
+  const played = [];
+  const mixer = {
+    clipAction(clip) {
+      const action = {
+        clip,
+        reset() { return this; },
+        fadeIn() { return this; },
+        fadeOut() { played.push(`fade:${this.clip.name}`); return this; },
+        play() { played.push(`play:${this.clip.name}`); return this; },
+      };
+      return action;
+    },
+    update(delta) { played.push(`update:${delta}`); },
+    stopAllAction() { played.push('stop'); },
+  };
+  const controller = new AnimationController({
+    mixer,
+    clips: [{ name: 'idle_breathe' }, { name: 'walk' }],
+    mappings: { idle: 'idle_breathe' },
+  });
+  assert.equal(controller.play('idle'), true);
+  assert.equal(controller.play('walk'), true);
+  assert.equal(controller.play('jump'), false);
+  controller.update(0.02);
+  controller.dispose();
+  assert.deepEqual(played, [
+    'play:idle_breathe',
+    'fade:idle_breathe',
+    'play:walk',
+    'update:0.02',
+    'stop',
+  ]);
+});
+
+test('resource manager disposes shared GPU resources once', () => {
+  let geometryDisposals = 0;
+  let textureDisposals = 0;
+  let materialDisposals = 0;
+  let imageCloses = 0;
+  const geometry = { dispose() { geometryDisposals += 1; } };
+  const image = { close() { imageCloses += 1; } };
+  const texture = { isTexture: true, image, dispose() { textureDisposals += 1; } };
+  const material = { map: texture, dispose() { materialDisposals += 1; } };
+  const child = { geometry, material };
+  const gltf = { scene: { traverse: (callback) => { callback(child); callback(child); } } };
+  new ResourceManager().release(gltf);
+  assert.deepEqual(
+    [geometryDisposals, textureDisposals, materialDisposals, imageCloses],
+    [1, 1, 1, 1],
+  );
+});
+
+test('RIVEN manifest matches existing GLB clips and gaze morphs without claiming visemes', () => {
+  const root = path.join(__dirname, '../interface/static/assets/voki');
+  const manifest = JSON.parse(fs.readFileSync(path.join(root, 'riven/manifest.json'), 'utf8'));
+  const catalog = JSON.parse(fs.readFileSync(path.join(root, 'characters.json'), 'utf8'));
+  const glb = fs.readFileSync(path.join(root, 'riven/RIVEN.glb'));
+  assert.equal(catalog.defaultCharacter, 'riven');
+  assert.equal(catalog.characters.length, 1);
+  assert.equal(manifest.id, 'riven');
+
+  let offset = 12;
+  let document;
+  while (offset < glb.length) {
+    const length = glb.readUInt32LE(offset);
+    const type = glb.readUInt32LE(offset + 4);
+    offset += 8;
+    if (type === 0x4e4f534a) {
+      document = JSON.parse(glb.toString('utf8', offset, offset + length).trim());
+      break;
+    }
+    offset += length;
+  }
+  assert.ok(document, 'GLB has a JSON chunk');
+  const clips = new Set(document.animations.map(({ name }) => name));
+  const morphs = new Set(document.meshes.flatMap((mesh) => mesh.extras?.targetNames || []));
+  for (const [logicalName, clipName] of Object.entries(manifest.animations)) {
+    assert.ok(clips.has(clipName), `${logicalName} maps to an existing clip`);
+  }
+  for (const morphNames of Object.values(manifest.gaze)) {
+    for (const morphName of Array.isArray(morphNames) ? morphNames : [morphNames]) {
+      assert.ok(morphs.has(morphName), `gaze mapping resolves to ${morphName}`);
+    }
+  }
+  assert.deepEqual(manifest.expressions, {});
+  assert.deepEqual(manifest.visemes, {});
+  assert.equal(manifest.verification.speechVisemes, 'Not present in the existing GLB');
+});

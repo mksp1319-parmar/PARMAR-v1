@@ -23,6 +23,14 @@ module.exports = defineConfig({
     baseURL,
     browserName: 'chromium',
     trace: 'retain-on-failure',
+    launchOptions: {
+      args: [
+        '--enable-webgl',
+        '--use-gl=angle',
+        '--use-angle=swiftshader',
+        '--enable-unsafe-swiftshader',
+      ],
+    },
   },
   webServer: {
     command: 'python PARMAR/interface/visual-tests/serve-ui.py',

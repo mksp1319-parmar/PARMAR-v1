@@ -1,10 +1,33 @@
 {
+  "version": 1,
+  "id": "riven",
   "character": "RIVEN",
+  "name": "RIVEN",
   "format": "glTF 2.0 binary",
   "asset": "/static/assets/voki/riven/RIVEN.glb",
   "source": "CharacterCreator generated CC0 output assets",
   "integration": "PARMAR VOKKI desktop Three.js runtime",
   "mobile": "Existing mobile VOKKI presentation remains unchanged",
-  "speech_visemes": "Not yet implemented",
-  "verification": "GLB structural validation runs in this workflow"
+  "animations": {
+    "idle": "idle_breathe",
+    "walk": "walk",
+    "run": "run",
+    "look": "idle_look",
+    "gesture": "idle_fidget"
+  },
+  "expressions": {},
+  "gaze": {
+    "left": "look_left",
+    "right": "look_right",
+    "up": "look_up",
+    "down": "look_down",
+    "blinkLeft": "blink_left",
+    "blinkRight": "blink_right"
+  },
+  "visemes": {},
+  "verification": {
+    "glbStructure": "Validated by riven_pipeline/validate_riven_glb.py",
+    "browserRendering": "Not verified by the structural build workflow",
+    "speechVisemes": "Not present in the existing GLB"
+  }
 }

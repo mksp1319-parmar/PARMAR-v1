@@ -62,17 +62,20 @@
       const canvas = this.root.querySelector('[data-voki-3d-canvas]');
       if (!canvas) return false;
       this.runtime3D = new globalThis.PARMARVOKKI3D.VOKKI3DRuntime({ host: this.root, canvas });
-      return this.runtime3D.start();
+      const started = await this.runtime3D.start();
+      if (started) this.runtime3D.setExpression(lifecycleExpressions[this.lifecycle]);
+      return started;
     }
 
     setIdentity() {
       this.identity = resolveIdentity();
       this.root.dataset.avatarIdentity = this.identity.id;
-      this.root.dataset.avatarKind = this.identity.kind;
+      const activeCharacter = this.runtime3D?.primarySpeakerId;
+      this.root.dataset.avatarKind = activeCharacter ? `${activeCharacter}-3d` : this.identity.kind;
       if (this.defaultImage) {
         this.defaultImage.src = this.identity.asset;
         this.defaultImage.hidden = false;
-        this.root.dataset.avatarAppearance = 'reference-default';
+        this.root.dataset.avatarAppearance = activeCharacter ? `${activeCharacter}-3d` : 'reference-default';
       }
       return this.identity;
     }
@@ -86,6 +89,7 @@
       this.root.dataset.lifecycleState = lifecycle;
       this.root.dataset.expression = expression;
       this.root.setAttribute('aria-label', `VOKKI visual identity, ${expression.replaceAll('-', ' ')}`);
+      this.runtime3D?.setExpression(expression);
       return expression;
     }
   }
