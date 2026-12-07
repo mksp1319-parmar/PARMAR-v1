@@ -1,0 +1,10 @@
+{
+  "character": "RIVEN",
+  "format": "glTF 2.0 binary",
+  "asset": "/static/assets/voki/riven/RIVEN.glb",
+  "source": "CharacterCreator generated CC0 output assets",
+  "integration": "PARMAR VOKKI desktop Three.js runtime",
+  "mobile": "Existing mobile VOKKI presentation remains unchanged",
+  "speech_visemes": "Not yet implemented",
+  "verification": "GLB structural validation runs in this workflow"
+}
