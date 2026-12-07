@@ -9,7 +9,7 @@ class VOKKI3DRuntime {
     this.motion = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   }
   async start() {
-    if (!this.host || !this.canvas || !this.motion || !window.matchMedia('(min-width: 901px)').matches || !('WebGLRenderingContext' in window)) return false;
+    if (!this.host || !this.canvas || !window.matchMedia('(min-width: 901px)').matches || !('WebGLRenderingContext' in window)) return false;
     try {
       this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, alpha: true, antialias: true });
       this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
@@ -44,7 +44,8 @@ class VOKKI3DRuntime {
       this.canvas.hidden = false;
       this.host.dataset.avatarKind = 'riven-3d';
       this.host.dataset.avatarAppearance = 'riven-3d';
-      this.animate();
+      this.renderer.render(this.scene, this.camera);
+      if (this.motion) this.animate();
       return true;
     } catch (error) {
       this.canvas.hidden = true;
