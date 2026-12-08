@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Turn a GNM head NPZ into a review-only GLB with semantic facial shape keys."""
-import argparse, json, math
+import argparse, json, math, sys
 from pathlib import Path
 import bpy
 import numpy as np
@@ -49,7 +49,8 @@ def main():
     parser.add_argument("--input", type=Path, required=True)
     parser.add_argument("--outdir", type=Path, required=True)
     parser.add_argument("--character", required=True, choices=PALETTES)
-    args = parser.parse_args()
+    argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    args = parser.parse_args(argv)
     args.outdir.mkdir(parents=True, exist_ok=True)
     data = np.load(args.input, allow_pickle=False)
     vertices = np.asarray(data["neutral_vertices"], dtype=np.float32)
