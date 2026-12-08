@@ -80,8 +80,6 @@ def _read_element(buffer: bytes, offset: int, component_type: int, width: int,
         return tuple(max(value / 32767.0, -1.0) for value in raw)
     if component_type == 5123:
         return tuple(value / 65535.0 for value in raw)
-    if component_type == 5125:
-        return tuple(value / 4294967295.0 for value in raw)
     raise ValueError("normalized=true is only valid for integer glTF accessors")
 
 
@@ -101,7 +99,7 @@ def read_accessor(gltf: dict[str, Any], binary: bytes, accessor_index: int) -> l
         raise ValueError("Accessor count must be a non-negative integer")
     fmt, component_size = COMPONENTS[component_type]
     normalized = bool(accessor.get("normalized", False))
-    if normalized and component_type not in (5120, 5121, 5122, 5123, 5125):
+    if normalized and component_type not in (5120, 5121, 5122, 5123):
         raise ValueError("normalized=true is only valid for integer glTF accessors")
     packed_size = component_size * width
     values = [(0.0,) * width for _ in range(count)]

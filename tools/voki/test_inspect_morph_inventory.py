@@ -88,7 +88,7 @@ class MorphGeometryAuditTests(unittest.TestCase):
         # Base positions are float32. One sparse normalized int16 delta moves one vertex
         # by approximately 0.5 model units, not 16384 raw integer units.
         binary = struct.pack("<6f", 0, 0, 0, 1, 0, 0)
-        binary += b"\\x01\\0\\0\\0"
+        binary += bytes((1, 0, 0, 0))
         binary += struct.pack("<3h", 16384, 0, 0)
         gltf = {
             "bufferViews": [
