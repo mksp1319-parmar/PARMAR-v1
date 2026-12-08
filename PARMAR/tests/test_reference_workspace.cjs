@@ -39,8 +39,9 @@ class TestElement {
   }
 }
 
-test('primary workspace links use real Chat, Research, approval, and side-drawer navigation flows', () => {
-  assert.match(html, /data-section="research" data-nav-key="research" aria-label="Research"/);
+test('primary workspace links keep Research inside Chat rather than a standalone navigation destination', () => {
+  assert.doesNotMatch(html, /data-section="research" data-nav-key="research" aria-label="Research"/);
+  assert.match(html, /data-action="research-chat"/);
   assert.match(html, /data-section="approvals" data-nav-key="approvals" data-home-focus="approval"/);
   assert.doesNotMatch(html, /mobile-bottom-nav|mobile-bottom-item|mobile-bottom-more/);
   assert.doesNotMatch(app, /mobileBottomMore|mobile-bottom-nav|mobile-bottom-item/);
@@ -100,14 +101,11 @@ test('VOKKI retains its accessible workspace exit without destination bottom nav
   assert.match(html, /class="text-button voki-exit"[^>]*aria-label="Return to PARMAR workspace"/);
 });
 
-test('Research shows only stored conversation results and launches the real Chat research flow', () => {
-  assert.match(html, /id="section-research"[\s\S]*?id="research-history-filter"[\s\S]*?id="research-history-list"/);
-  assert.match(html, /data-action="research-chat">Research in Chat/);
-  assert.match(app, /function researchHistoryRecords\(\)[\s\S]*?message\.analysis\?\.research/);
-  assert.match(app, /window\.PARMARChatPresentation\?\.renderResearchResult\(sources, record\.message\.analysis\)/);
-  assert.match(app, /dom\.researchHistoryFilter\?\.addEventListener\('input', renderResearchWorkspace\)/);
-  assert.match(app, /continueConversation\(record\.sessionId\)/);
-  assert.match(html, /No search runs until you request it in Chat\./);
+test('Research remains an explicit Chat action and does not create a standalone workspace section', () => {
+  assert.match(html, /data-action="research-chat"/);
+  assert.doesNotMatch(html, /id="section-research"/);
+  assert.match(app, /researchRequestOption\s*\(/);
+  assert.match(app, /renderResearchResult/);
 });
 
 test('Chat presents persisted conversations in a searchable workspace pane', () => {
@@ -123,10 +121,11 @@ test('Chat presents persisted conversations in a searchable workspace pane', () 
   assert.match(app, /\.text-button\[data-action\]/);
 });
 
-test('reference surfaces retain VOKKI’s canonical provided portrait in Home and VOKKI', () => {
-  assert.equal((html.match(/data-voki-default-image src="\/static\/assets\/voki\/Vokki\.png"/g) || []).length, 2);
+test('reference surfaces retain VOKKI’s 3D canvas host and safe local fallback', () => {
   assert.match(html, /data-voki-home-avatar/);
   assert.match(html, /data-voki-avatar-host/);
+  assert.match(html, /<canvas class="voki-avatar-3d-canvas" data-voki-3d-canvas/);
+  assert.match(html, /data-voki-default-image src="\/static\/assets\/voki\/Vokki-screen\.png"/);
   assert.match(styles, /\.home-voki-avatar-image/);
   assert.match(styles, /\.voki-presence-stage/);
 });
