@@ -114,6 +114,13 @@ class VOKKI3DRuntime {
       item.targetX = slots[index];
       item.targetScale = name === this.activeCharacter ? 1.08 : 0.82;
     });
+    if (!this.motion) {
+      for (const item of this.characters.values()) {
+        item.model.position.x = item.targetX;
+        item.model.scale.setScalar(item.baseScale * item.targetScale);
+      }
+      if (this.renderer && this.scene && this.camera) this.renderer.render(this.scene, this.camera);
+    }
   }
 
   getAvailableCharacters() {
