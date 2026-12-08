@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { VOKKIVisemeController } from './voki-viseme-controller.cjs';
+import { VOKKIAnimationController } from './voki-animation-controller.cjs';
 
 const CHARACTER_ASSETS = Object.freeze({
   RIVEN: '/static/assets/voki/riven/RIVEN.glb',
@@ -109,11 +110,17 @@ class VOKKI3DRuntime {
           Number.isInteger(mesh.blink.left) && Number.isInteger(mesh.blink.right)
         ));
         const mixer = gltf.animations?.length ? new THREE.AnimationMixer(model) : null;
-        const idle = gltf.animations?.find(clip => /idle_breathe|idle/i.test(clip.name)) || gltf.animations?.[0];
-        if (mixer && idle) mixer.clipAction(idle).play();
+        const animation = mixer ? new VOKKIAnimationController({
+          mixer,
+          clips: gltf.animations,
+          loopRepeat: THREE.LoopRepeat,
+          loopOnce: THREE.LoopOnce,
+        }) : null;
+        animation?.play('idle', { fadeDuration: 0 });
         this.characters.set(name, {
           model,
           mixer,
+          animation,
           baseScale: scale,
           targetX: 0,
           targetScale: 1,
@@ -141,6 +148,8 @@ class VOKKI3DRuntime {
       this.host.addEventListener('pointerleave', this.onPointerLeave, { passive: true });
       this.host.dataset.eyeTracking = this.eyeTrackingAvailable ? 'cursor-gaze-active' : 'unavailable';
       this.host.dataset.naturalBlink = this.blinkAvailable ? 'active' : 'unavailable';
+      this.host.dataset.characterAnimation = [...this.characters.values()].every(item => item.animation?.getAvailability().available)
+        ? 'available' : 'partial';
       this.layoutCharacters();
       this.camera.lookAt(0, 1.05, 0);
       this.resizeObserver = new ResizeObserver(() => this.resize());
@@ -249,7 +258,25 @@ class VOKKI3DRuntime {
     this.activeCharacter = name;
     this.layoutCharacters();
     this.host.dataset.activeCharacter = name;
+    this.playAnimation('idle', name);
     return true;
+  }
+
+  playAnimation(intent, character = this.activeCharacter) {
+    if (this.disposed) return { played: false, reason: 'disposed' };
+    const item = this.characters.get(character);
+    if (!item?.animation) return { played: false, reason: 'character_or_animation_unavailable' };
+    const result = item.animation.play(intent);
+    this.host.dataset.characterAnimation = result.played ? intent : 'unavailable';
+    this.host.dataset.characterAnimationClip = result.clipName || '';
+    return result;
+  }
+
+  getAnimationAvailability(character = this.activeCharacter) {
+    return this.characters.get(character)?.animation?.getAvailability() || {
+      available: false,
+      clips: [],
+    };
   }
 
   resize() {
@@ -283,6 +310,7 @@ class VOKKI3DRuntime {
     this.resizeObserver?.disconnect();
     this.host?.removeEventListener('pointermove', this.onPointerMove);
     this.host?.removeEventListener('pointerleave', this.onPointerLeave);
+    for (const item of this.characters.values()) item.animation?.dispose();
     for (const item of this.characters.values()) item.mixer?.stopAllAction();
     this.renderer?.dispose();
     this.characters.clear();
