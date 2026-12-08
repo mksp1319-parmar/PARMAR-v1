@@ -111,7 +111,7 @@ test('Research shows only stored conversation results and launches the real Chat
 });
 
 test('Chat presents persisted conversations in a searchable workspace pane', () => {
-  assert.match(html, /<aside class="chat-history-panel" aria-label="Conversations">/);
+  assert.match(html, /<aside class="chat-history-panel"(?=[^>]*aria-label="Conversations")[^>]*>/);
   assert.match(html, /id="chat-history-filter"/);
   assert.match(html, /id="chat-history-list"/);
   assert.match(app, /chatHistoryList: document\.getElementById\('chat-history-list'\)/);
