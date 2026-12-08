@@ -100,8 +100,8 @@ try {
     await page.locator('canvas').screenshot({ path: path.join(outDir, `${character}_preview.png`) });
 
     const downloadPromise = page.waitForEvent('download', { timeout: 300000 });
-    await page.evaluate(async options => {
-      const data = await window.__export(options);
+    await page.evaluate(async ({ character, exportOptions }) => {
+      const data = await window.__export(exportOptions);
       const blob = new Blob([data], { type: 'model/gltf-binary' });
       const href = URL.createObjectURL(blob);
       const anchor = document.createElement('a');
@@ -127,7 +127,11 @@ try {
       removeHiddenSkin: true,
       merge: false,
       dynamicMorphs: true
-    });
+    }.constructor === Object ? { character, exportOptions: {
+      shape: 'morphs', pose: 'rest', animations: 'all', fps: 60, textureSize: 1024,
+      clothing: true, hair: true, eyes: true, teeth: true, tongue: true, brows: true,
+      lashes: true, removeHiddenSkin: true, merge: false, dynamicMorphs: true
+    } } : {});
     const download = await downloadPromise;
     await download.saveAs(path.join(outDir, `${character}.glb`));
 
