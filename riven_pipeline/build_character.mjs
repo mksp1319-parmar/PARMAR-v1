@@ -127,7 +127,7 @@ try {
       removeHiddenSkin: true,
       merge: false,
       dynamicMorphs: true
-    });
+    } });
     const download = await downloadPromise;
     await download.saveAs(path.join(outDir, `${character}.glb`));
 
