@@ -39,6 +39,8 @@ def inspect(path: Path):
     skins=doc.get("skins",[])
     joints=max((len(s.get("joints",[])) for s in skins),default=0)
     animations=sorted(a.get("name","") for a in doc.get("animations",[]))
+    # GLB exporters differ in animation-name capitalization; compare normalized names.
+    normalized_animations={name.strip().casefold() for name in animations}
     images=len(doc.get("images",[]))
     missing_visemes=sorted(VISEMES-names)
     missing_expressions=sorted(EXPRESSIONS-names)
@@ -49,7 +51,7 @@ def inspect(path: Path):
     if images<3: errors.append(f"Expected embedded photo-skin/appearance texture set; found {images} images")
     if missing_visemes: errors.append("Missing speech blend shapes: "+", ".join(missing_visemes))
     if missing_expressions: errors.append("Missing core expression blend shapes: "+", ".join(missing_expressions))
-    if not {"idle","walk","run"}.issubset(set(animations)): errors.append("Expected idle, walk and run animation clips")
+    if not {"idle","walk","run"}.issubset(normalized_animations): errors.append("Expected idle, walk and run animation clips")
     return {"file":str(path),"bytes":size,"mesh_count":len(meshes),"vertex_count":vertices,"triangle_count":triangles,
       "joint_count":joints,"embedded_image_count":images,"morph_target_count":len(names),
       "expression_shapes_found":sorted(EXPRESSIONS & names),"speech_visemes_found":sorted(VISEMES & names),
