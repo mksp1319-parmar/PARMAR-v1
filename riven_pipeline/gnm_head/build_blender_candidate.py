@@ -83,7 +83,21 @@ def main():
     mesh.materials.append(material)
 
     scene = bpy.context.scene
-    scene.render.engine = "BLENDER_EEVEE_NEXT"
+    # Support both Blender 4.0 (BLENDER_EEVEE) and newer releases (BLENDER_EEVEE_NEXT).
+    available_engines = {
+        item.identifier
+        for item in bpy.types.RenderSettings.bl_rna.properties["engine"].enum_items
+    }
+    if "BLENDER_EEVEE_NEXT" in available_engines:
+        scene.render.engine = "BLENDER_EEVEE_NEXT"
+    elif "BLENDER_EEVEE" in available_engines:
+        scene.render.engine = "BLENDER_EEVEE"
+    elif "CYCLES" in available_engines:
+        scene.render.engine = "CYCLES"
+    else:
+        raise RuntimeError(
+            "No supported Blender render engine found: " + ", ".join(sorted(available_engines))
+        )
     scene.render.resolution_x = 1024
     scene.render.resolution_y = 1024
     scene.render.resolution_percentage = 100
