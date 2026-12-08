@@ -92,7 +92,7 @@ try {
     const worn = state.clothing?.outfit || state.clothing?.worn || [];
     const wornIds = Array.isArray(worn) ? worn : Object.keys(worn);
     for (const id of config.outfit) {
-      if (!wornIds.includes(id)) throw new Error(`Required RIVEN garment was not loaded: ${id}; clothing state=${JSON.stringify(state.clothing)}`);
+      if (!wornIds.includes(id)) throw new Error(`Required ${character} garment was not loaded: ${id}; clothing state=${JSON.stringify(state.clothing)}`);
     }
     if (state.hair?.style !== config.hair || state.hair?.pending) throw new Error(`${character} hair was not ready: ${JSON.stringify(state.hair)}`);
 
@@ -141,14 +141,14 @@ try {
       exportedAt: new Date().toISOString(),
       output: `${character}.glb`
     }, null, 2) + '\n');
-    if (!fs.existsSync(path.join(outDir, 'RIVEN.glb')) || fs.statSync(path.join(outDir, `${character}.glb`)).size < 100000) {
-      throw new Error('RIVEN.glb missing or unexpectedly small');
+    if (!fs.existsSync(path.join(outDir, `${character}.glb`)) || fs.statSync(path.join(outDir, `${character}.glb`)).size < 100000) {
+      throw new Error(`${character}.glb missing or unexpectedly small`);
     }
     if (browserErrors.length) {
-      fs.writeFileSync(path.join(outDir, 'RIVEN_browser_warnings.txt'), browserErrors.join('\n') + '\n');
-      console.warn(`Browser emitted ${browserErrors.length} console/page errors; inspect RIVEN_browser_warnings.txt`);
+      fs.writeFileSync(path.join(outDir, `${character}_browser_warnings.txt`), browserErrors.join('\n') + '\n');
+      console.warn(`Browser emitted ${browserErrors.length} console/page errors; inspect ${character}_browser_warnings.txt`);
     }
-    console.log(JSON.stringify({ ok: true, glbBytes: fs.statSync(path.join(outDir, 'RIVEN.glb')).size, state }, null, 2));
+    console.log(JSON.stringify({ ok: true, glbBytes: fs.statSync(path.join(outDir, `${character}.glb`)).size, state }, null, 2));
   } finally {
     await browser.close();
   }
