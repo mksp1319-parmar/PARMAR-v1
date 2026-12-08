@@ -25,14 +25,14 @@ scene.render.image_settings.file_format="PNG"
 coords=[o.matrix_world @ Vector(corner) for o in objects for corner in o.bound_box]
 mins=Vector((min(v[i] for v in coords) for i in range(3))); maxs=Vector((max(v[i] for v in coords) for i in range(3)))
 center=(mins+maxs)*0.5; height=max(maxs.z-mins.z,1.0)
-cam_data=bpy.data.cameras.new(f"{name}_Preview_Camera"); cam=bpy.data.objects.new("RIVEN_Preview_Camera",cam_data); scene.collection.objects.link(cam)
+cam_data=bpy.data.cameras.new(f"{name}_Preview_Camera"); cam=bpy.data.objects.new(f"{name}_Preview_Camera",cam_data); scene.collection.objects.link(cam)
 cam.location=center+Vector((height*0.12,-height*2.4,height*0.07)); cam.rotation_euler=(center-cam.location).to_track_quat("-Z","Y").to_euler(); cam_data.type="ORTHO"; cam_data.ortho_scale=height*1.28; scene.camera=cam
-for name,loc,power,size in [("Key",(-height,-height,height*1.5),850,height*0.85),("Fill",(height,-height*0.2,height*0.7),500,height*0.7),("Rim",(0,height,height*1.2),950,height*0.65)]:
- d=bpy.data.lights.new(name,"AREA"); d.energy=power; d.shape="DISK"; d.size=size; o=bpy.data.objects.new(name,d); scene.collection.objects.link(o); o.location=center+Vector(loc); o.rotation_euler=(center-o.location).to_track_quat("-Z","Y").to_euler()
+for light_name,loc,power,size in [("Key",(-height,-height,height*1.5),850,height*0.85),("Fill",(height,-height*0.2,height*0.7),500,height*0.7),("Rim",(0,height,height*1.2),950,height*0.65)]:
+ d=bpy.data.lights.new(light_name,"AREA"); d.energy=power; d.shape="DISK"; d.size=size; o=bpy.data.objects.new(light_name,d); scene.collection.objects.link(o); o.location=center+Vector(loc); o.rotation_euler=(center-o.location).to_track_quat("-Z","Y").to_euler()
 scene.world.color=(0.025,0.025,0.03)
 scene.render.filepath=str(outdir/f"{name}_preview_blender.png")
 bpy.ops.wm.save_as_mainfile(filepath=str(outdir/f"{name}.blend"))
 bpy.ops.render.render(write_still=True)
-report={"blend_file":str(outdir/"RIVEN.blend"),"render_file":str(outdir/"RIVEN_preview_blender.png"),"mesh_objects":len(objects),"armatures":sum(o.type=="ARMATURE" for o in scene.objects),"morph_meshes":sum(bool(getattr(o.data,"shape_keys",None)) for o in objects),"actions":len(bpy.data.actions),"blender_version":bpy.app.version_string}
+report={"character":name,"blend_file":str(outdir/f"{name}.blend"),"render_file":str(outdir/f"{name}_preview_blender.png"),"mesh_objects":len(objects),"armatures":sum(o.type=="ARMATURE" for o in scene.objects),"morph_meshes":sum(bool(getattr(o.data,"shape_keys",None)) for o in objects),"actions":len(bpy.data.actions),"blender_version":bpy.app.version_string}
 (outdir/f"{name}_blender_report.json").write_text(json.dumps(report,indent=2)+"\n")
 print(json.dumps(report,indent=2))
