@@ -35,7 +35,7 @@ def parse_glb(path: Path) -> dict:
         if len(chunk) != length:
             raise ValueError(f"{path}: truncated GLB chunk")
         if kind == JSON_CHUNK:
-            document = json.loads(chunk.decode("utf-8").rstrip(" \\0\\t\\r\\n"))
+            document = json.loads(chunk.decode("utf-8").rstrip(" \0\t\r\n"))
         offset += length
     if document is None:
         raise ValueError(f"{path}: JSON chunk missing")
@@ -107,7 +107,7 @@ def main() -> None:
         reports[character] = inventory_character(character, path)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     result = {"schema_version": 1, "characters": reports}
-    args.out.write_text(json.dumps(result, indent=2) + "\\n", encoding="utf-8")
+    args.out.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     lines = ["# VOKKI facial morph inventory", "",
              "Name-based inspection of the three checked-in desktop GLB assets.",
              "This is not visual deformation QA or a lip-sync acceptance result.", ""]
@@ -120,7 +120,7 @@ def main() -> None:
         for group, names in report["facial_morph_candidates_by_group"].items():
             lines += [f"### {group}", *([f"- {name}" for name in names] or ["- No name match"]), ""]
     md_path = args.out.with_suffix(".md")
-    md_path.write_text("\\n".join(lines) + "\\n", encoding="utf-8")
+    md_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     print(json.dumps(result, indent=2))
 
 if __name__ == "__main__":
