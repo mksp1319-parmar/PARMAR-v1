@@ -20,6 +20,19 @@ class VOKKI3DRuntime {
     this.resizeObserver = null;
     this.disposed = false;
     this.motion = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    this.pointerTarget = { x: 0, y: 0 };
+    this.pointerCurrent = { x: 0, y: 0 };
+    this.eyeTrackingAvailable = false;
+    this.blinkAvailable = false;
+    this.onPointerMove = (event) => {
+      const bounds = this.host.getBoundingClientRect();
+      if (!bounds.width || !bounds.height) return;
+      this.setGaze(
+        ((event.clientX - bounds.left) / bounds.width - 0.5) * 2,
+        (0.5 - (event.clientY - bounds.top) / bounds.height) * 2,
+      );
+    };
+    this.onPointerLeave = () => this.setGaze(0, 0);
   }
 
   async start() {
@@ -67,6 +80,33 @@ class VOKKI3DRuntime {
         model.position.set(0, -center.y * scale, 0);
         this.scene.add(model);
 
+        const morphMeshes = [];
+        model.traverse((object) => {
+          if (!object.isMesh || !object.morphTargetDictionary || !object.morphTargetInfluences) return;
+          const dictionary = object.morphTargetDictionary;
+          morphMeshes.push({
+            influences: object.morphTargetInfluences,
+            gaze: {
+              left: dictionary.look_left,
+              right: dictionary.look_right,
+              up: dictionary.look_up,
+              down: dictionary.look_down,
+            },
+            blink: {
+              left: dictionary.blink_left,
+              right: dictionary.blink_right,
+            },
+          });
+        });
+        const hasGazeMorphs = morphMeshes.some(mesh => (
+          Number.isInteger(mesh.gaze.left)
+          && Number.isInteger(mesh.gaze.right)
+          && Number.isInteger(mesh.gaze.up)
+          && Number.isInteger(mesh.gaze.down)
+        ));
+        const hasBlinkMorphs = morphMeshes.some(mesh => (
+          Number.isInteger(mesh.blink.left) && Number.isInteger(mesh.blink.right)
+        ));
         const mixer = gltf.animations?.length ? new THREE.AnimationMixer(model) : null;
         const idle = gltf.animations?.find(clip => /idle_breathe|idle/i.test(clip.name)) || gltf.animations?.[0];
         if (mixer && idle) mixer.clipAction(idle).play();
@@ -77,11 +117,25 @@ class VOKKI3DRuntime {
           targetX: 0,
           targetScale: 1,
           gltf,
+          morphMeshes,
+          hasGazeMorphs,
+          hasBlinkMorphs,
+          gazeX: 0,
+          gazeY: 0,
+          blinkTimer: 3.2 + this.characters.size * 0.7,
+          blinkElapsed: 0,
+          blinking: false,
         });
       }
 
       if (!this.characters.size) throw new Error('No VOKKI 3D character assets could be loaded.');
       if (!this.characters.has(this.activeCharacter)) this.activeCharacter = this.characters.keys().next().value;
+      this.eyeTrackingAvailable = [...this.characters.values()].every(item => item.hasGazeMorphs);
+      this.blinkAvailable = [...this.characters.values()].every(item => item.hasBlinkMorphs);
+      this.host.addEventListener('pointermove', this.onPointerMove, { passive: true });
+      this.host.addEventListener('pointerleave', this.onPointerLeave, { passive: true });
+      this.host.dataset.eyeTracking = this.eyeTrackingAvailable ? 'cursor-gaze-active' : 'unavailable';
+      this.host.dataset.naturalBlink = this.blinkAvailable ? 'active' : 'unavailable';
       this.layoutCharacters();
       this.camera.lookAt(0, 1.05, 0);
       this.resizeObserver = new ResizeObserver(() => this.resize());
@@ -127,6 +181,49 @@ class VOKKI3DRuntime {
     return [...this.characters.keys()];
   }
 
+  setGaze(x = 0, y = 0) {
+    if (this.disposed) return false;
+    this.pointerTarget.x = THREE.MathUtils.clamp(Number(x) || 0, -1, 1);
+    this.pointerTarget.y = THREE.MathUtils.clamp(Number(y) || 0, -1, 1);
+    return true;
+  }
+
+  applyMorph(meshes, channel, name, value) {
+    for (const mesh of meshes) {
+      const index = mesh[channel][name];
+      if (Number.isInteger(index)) mesh.influences[index] = value;
+    }
+  }
+
+  updateFacialMotion(item, delta) {
+    if (!this.motion) return;
+    const smoothing = 1 - Math.exp(-delta * 5);
+    item.gazeX += (this.pointerTarget.x - item.gazeX) * smoothing;
+    item.gazeY += (this.pointerTarget.y - item.gazeY) * smoothing;
+    if (item.hasGazeMorphs) {
+      this.applyMorph(item.morphMeshes, 'gaze', 'left', Math.max(0, -item.gazeX) * 0.42);
+      this.applyMorph(item.morphMeshes, 'gaze', 'right', Math.max(0, item.gazeX) * 0.42);
+      this.applyMorph(item.morphMeshes, 'gaze', 'up', Math.max(0, item.gazeY) * 0.34);
+      this.applyMorph(item.morphMeshes, 'gaze', 'down', Math.max(0, -item.gazeY) * 0.34);
+    }
+    if (!item.hasBlinkMorphs) return;
+    item.blinkTimer -= delta;
+    if (!item.blinking && item.blinkTimer <= 0) {
+      item.blinking = true;
+      item.blinkElapsed = 0;
+      item.blinkTimer = 3.4 + ((this.characters.size + item.blinkTimer * 1000) % 1900) / 1000;
+    }
+    let blinkWeight = 0;
+    if (item.blinking) {
+      item.blinkElapsed += delta;
+      const progress = Math.min(1, item.blinkElapsed / 0.16);
+      blinkWeight = Math.sin(progress * Math.PI);
+      if (progress >= 1) item.blinking = false;
+    }
+    this.applyMorph(item.morphMeshes, 'blink', 'left', blinkWeight);
+    this.applyMorph(item.morphMeshes, 'blink', 'right', blinkWeight);
+  }
+
   setActiveCharacter(name) {
     if (!this.characters.has(name) || this.disposed) return false;
     this.activeCharacter = name;
@@ -150,6 +247,7 @@ class VOKKI3DRuntime {
     const delta = Math.min(this.clock.getDelta(), 0.05);
     for (const item of this.characters.values()) {
       item.mixer?.update(delta);
+      this.updateFacialMotion(item, delta);
       item.model.position.x += (item.targetX - item.model.position.x) * Math.min(1, delta * 5);
       const target = item.baseScale * item.targetScale;
       const current = item.model.scale.x;
@@ -163,6 +261,8 @@ class VOKKI3DRuntime {
     this.disposed = true;
     cancelAnimationFrame(this.frame);
     this.resizeObserver?.disconnect();
+    this.host?.removeEventListener('pointermove', this.onPointerMove);
+    this.host?.removeEventListener('pointerleave', this.onPointerLeave);
     for (const item of this.characters.values()) item.mixer?.stopAllAction();
     this.renderer?.dispose();
     this.characters.clear();
