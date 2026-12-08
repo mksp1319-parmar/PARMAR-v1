@@ -212,6 +212,7 @@
       this.avatar = avatarRoot && globalThis.PARMARVOKKIAvatar?.VOKKIAvatarPresentation
         ? new globalThis.PARMARVOKKIAvatar.VOKKIAvatarPresentation({ root: avatarRoot })
         : null;
+      this.initializeCharacterControls();
       this.transport = element.querySelector('[data-voki-transport]');
       this.output = element.querySelector('[data-voki-output]');
       this.history = element.querySelector('[data-voki-history]');
