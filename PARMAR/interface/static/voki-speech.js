@@ -22,10 +22,50 @@
     'SPEAKING',
   ]);
 
+  const SPEECH_LANGUAGES = Object.freeze({
+    zh: Object.freeze({ name: 'Chinese', locale: 'zh-CN' }),
+    yue: Object.freeze({ name: 'Cantonese', locale: 'yue-HK' }),
+    en: Object.freeze({ name: 'English', locale: 'en-US' }),
+    ar: Object.freeze({ name: 'Arabic', locale: 'ar-SA' }),
+    cs: Object.freeze({ name: 'Czech', locale: 'cs-CZ' }),
+    da: Object.freeze({ name: 'Danish', locale: 'da-DK' }),
+    nl: Object.freeze({ name: 'Dutch', locale: 'nl-NL' }),
+    fi: Object.freeze({ name: 'Finnish', locale: 'fi-FI' }),
+    fr: Object.freeze({ name: 'French', locale: 'fr-FR' }),
+    de: Object.freeze({ name: 'German', locale: 'de-DE' }),
+    el: Object.freeze({ name: 'Greek', locale: 'el-GR' }),
+    he: Object.freeze({ name: 'Hebrew', locale: 'he-IL' }),
+    hi: Object.freeze({ name: 'Hindi', locale: 'hi-IN' }),
+    hu: Object.freeze({ name: 'Hungarian', locale: 'hu-HU' }),
+    it: Object.freeze({ name: 'Italian', locale: 'it-IT' }),
+    ja: Object.freeze({ name: 'Japanese', locale: 'ja-JP' }),
+    ko: Object.freeze({ name: 'Korean', locale: 'ko-KR' }),
+    mk: Object.freeze({ name: 'Macedonian', locale: 'mk-MK' }),
+    ms: Object.freeze({ name: 'Malay', locale: 'ms-MY' }),
+    fa: Object.freeze({ name: 'Persian', locale: 'fa-IR' }),
+    pl: Object.freeze({ name: 'Polish', locale: 'pl-PL' }),
+    pt: Object.freeze({ name: 'Portuguese', locale: 'pt-PT' }),
+    ro: Object.freeze({ name: 'Romanian', locale: 'ro-RO' }),
+    ru: Object.freeze({ name: 'Russian', locale: 'ru-RU' }),
+    es: Object.freeze({ name: 'Spanish', locale: 'es-ES' }),
+    sw: Object.freeze({ name: 'Swahili', locale: 'sw-KE' }),
+    sv: Object.freeze({ name: 'Swedish', locale: 'sv-SE' }),
+    tl: Object.freeze({ name: 'Tagalog', locale: 'tl-PH' }),
+    th: Object.freeze({ name: 'Thai', locale: 'th-TH' }),
+    tr: Object.freeze({ name: 'Turkish', locale: 'tr-TR' }),
+    vi: Object.freeze({ name: 'Vietnamese', locale: 'vi-VN' }),
+  });
+
+  function speechLanguageLocale(language) {
+    if (typeof language !== 'string') return null;
+    const normalized = language.trim().toLowerCase();
+    if (SPEECH_LANGUAGES[normalized]) return SPEECH_LANGUAGES[normalized].locale;
+    const match = Object.values(SPEECH_LANGUAGES).find((entry) => entry.locale.toLowerCase() === normalized);
+    return match?.locale || null;
+  }
+
   function recognitionLanguage(language) {
-    if (language === 'en') return 'en-US';
-    if (language === 'hi') return 'hi-IN';
-    return null;
+    return speechLanguageLocale(language);
   }
 
   function isReleasedResponse(result) {
@@ -185,7 +225,7 @@
       const token = ++this.token;
       const utterance = new this.Utterance(text);
       const language = this.getLanguage();
-      utterance.lang = language === 'hi' ? 'hi-IN' : language === 'mix' ? 'en-IN' : 'en-US';
+      utterance.lang = language === 'mix' ? 'en-IN' : (speechLanguageLocale(language) || 'en-US');
       this.boundary = null;
       this.setState('QUEUED');
 
@@ -442,7 +482,7 @@
           return false;
         }
         if (!language) {
-          this.setState('ERROR', 'Voice input supports English or Hindi. Select one of those languages.');
+          this.setState('ERROR', 'The selected language has no supported locale mapping. Choose one of the configured languages.');
           return false;
         }
 
@@ -654,6 +694,7 @@
 
   return {
     SPEECH_STATES,
+    SPEECH_LANGUAGES,
     VOICE_INPUT_STATES,
     VOKKISpeechAdapter,
     VOKKIProactiveSpeech,
@@ -662,5 +703,6 @@
     isReleasedResponse,
     normalizeProactiveEvent,
     recognitionLanguage,
+    speechLanguageLocale,
   };
 });
