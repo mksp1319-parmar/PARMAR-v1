@@ -1,0 +1,51 @@
+{
+  "file": "/home/runner/work/PARMAR-v1/PARMAR-v1/dist/nyra/NYRA.glb",
+  "file_size_bytes": 11111284,
+  "mesh_count": 9,
+  "skin_count": 1,
+  "joint_count": 53,
+  "has_joint_weight_attributes": true,
+  "morph_target_name_count": 92,
+  "max_morph_targets_per_primitive": 92,
+  "animation_count": 12,
+  "animation_names": [
+    "fall",
+    "idle",
+    "idle_breathe",
+    "idle_fidget",
+    "idle_look",
+    "jump",
+    "land",
+    "run",
+    "strafe_left",
+    "strafe_right",
+    "walk",
+    "walk_back"
+  ],
+  "missing_required_clips": [],
+  "speech_viseme_names_found": [],
+  "speech_viseme_names_missing": [
+    "viseme_CH",
+    "viseme_DD",
+    "viseme_E",
+    "viseme_FF",
+    "viseme_I",
+    "viseme_O",
+    "viseme_PP",
+    "viseme_RR",
+    "viseme_SS",
+    "viseme_TH",
+    "viseme_U",
+    "viseme_aa",
+    "viseme_kk",
+    "viseme_nn",
+    "viseme_sil"
+  ],
+  "status": "PASS",
+  "errors": [],
+  "limitations": [
+    "Upstream includes body/face morphs, eyelid blink and gaze morphs, but not a complete speech-viseme set.",
+    "Speech lip-sync morph targets must be authored separately; this build does not claim speech-viseme support.",
+    "Upstream documents generated outputs as CC0-1.0 when derived only from CC0 sources; upstream generator code is GPL-3.0-or-later."
+  ]
+}

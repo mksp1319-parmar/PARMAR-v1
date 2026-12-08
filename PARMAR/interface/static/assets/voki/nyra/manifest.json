@@ -1,0 +1,10 @@
+{
+  "character": "NYRA",
+  "format": "glTF 2.0 binary",
+  "asset": "/static/assets/voki/nyra/NYRA.glb",
+  "source": "Pinned CharacterCreator generated assets with PARMAR character-specific configuration",
+  "integration": "PARMAR VOKKI desktop Three.js runtime - asset staged; runtime selector acceptance pending",
+  "mobile": "Existing mobile VOKKI presentation remains unchanged",
+  "speech_visemes": "Not yet implemented; separately tracked",
+  "validation": "See validation.json; workflow requires humanoid skin, morph targets and animation clips"
+}
