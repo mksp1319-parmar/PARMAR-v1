@@ -20,20 +20,22 @@ def reset_scene():
             if item.users == 0:
                 datablocks.remove(item)
 
-def add_camera_and_lights(scene):
+def add_camera_and_lights(scene, target):
+    # GNM uses +Y as up and +Z as the facial-forward axis.
+    # Aim at the generated head bounds rather than the world origin.
+    target = Vector(target)
     camera_data = bpy.data.cameras.new("ReviewCamera")
     camera = bpy.data.objects.new("ReviewCamera", camera_data)
     scene.collection.objects.link(camera)
-    camera.location = (0.0, -2.7, 0.0)
-    direction = Vector((0.0, 0.0, 0.0)) - camera.location
-    camera.rotation_euler = direction.to_track_quat("-Z", "Y").to_euler()
+    camera.location = target + Vector((0.0, 0.0, 2.4))
+    camera.rotation_euler = (target - camera.location).to_track_quat("-Z", "Y").to_euler()
     camera.data.type = "ORTHO"
-    camera.data.ortho_scale = 1.9
+    camera.data.ortho_scale = 0.52
     scene.camera = camera
-    for name, location, energy, size in [
-        ("Key", (-3.0, -4.0, 3.0), 650, 4.0),
-        ("Fill", (3.0, -2.0, 0.5), 280, 3.0),
-        ("Rim", (0.0, 2.0, 2.5), 500, 2.5),
+    for name, offset, energy, size in [
+        ("Key", (-1.2, 1.4, 1.8), 650, 1.2),
+        ("Fill", (1.4, 0.2, 1.4), 280, 1.0),
+        ("Rim", (0.0, 1.0, -1.5), 500, 0.9),
     ]:
         data = bpy.data.lights.new(name, "AREA")
         data.energy = energy
@@ -41,8 +43,8 @@ def add_camera_and_lights(scene):
         data.size = size
         obj = bpy.data.objects.new(name, data)
         scene.collection.objects.link(obj)
-        obj.location = location
-        obj.rotation_euler = (Vector((0.0, 0.0, 0.0)) - obj.location).to_track_quat("-Z", "Y").to_euler()
+        obj.location = target + Vector(offset)
+        obj.rotation_euler = (target - obj.location).to_track_quat("-Z", "Y").to_euler()
 
 def main():
     parser = argparse.ArgumentParser()
@@ -104,7 +106,8 @@ def main():
     scene.render.image_settings.file_format = "PNG"
     scene.render.filepath = str(args.outdir / (args.character + "_head_preview.png"))
     scene.world.color = (0.025, 0.025, 0.03)
-    add_camera_and_lights(scene)
+    bounds_center = (vertices.min(axis=0) + vertices.max(axis=0)) * 0.5
+    add_camera_and_lights(scene, bounds_center)
     bpy.context.view_layer.objects.active = obj
     obj.select_set(True)
     bpy.ops.wm.save_as_mainfile(filepath=str(args.outdir / (args.character + "_head_candidate.blend")))
