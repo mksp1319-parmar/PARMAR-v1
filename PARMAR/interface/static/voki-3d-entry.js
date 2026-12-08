@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { VOKKIVisemeController } from './voki-viseme-controller.cjs';
 
 const CHARACTER_ASSETS = Object.freeze({
   RIVEN: '/static/assets/voki/riven/RIVEN.glb',
@@ -117,6 +118,7 @@ class VOKKI3DRuntime {
           targetX: 0,
           targetScale: 1,
           gltf,
+          visemes: new VOKKIVisemeController(model),
           morphMeshes,
           hasGazeMorphs,
           hasBlinkMorphs,
@@ -132,6 +134,9 @@ class VOKKI3DRuntime {
       if (!this.characters.has(this.activeCharacter)) this.activeCharacter = this.characters.keys().next().value;
       this.eyeTrackingAvailable = [...this.characters.values()].every(item => item.hasGazeMorphs);
       this.blinkAvailable = [...this.characters.values()].every(item => item.hasBlinkMorphs);
+      const visemeReports = [...this.characters.values()].map(item => item.visemes.getAvailability());
+      this.host.dataset.speechVisemes = visemeReports.length && visemeReports.every(report => report.complete) ? 'complete' : 'incomplete';
+      this.host.dataset.speechVisemeCount = String(visemeReports.length ? Math.min(...visemeReports.map(report => report.available.length)) : 0);
       this.host.addEventListener('pointermove', this.onPointerMove, { passive: true });
       this.host.addEventListener('pointerleave', this.onPointerLeave, { passive: true });
       this.host.dataset.eyeTracking = this.eyeTrackingAvailable ? 'cursor-gaze-active' : 'unavailable';
@@ -222,6 +227,21 @@ class VOKKI3DRuntime {
     }
     this.applyMorph(item.morphMeshes, 'blink', 'left', blinkWeight);
     this.applyMorph(item.morphMeshes, 'blink', 'right', blinkWeight);
+  }
+
+  setViseme(name, intensity = 1) {
+    if (this.disposed) return false;
+    const item = this.characters.get(this.activeCharacter);
+    return item?.visemes.set(name, intensity) || false;
+  }
+
+  clearViseme() {
+    const item = this.characters.get(this.activeCharacter);
+    item?.visemes.clear();
+  }
+
+  getSpeechVisemeAvailability(name = this.activeCharacter) {
+    return this.characters.get(name)?.visemes.getAvailability() || null;
   }
 
   setActiveCharacter(name) {
