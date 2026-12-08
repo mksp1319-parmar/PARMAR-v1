@@ -69,6 +69,50 @@ class MorphGeometryAuditTests(unittest.TestCase):
         decoded = MODULE.read_accessor(gltf, binary, 0)
         self.assertEqual(decoded, [(0.0, 0.0, 0.0), (0.20000000298023224, 0.0, 0.0)])
 
+
+    def test_normalized_signed_integer_accessor_decodes_real_units(self):
+        # CharacterCreator stores morph POSITION deltas as normalized signed int16.
+        binary = struct.pack("<6h", 16384, 0, 0, -32768, 32767, 0)
+        gltf = {
+            "bufferViews": [{"buffer": 0, "byteOffset": 0, "byteLength": len(binary)}],
+            "accessors": [{
+                "bufferView": 0, "componentType": 5122, "count": 2,
+                "type": "VEC3", "normalized": True,
+            }],
+        }
+        decoded = MODULE.read_accessor(gltf, binary, 0)
+        self.assertAlmostEqual(decoded[0][0], 16384 / 32767, places=7)
+        self.assertEqual(decoded[1], (-1.0, 1.0, 0.0))
+
+    def test_sparse_normalized_morph_delta_is_measured_in_model_units(self):
+        # Base positions are float32. One sparse normalized int16 delta moves one vertex
+        # by approximately 0.5 model units, not 16384 raw integer units.
+        binary = struct.pack("<6f", 0, 0, 0, 1, 0, 0)
+        binary += b"\\x01\\0\\0\\0"
+        binary += struct.pack("<3h", 16384, 0, 0)
+        gltf = {
+            "bufferViews": [
+                {"buffer": 0, "byteOffset": 0, "byteLength": 24},
+                {"buffer": 0, "byteOffset": 24, "byteLength": 1},
+                {"buffer": 0, "byteOffset": 28, "byteLength": 6},
+            ],
+            "accessors": [
+                {"bufferView": 0, "componentType": 5126, "count": 2, "type": "VEC3"},
+                {
+                    "componentType": 5122, "count": 2, "type": "VEC3", "normalized": True,
+                    "sparse": {
+                        "count": 1,
+                        "indices": {"bufferView": 1, "componentType": 5121},
+                        "values": {"bufferView": 2},
+                    },
+                },
+            ],
+        }
+        measured = MODULE.measure_position_delta(gltf, binary, 0, 1)
+        self.assertEqual(measured["affected_vertex_count"], 1)
+        self.assertAlmostEqual(measured["max_delta"], 16384 / 32767, places=7)
+        self.assertLess(measured["max_delta"], 1.0)
+
     def test_rejects_out_of_bounds_accessor(self):
         gltf = {
             "bufferViews": [{"buffer": 0, "byteOffset": 0, "byteLength": 4}],

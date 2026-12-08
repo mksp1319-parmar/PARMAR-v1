@@ -58,14 +58,31 @@ def parse_glb(path: Path) -> tuple[dict[str, Any], bytes]:
     return document, binary
 
 
-def _read_element(buffer: bytes, offset: int, component_type: int, width: int) -> tuple[float, ...]:
+def _read_element(buffer: bytes, offset: int, component_type: int, width: int,
+                  normalized: bool = False) -> tuple[float, ...]:
     if component_type not in COMPONENTS:
         raise ValueError(f"Unsupported glTF accessor componentType: {component_type}")
     fmt, size = COMPONENTS[component_type]
     end = offset + size * width
     if offset < 0 or end > len(buffer):
         raise ValueError("Accessor reads outside the embedded GLB binary buffer")
-    return tuple(float(value) for value in struct.unpack_from("<" + fmt * width, buffer, offset))
+    raw = struct.unpack_from("<" + fmt * width, buffer, offset)
+    if not normalized:
+        return tuple(float(value) for value in raw)
+    # glTF 2.0 normalized integer attributes are converted to [-1, 1] or [0, 1].
+    # Morph POSITION deltas in the current CharacterCreator exports are normalized int16;
+    # reading their raw integers would inflate displacement magnitudes by ~32767x.
+    if component_type == 5120:
+        return tuple(max(value / 127.0, -1.0) for value in raw)
+    if component_type == 5121:
+        return tuple(value / 255.0 for value in raw)
+    if component_type == 5122:
+        return tuple(max(value / 32767.0, -1.0) for value in raw)
+    if component_type == 5123:
+        return tuple(value / 65535.0 for value in raw)
+    if component_type == 5125:
+        return tuple(value / 4294967295.0 for value in raw)
+    raise ValueError("normalized=true is only valid for integer glTF accessors")
 
 
 def read_accessor(gltf: dict[str, Any], binary: bytes, accessor_index: int) -> list[tuple[float, ...]]:
@@ -83,6 +100,9 @@ def read_accessor(gltf: dict[str, Any], binary: bytes, accessor_index: int) -> l
     if not isinstance(count, int) or count < 0:
         raise ValueError("Accessor count must be a non-negative integer")
     fmt, component_size = COMPONENTS[component_type]
+    normalized = bool(accessor.get("normalized", False))
+    if normalized and component_type not in (5120, 5121, 5122, 5123, 5125):
+        raise ValueError("normalized=true is only valid for integer glTF accessors")
     packed_size = component_size * width
     values = [(0.0,) * width for _ in range(count)]
 
@@ -103,7 +123,7 @@ def read_accessor(gltf: dict[str, Any], binary: bytes, accessor_index: int) -> l
         if accessor_start < view_start or accessor_start + max(0, count - 1) * stride + packed_size > view_start + view_length:
             raise ValueError("Accessor range exceeds its bufferView")
         for index in range(count):
-            values[index] = _read_element(binary, accessor_start + index * stride, component_type, width)
+            values[index] = _read_element(binary, accessor_start + index * stride, component_type, width, normalized)
 
     sparse = accessor.get("sparse")
     if sparse:
@@ -130,7 +150,7 @@ def read_accessor(gltf: dict[str, Any], binary: bytes, accessor_index: int) -> l
             if not 0 <= target_index < count:
                 raise ValueError("Sparse accessor index is outside accessor count")
             values[target_index] = _read_element(binary, value_offset + sparse_index * packed_size,
-                                                 component_type, width)
+                                                 component_type, width, normalized)
     return values
 
 
