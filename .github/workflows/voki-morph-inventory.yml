@@ -1,10 +1,11 @@
-name: VOKKI GLB facial morph inventory
+name: VOKKI GLB facial morph deformation audit
 on:
   workflow_dispatch:
   push:
     branches: [parmar/vokki-riven-3d]
     paths:
       - 'tools/voki/inspect_morph_inventory.py'
+      - 'tools/voki/test_inspect_morph_inventory.py'
       - '.github/workflows/voki-morph-inventory.yml'
       - 'PARMAR/interface/static/assets/voki/**/*.glb'
 permissions:
@@ -18,12 +19,14 @@ jobs:
         uses: actions/checkout@v4
         with:
           ref: parmar/vokki-riven-3d
+      - name: Test GLB accessor and morph delta decoder
+        run: python3 -m unittest tools/voki/test_inspect_morph_inventory.py -v
       - name: Inspect all three character GLBs
         run: python3 tools/voki/inspect_morph_inventory.py --out dist/voki_morph_inventory.json
-      - name: Upload morph inventory
+      - name: Upload morph deformation audit
         uses: actions/upload-artifact@v4
         with:
-          name: PARMAR_VOKKI_MORPH_INVENTORY
+          name: PARMAR_VOKKI_MORPH_DEFORMATION_AUDIT
           path: |
             dist/voki_morph_inventory.json
             dist/voki_morph_inventory.md
