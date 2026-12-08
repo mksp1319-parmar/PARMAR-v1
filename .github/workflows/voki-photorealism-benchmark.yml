@@ -1,6 +1,11 @@
 name: PARMAR VOKKI - Photorealistic Human Benchmark
 on:
   workflow_dispatch:
+  push:
+    branches: [parmar/vokki-riven-3d]
+    paths:
+      - 'riven_pipeline/photorealism/**'
+      - '.github/workflows/voki-photorealism-benchmark.yml'
 permissions:
   contents: read
 jobs:
@@ -36,9 +41,9 @@ jobs:
               --params "riven_pipeline/photorealism/characters/$id.json" \
               --formats glb --detail high --animations idle,walk,run \
               --out "dist/$id"
+            upper="$(tr '[:lower:]' '[:upper:]' <<< "$id")"
             python3 riven_pipeline/photorealism/validate_candidate.py \
-              "dist/$id/$(tr '[:lower:]' '[:upper:]' <<< "$id").glb" \
-              --out "dist/$id/validation.json"
+              "dist/$id/$upper.glb" --out "dist/$id/validation.json"
           done
       - name: Render Blender inspection previews
         run: |
