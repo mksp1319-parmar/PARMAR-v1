@@ -122,13 +122,13 @@ test('Settings categories map to dedicated detail-page panels accessibly', () =>
     );
   }
   assert.ok(panels.every((panel) => panel.hidden));
-  const categoryMarkup = html.match(/<nav class="settings-category-nav" id="settings-category-nav"[\s\S]*?<\/nav>/)?.[0] || '';
+  const categoryMarkup = html.match(/<nav id="settings-category-nav" aria-label="Settings categories">[\s\S]*?<\/nav>/)?.[0] || '';
   assert.equal((categoryMarkup.match(/class="settings-category-icon"[^>]*><svg /g) || []).length, categories.length);
   assert.match(html, /id="settings-home-view"/);
   assert.match(html, /id="settings-detail-view"[^>]*hidden/);
   assert.match(html, /id="settings-back-button"[^>]*aria-label="Back to Settings" title="Back to Settings"/);
   assert.match(html, /id="settings-page-title" tabindex="-1"/);
-  assert.match(html, /<nav class="settings-category-nav" id="settings-category-nav" aria-label="Settings categories">/);
+  assert.match(html, /<nav id="settings-category-nav" aria-label="Settings categories">/);
   assert.doesNotMatch(categoryMarkup, />\s*\d{1,2}\s*</);
   for (const label of ['General', 'Notifications', 'Personalization', 'Speech &amp; Audio', 'Data Controls', 'Connected Apps', 'Security', 'Devices &amp; Sessions', 'Network &amp; Offline', 'System Diagnostics', 'Developer Profile', 'Subscription', 'Updates', 'About &amp; Support']) {
     assert.ok(html.includes(`<span>${label}</span>`), `Missing category ${label}`);

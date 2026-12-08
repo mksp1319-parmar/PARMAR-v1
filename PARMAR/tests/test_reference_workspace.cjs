@@ -104,8 +104,10 @@ test('VOKKI retains its accessible workspace exit without destination bottom nav
 test('Research remains an explicit Chat action and does not create a standalone workspace section', () => {
   assert.match(html, /data-action="research-chat"/);
   assert.doesNotMatch(html, /id="section-research"/);
-  assert.match(app, /researchRequestOption\s*\(/);
-  assert.match(app, /renderResearchResult/);
+  assert.match(app, /function researchHistoryRecords\(\)/);
+  assert.match(app, /function renderResearchWorkspace\(\)/);
+  assert.match(app, /dom\.researchHistoryFilter\?\.addEventListener\('input', renderResearchWorkspace\)/);
+  assert.match(app, /window\.PARMARChatPresentation\?\.researchPresentation/);
 });
 
 test('Chat presents persisted conversations in a searchable workspace pane', () => {
