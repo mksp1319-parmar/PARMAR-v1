@@ -1,0 +1,31 @@
+name: VOKKI GLB facial morph inventory
+on:
+  workflow_dispatch:
+  push:
+    branches: [parmar/vokki-riven-3d]
+    paths:
+      - 'tools/voki/inspect_morph_inventory.py'
+      - '.github/workflows/voki-morph-inventory.yml'
+      - 'PARMAR/interface/static/assets/voki/**/*.glb'
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout PARMAR feature branch
+        uses: actions/checkout@v4
+        with:
+          ref: parmar/vokki-riven-3d
+      - name: Inspect all three character GLBs
+        run: python3 tools/voki/inspect_morph_inventory.py --out dist/voki_morph_inventory.json
+      - name: Upload morph inventory
+        uses: actions/upload-artifact@v4
+        with:
+          name: PARMAR_VOKKI_MORPH_INVENTORY
+          path: |
+            dist/voki_morph_inventory.json
+            dist/voki_morph_inventory.md
+          if-no-files-found: error
+          retention-days: 30
