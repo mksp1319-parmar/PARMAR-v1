@@ -16911,3 +16911,48 @@ textarea {
 .voki-avatar-3d-canvas[hidden] { display: none; }
 .voki-avatar[data-avatar-kind="riven-3d"] .voki-avatar-default-image { display: none; }
 @media (max-width: 600px) { .voki-avatar-3d-canvas { min-height: 220px; } }
+
+
+/* Desktop-only VOKKI multi-character selection; mobile presentation remains unchanged. */
+.voki-character-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 4px 0 14px;
+  padding: 9px 10px;
+  border: 1px solid rgba(193, 139, 89, 0.2);
+  border-radius: 13px;
+  background: rgba(18, 19, 21, 0.72);
+}
+.voki-character-controls[hidden] { display: none; }
+.voki-character-controls-label {
+  margin-right: 4px;
+  color: #b9a995;
+  font-size: 10px;
+  letter-spacing: 0.16em;
+}
+.voki-character-controls button {
+  min-height: 34px;
+  padding: 0 13px;
+  border: 1px solid rgba(198, 188, 174, 0.18);
+  border-radius: 9px;
+  color: #d9d3ca;
+  background: rgba(255,255,255,0.025);
+  font: inherit;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+}
+.voki-character-controls button[aria-pressed="true"] {
+  border-color: #b77f4e;
+  color: #f0d3b3;
+  background: rgba(193, 139, 89, 0.13);
+}
+.voki-character-controls button:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+@media (max-width: 900px) {
+  .voki-character-controls { display: none !important; }
+}
