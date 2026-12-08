@@ -9,7 +9,13 @@ const INTENTS = Object.freeze({
   think: [/think|ponder|consider/i],
   nod: [/nod|agree|yes/i],
   gesture: [/gesture|explain|present|point/i],
-  walk: [/walk|step|locomotion/i],
+  walk: [/^walk$|walk_back|step|locomotion/i],
+  run: [/^run$/i],
+  look: [/idle_look|look_around|look/i],
+  fidget: [/idle_fidget|fidget/i],
+  jump: [/^jump$/i],
+  fall: [/^fall$/i],
+  land: [/^land$/i],
   celebrate: [/celebrat|cheer|victory|success/i],
 });
 

@@ -25,20 +25,27 @@ function createMixer() {
   };
 }
 
-test('resolves available semantic character motions from actual GLB clips', () => {
+test('maps only real generated GLB clips to available character motions', () => {
   const mixer = createMixer();
+  const actualGeneratedClips = [
+    'idle', 'walk', 'run', 'idle_look', 'idle_breathe', 'idle_fidget',
+    'walk_back', 'strafe_left', 'strafe_right', 'jump', 'fall', 'land',
+  ].map(name => ({ name }));
   const controller = new VOKKIAnimationController({
     mixer,
-    clips: ['Idle_Breathing', 'Greeting_Wave', 'Talking', 'Thinking', 'Nodding', 'Walking']
-      .map(name => ({ name })),
+    clips: actualGeneratedClips,
     loopRepeat: 2201,
     loopOnce: 2200,
   });
-  for (const intent of ['idle', 'greet', 'talk', 'think', 'nod', 'walk']) {
+  for (const intent of ['idle', 'walk', 'run', 'look', 'fidget', 'jump', 'fall', 'land']) {
     assert.equal(controller.play(intent).played, true, intent);
   }
-  assert.deepEqual(controller.getAvailability().intents, ['idle', 'greet', 'talk', 'think', 'nod', 'walk']);
-  assert.equal(mixer.actions.length, 6);
+  assert.deepEqual(controller.getAvailability().intents,
+    ['idle', 'walk', 'run', 'look', 'fidget', 'jump', 'fall', 'land']);
+  for (const intent of ['greet', 'wave', 'talk', 'listen', 'think', 'nod', 'gesture', 'celebrate']) {
+    assert.equal(controller.play(intent).played, false, intent);
+  }
+  assert.equal(mixer.actions.length, 8);
 });
 
 test('cross-fades between clips and uses one-shot playback for greetings', () => {
