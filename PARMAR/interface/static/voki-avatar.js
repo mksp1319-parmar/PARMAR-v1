@@ -62,7 +62,13 @@
       const canvas = this.root.querySelector('[data-voki-3d-canvas]');
       if (!canvas) return false;
       this.runtime3D = new globalThis.PARMARVOKKI3D.VOKKI3DRuntime({ host: this.root, canvas });
-      return this.runtime3D.start();
+      const started = await this.runtime3D.start();
+      this.root.dispatchEvent(new CustomEvent('voki:characters-ready', { bubbles: true, detail: { available: this.runtime3D.getAvailableCharacters() } }));
+      return started;
+    }
+
+    setActiveCharacter(name) {
+      return this.runtime3D?.setActiveCharacter(name) || false;
     }
 
     setIdentity() {
