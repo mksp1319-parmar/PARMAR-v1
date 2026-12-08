@@ -2136,7 +2136,7 @@ function applySettings() {
   if (dom.settingsAnimation) dom.settingsAnimation.value = settings.animationIntensity;
   if (dom.settingsReducedMotion) dom.settingsReducedMotion.checked = Boolean(settings.reducedMotion);
   if (dom.settingsEnterToSend) dom.settingsEnterToSend.checked = settings.enterToSend !== false;
-  renderChatAvailability();
+  if (typeof renderChatAvailability === 'function') renderChatAvailability();
   if (dom.settingsPhoneToggle) dom.settingsPhoneToggle.checked = Boolean(settings.phonePermission);
   if (dom.phonePermissionToggle) dom.phonePermissionToggle.checked = Boolean(settings.phonePermission);
   if (dom.memoryEnabledToggle) dom.memoryEnabledToggle.checked = Boolean(settings.memoryEnabled);
