@@ -1,0 +1,40 @@
+{
+  "character": "NYRA",
+  "sex": "female",
+  "hair": "long01",
+  "outfit": [
+    "dress",
+    "shoes"
+  ],
+  "colors": {
+    "skin": "#d9b49a",
+    "hairColor": "#4a3028",
+    "browColor": "#4a3028",
+    "eyeColor": "#657b70",
+    "clothing": [
+      {
+        "id": "dress",
+        "primary": "#e7dfd2",
+        "secondary": "#bd9560"
+      },
+      {
+        "id": "shoes",
+        "primary": "#bd9560",
+        "secondary": "#e7dfd2"
+      }
+    ]
+  },
+  "face": {
+    "cheekbones": 0.12,
+    "eyeSize": 0.08,
+    "eyeSpacing": -0.04,
+    "eyeTilt": 0.08,
+    "lips": 0.06,
+    "mouthWidth": 0.04,
+    "noseWidth": -0.06,
+    "noseLength": -0.03,
+    "jawWidth": -0.08,
+    "forehead": 0.04,
+    "earSize": -0.02
+  }
+}

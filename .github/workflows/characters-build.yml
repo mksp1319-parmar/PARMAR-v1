@@ -1,0 +1,106 @@
+name: PARMAR VOKKI - NYRA and ALTHEA 3D Builds
+on:
+  workflow_dispatch:
+  push:
+    branches: [parmar/vokki-riven-3d]
+    paths:
+      - 'riven_pipeline/**'
+      - '.github/workflows/characters-build.yml'
+permissions:
+  contents: write
+jobs:
+  build-characters:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Checkout PARMAR
+        uses: actions/checkout@v4
+      - name: Checkout pinned CharacterCreator source
+        uses: actions/checkout@v4
+        with:
+          repository: kblood/CharacterCreator
+          ref: 852e48f316b90a0937234886630e4fb4cdfd1f78
+          path: upstream/CharacterCreator
+          persist-credentials: false
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install browser dependencies
+        run: |
+          npm install --no-save playwright@1.56.1
+          npx playwright install --with-deps chromium
+      - name: Install Blender
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y blender libegl1 libgl1 libxrender1 libxi6 libxfixes3 libxkbcommon0
+          blender --background --python-expr 'import sys; print("Blender Python", sys.version)'
+          python3 -m pip install --break-system-packages --target /tmp/blender-python-deps 'numpy==1.26.4'
+          LIBGL_ALWAYS_SOFTWARE=1 PYTHONPATH=/tmp/blender-python-deps blender --background --python-expr 'import numpy; print("Blender-compatible NumPy", numpy.__version__)'
+          blender --version
+      - name: Stage published CC0 character assets for the viewer
+        run: |
+          cp -a upstream/CharacterCreator/output/. upstream/CharacterCreator/web/
+          test -s upstream/CharacterCreator/web/base_body.glb
+          test -s upstream/CharacterCreator/web/hair_long01.glb
+          test -s upstream/CharacterCreator/web/hair_bob02.glb
+          test -s upstream/CharacterCreator/web/clothing_dress.glb
+          test -s upstream/CharacterCreator/web/clothing_jacket.glb
+      - name: Build, validate and create Blender projects for NYRA and ALTHEA
+        env:
+          CHARACTERCREATOR_DIR: ${{ github.workspace }}/upstream/CharacterCreator
+        run: |
+          set -euo pipefail
+          for CHARACTER in NYRA ALTHEA; do
+            export CHARACTER_ID="$CHARACTER"
+            export CHARACTER_CONFIG="$GITHUB_WORKSPACE/riven_pipeline/characters/${CHARACTER,,}.json"
+            export CHARACTER_OUTPUT_DIR="$GITHUB_WORKSPACE/dist/${CHARACTER,,}"
+            node riven_pipeline/build_character.mjs
+            python riven_pipeline/validate_riven_glb.py "$CHARACTER_OUTPUT_DIR/$CHARACTER.glb" --out "$CHARACTER_OUTPUT_DIR/${CHARACTER}_validation.json"
+            LIBGL_ALWAYS_SOFTWARE=1 PYTHONPATH=/tmp/blender-python-deps blender --background --python riven_pipeline/create_character_blend.py -- --input "$CHARACTER_OUTPUT_DIR/$CHARACTER.glb" --outdir "$CHARACTER_OUTPUT_DIR" --name "$CHARACTER"
+            test -s "$CHARACTER_OUTPUT_DIR/$CHARACTER.glb"
+            test -s "$CHARACTER_OUTPUT_DIR/$CHARACTER.blend"
+            test -s "$CHARACTER_OUTPUT_DIR/${CHARACTER}_preview_blender.png"
+            python -c "import json,sys; r=json.load(open(sys.argv[1])); assert r['status']=='PASS',r['errors']; assert r['joint_count']>=40; assert r['animation_count']>=11" "$CHARACTER_OUTPUT_DIR/${CHARACTER}_validation.json"
+          done
+      - name: Install verified character assets into desktop VOKKI
+        run: |
+          set -euo pipefail
+          for CHARACTER in NYRA ALTHEA; do
+            LOWER="${CHARACTER,,}"
+            mkdir -p "PARMAR/interface/static/assets/voki/$LOWER"
+            install -m 0644 "dist/$LOWER/$CHARACTER.glb" "PARMAR/interface/static/assets/voki/$LOWER/$CHARACTER.glb"
+            cp "dist/$LOWER/${CHARACTER}_validation.json" "PARMAR/interface/static/assets/voki/$LOWER/validation.json"
+            cat > "PARMAR/interface/static/assets/voki/$LOWER/manifest.json" <<EOF
+          {
+            "character": "$CHARACTER",
+            "format": "glTF 2.0 binary",
+            "asset": "/static/assets/voki/$LOWER/$CHARACTER.glb",
+            "source": "Pinned CharacterCreator generated assets with PARMAR character-specific configuration",
+            "integration": "PARMAR VOKKI desktop Three.js runtime - asset staged; runtime selector acceptance pending",
+            "mobile": "Existing mobile VOKKI presentation remains unchanged",
+            "speech_visemes": "Not yet implemented; separately tracked",
+            "validation": "See validation.json; workflow requires humanoid skin, morph targets and animation clips"
+          }
+          EOF
+          done
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add PARMAR/interface/static/assets/voki/nyra PARMAR/interface/static/assets/voki/althea
+          if ! git diff --cached --quiet; then
+            git commit -m "Add verified NYRA and ALTHEA 3D character assets"
+            git fetch origin parmar/vokki-riven-3d
+            git rebase FETCH_HEAD
+            git push origin HEAD:parmar/vokki-riven-3d
+          fi
+      - name: Upload NYRA and ALTHEA deliverables
+        uses: actions/upload-artifact@v4
+        with:
+          name: PARMAR_VOKKI_NYRA_ALTHEA
+          path: dist/
+          if-no-files-found: error
+          retention-days: 30
