@@ -288,8 +288,25 @@ class VOKKI3DRuntime {
     this.camera.updateProjectionMatrix();
   }
 
-  animate() {
+  syncActivity() {
     if (this.disposed || !this.renderer) return;
+    const shouldRun = this.isVisible && document.visibilityState === 'visible' && this.motionAllowed;
+    if (shouldRun && !this.frame) {
+      this.clock.getDelta();
+      this.frame = requestAnimationFrame(() => this.animate());
+    } else if (!shouldRun && this.frame) {
+      cancelAnimationFrame(this.frame);
+      this.frame = 0;
+      this.clock.getDelta();
+    }
+    if (!this.motionAllowed && this.isVisible && document.visibilityState === 'visible') {
+      this.renderer.render(this.scene, this.camera);
+    }
+  }
+
+  animate() {
+    this.frame = 0;
+    if (this.disposed || !this.renderer || !this.isVisible || document.visibilityState !== 'visible' || !this.motionAllowed) return;
     this.frame = requestAnimationFrame(() => this.animate());
     const delta = Math.min(this.clock.getDelta(), 0.05);
     for (const item of this.characters.values()) {
@@ -332,7 +349,10 @@ class PARMARHomeSpatialRuntime {
     this.frame = 0;
     this.clock = new THREE.Clock();
     this.motionAllowed = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    this.isVisible = false;
+    this.intersectionObserver = null;
     this.pointer = new THREE.Vector2(0, 0);
+    this.onDocumentVisibilityChange = () => this.syncActivity();
     this.onPointerMove = (event) => {
       const rect = this.host.getBoundingClientRect();
       this.pointer.x = ((event.clientX - rect.left) / Math.max(1, rect.width) - 0.5) * 2;
@@ -403,9 +423,19 @@ class PARMARHomeSpatialRuntime {
       this.host.addEventListener('pointermove', this.onPointerMove, { passive: true });
       this.resizeObserver = new ResizeObserver(() => this.resize());
       this.resizeObserver.observe(this.host);
+      if ('IntersectionObserver' in window) {
+        this.intersectionObserver = new IntersectionObserver((entries) => {
+          this.isVisible = entries.some(entry => entry.isIntersecting && entry.intersectionRatio > 0);
+          this.syncActivity();
+        }, { threshold: [0, 0.05] });
+        this.intersectionObserver.observe(this.host);
+      } else {
+        this.isVisible = true;
+      }
+      document.addEventListener('visibilitychange', this.onDocumentVisibilityChange);
       this.resize();
       this.host.dataset.spatialEngine = 'webgl-ready';
-      this.animate();
+      this.syncActivity();
       return true;
     } catch (_) {
       this.host.dataset.spatialEngine = 'fallback';
@@ -441,6 +471,8 @@ class PARMARHomeSpatialRuntime {
     this.disposed = true;
     cancelAnimationFrame(this.frame);
     this.resizeObserver?.disconnect();
+    this.intersectionObserver?.disconnect();
+    document.removeEventListener('visibilitychange', this.onDocumentVisibilityChange);
     this.host?.removeEventListener('pointermove', this.onPointerMove);
     this.renderer?.dispose();
     this.scene?.traverse((object) => {
