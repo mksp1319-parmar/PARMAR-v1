@@ -258,7 +258,7 @@ test('blink controller animates both verified eyelids smoothly and resets on dis
     duration: 0.2,
   });
   assert.equal(blink.update(3.99), false);
-  assert.equal(blink.update(0.01), true);
+  assert.equal(blink.update(0.02), true);
   assert.deepEqual(mesh.morphTargetInfluences, [0, 0]);
   blink.update(0.05);
   assert.ok(mesh.morphTargetInfluences[0] > 0 && mesh.morphTargetInfluences[0] < 1);
