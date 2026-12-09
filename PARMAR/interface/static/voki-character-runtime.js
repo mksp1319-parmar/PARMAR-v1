@@ -363,9 +363,11 @@
       this.expressionKeys = new Set(Object.keys(expressions));
       this.gazeKeys = new Set(Object.keys(gaze));
       this.currentExpression = null;
+      this.expressionTransition = null;
     }
 
     setExpression(name, intensity = 1) {
+      this.expressionTransition = null;
       for (const key of this.expressionKeys) this.set(key, 0);
       if (name === 'neutral' || name === 'unavailable' || name === null) {
         this.currentExpression = name;
@@ -375,6 +377,49 @@
       const applied = this.set(name, intensity);
       if (applied) this.currentExpression = name;
       return applied;
+    }
+
+    transitionTo(name, durationSeconds = 0.22) {
+      const neutral = name === 'neutral' || name === 'unavailable' || name === null;
+      if (!neutral && !this.expressionKeys.has(name)) return false;
+      const duration = Number(durationSeconds);
+      if (!Number.isFinite(duration) || duration < 0) throw new TypeError('Expression transition duration must be a non-negative finite number.');
+      if (duration === 0) return this.setExpression(name);
+
+      const from = new Map();
+      const to = new Map();
+      for (const key of this.expressionKeys) {
+        from.set(key, this.values.get(key) ?? 0);
+        to.set(key, !neutral && key === name ? 1 : 0);
+      }
+      this.expressionTransition = {
+        name: neutral ? name : name,
+        duration,
+        elapsed: 0,
+        from,
+        to,
+      };
+      return true;
+    }
+
+    update(deltaSeconds) {
+      const transition = this.expressionTransition;
+      if (!transition) return false;
+      const delta = Number(deltaSeconds);
+      if (!Number.isFinite(delta) || delta < 0) throw new TypeError('Expression delta must be a non-negative finite number.');
+      transition.elapsed = Math.min(transition.duration, transition.elapsed + delta);
+      const t = transition.elapsed / transition.duration;
+      const eased = t * t * (3 - 2 * t);
+      for (const key of this.expressionKeys) {
+        const start = transition.from.get(key) ?? 0;
+        const end = transition.to.get(key) ?? 0;
+        this.set(key, start + (end - start) * eased);
+      }
+      if (t >= 1) {
+        this.currentExpression = transition.name;
+        this.expressionTransition = null;
+      }
+      return true;
     }
 
     setGaze(direction, intensity = 1) {
