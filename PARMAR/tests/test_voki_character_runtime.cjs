@@ -264,6 +264,7 @@ test('expression controller cross-fades only mapped emotion morphs', () => {
   expression.update(0.1);
   assert.deepEqual(mesh.morphTargetInfluences, [0, 1]);
   assert.equal(expression.setExpression('anger'), false);
+  assert.deepEqual(mesh.morphTargetInfluences, [0, 1]);
   expression.transitionTo('neutral', 0.2);
   expression.update(0.2);
   assert.deepEqual(mesh.morphTargetInfluences, [0, 0]);
