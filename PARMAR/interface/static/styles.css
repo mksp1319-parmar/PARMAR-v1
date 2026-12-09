@@ -16911,3 +16911,11 @@ textarea {
 .voki-avatar-3d-canvas[hidden] { display: none; }
 .voki-avatar[data-avatar-kind$="-3d"] .voki-avatar-default-image { display: none; }
 @media (max-width: 600px) { .voki-avatar-3d-canvas { min-height: 220px; } }
+
+
+/* Desktop-only manifest-driven VOKKI character selector; mobile presentation remains unchanged. */
+.voki-character-controls { display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin:4px 0 14px; padding:9px 10px; border:1px solid rgba(193,139,89,.2); border-radius:13px; background:rgba(18,19,21,.72); }
+.voki-character-controls label { display:inline-flex; align-items:center; gap:7px; color:#b9a995; font-size:10px; letter-spacing:.1em; }
+.voki-character-controls select { min-height:34px; padding:0 12px; border:1px solid rgba(198,188,174,.18); border-radius:9px; color:#d9d3ca; background:#1b1b1e; font:inherit; font-size:11px; letter-spacing:.06em; }
+.voki-character-controls select:focus-visible { outline:2px solid #b77f4e; outline-offset:2px; }
+@media (max-width:900px) { .voki-character-controls { display:none !important; } }

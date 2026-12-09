@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "id": "nyra",
+  "character": "NYRA",
+  "name": "NYRA",
+  "format": "glTF 2.0 binary",
+  "asset": "/static/assets/voki/nyra/NYRA.glb",
+  "source": "Pinned CharacterCreator generated assets with PARMAR character-specific configuration",
+  "integration": "PARMAR VOKKI manifest-driven desktop Three.js runtime",
+  "mobile": "Existing mobile VOKKI presentation remains unchanged",
+  "animations": {
+    "idle": "idle_breathe",
+    "walk": "walk",
+    "run": "run",
+    "look": "idle_look",
+    "gesture": "idle_fidget"
+  },
+  "expressions": {},
+  "gaze": {},
+  "visemes": {},
+  "verification": {
+    "glbStructure": "PASS in adjacent validation.json; 53-joint humanoid, 92 morph targets and 12 animation clips",
+    "browserRendering": "Pending merged-runtime browser acceptance",
+    "speechVisemes": "Not present in the generated GLB; no speech-viseme support is claimed"
+  }
+}

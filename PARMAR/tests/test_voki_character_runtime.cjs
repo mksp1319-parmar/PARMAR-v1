@@ -196,7 +196,19 @@ test('RIVEN manifest matches existing GLB clips and gaze morphs without claiming
   const catalog = JSON.parse(fs.readFileSync(path.join(root, 'characters.json'), 'utf8'));
   const glb = fs.readFileSync(path.join(root, 'riven/RIVEN.glb'));
   assert.equal(catalog.defaultCharacter, 'riven');
-  assert.equal(catalog.characters.length, 1);
+  assert.equal(catalog.characters.length, 3);
+  assert.deepEqual(catalog.characters.map(({ id }) => id).sort(), ['althea', 'nyra', 'riven']);
+  for (const id of ['nyra', 'althea']) {
+    const characterManifest = JSON.parse(fs.readFileSync(path.join(root, id, 'manifest.json'), 'utf8'));
+    const validatedManifest = new CharacterManifest(characterManifest);
+    assert.equal(validatedManifest.id, id);
+    assert.deepEqual(validatedManifest.visemes, {});
+    const validation = JSON.parse(fs.readFileSync(path.join(root, id, 'validation.json'), 'utf8'));
+    assert.equal(validation.status, 'PASS');
+    for (const clipName of Object.values(characterManifest.animations)) {
+      assert.ok(validation.animation_names.includes(clipName), `${id} animation maps to existing clip ${clipName}`);
+    }
+  }
   assert.equal(manifest.id, 'riven');
 
   let offset = 12;

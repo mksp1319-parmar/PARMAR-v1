@@ -1,0 +1,68 @@
+name: PARMAR VOKKI - Photorealistic Human Benchmark
+on:
+  workflow_dispatch:
+  push:
+    branches: [parmar/vokki-riven-3d]
+    paths:
+      - 'riven_pipeline/photorealism/**'
+      - '.github/workflows/voki-photorealism-benchmark.yml'
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      ARA3D_VERSION: 0.9.0
+      ARA3D_CACHE: ${{ github.workspace }}/.ara3d-cache
+    steps:
+      - name: Checkout PARMAR character branch
+        uses: actions/checkout@v4
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Cache source human assets
+        uses: actions/cache@v4
+        with:
+          path: .ara3d-cache
+          key: parmar-ara3d-assets-${{ env.ARA3D_VERSION }}
+      - name: Install Blender for candidate previews
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y blender python3-numpy libegl1 libgl1 libxrender1 libxi6 libxfixes3 libxkbcommon0
+          blender --version
+          blender --background --python-exit-code 1 --python-expr "import numpy; print('Blender NumPy:', numpy.__version__)"
+      - name: Generate high-detail RIVEN, NYRA and ALTHEA candidates
+        run: |
+          set -euo pipefail
+          for id in riven nyra althea; do
+            mkdir -p "dist/$id"
+            npx --yes "ara3d@${ARA3D_VERSION}" export \
+              --params "riven_pipeline/photorealism/characters/$id.json" \
+              --formats glb --detail high --animations idle,walk,run \
+              --out "dist/$id"
+            upper="$(tr '[:lower:]' '[:upper:]' <<< "$id")"
+            python3 riven_pipeline/photorealism/validate_candidate.py \
+              "dist/$id/$upper.glb" --out "dist/$id/validation.json"
+          done
+      - name: Render Blender inspection previews
+        run: |
+          set -euo pipefail
+          for id in riven nyra althea; do
+            upper="$(tr '[:lower:]' '[:upper:]' <<< "$id")"
+            if [ "$id" = "riven" ]; then
+              blender --background --python-exit-code 1 --python riven_pipeline/create_blend.py -- \
+                --input "dist/$id/$upper.glb" --outdir "dist/$id"
+            else
+              blender --background --python-exit-code 1 --python riven_pipeline/create_character_blend.py -- \
+                --input "dist/$id/$upper.glb" --outdir "dist/$id" --name "$upper"
+            fi
+          done
+      - name: Upload benchmark candidates and previews
+        uses: actions/upload-artifact@v4
+        with:
+          name: PARMAR_VOKKI_PHOTOREALISM_CANDIDATES
+          path: dist/
+          if-no-files-found: error
+          retention-days: 30

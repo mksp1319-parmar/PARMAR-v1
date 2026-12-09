@@ -212,6 +212,7 @@
       this.avatar = avatarRoot && globalThis.PARMARVOKKIAvatar?.VOKKIAvatarPresentation
         ? new globalThis.PARMARVOKKIAvatar.VOKKIAvatarPresentation({ root: avatarRoot })
         : null;
+      this.initializeCharacterControls();
       this.transport = element.querySelector('[data-voki-transport]');
       this.output = element.querySelector('[data-voki-output]');
       this.history = element.querySelector('[data-voki-history]');
@@ -863,6 +864,38 @@
         : '';
       this.transport.textContent = 'No request in progress.';
       return interpreted;
+    }
+
+    initializeCharacterControls() {
+      const controls = this.root.querySelector('[data-voki-character-controls]');
+      if (!controls) return;
+      const buttons = [...controls.querySelectorAll('[data-voki-character]')];
+      const activate = (name) => {
+        const selected = this.avatar?.setActiveCharacter(name) || false;
+        if (!selected) return;
+        for (const button of buttons) {
+          button.setAttribute('aria-pressed', String(button.dataset.vokiCharacter === name));
+        }
+        controls.dataset.activeCharacter = name;
+      };
+      controls.addEventListener('click', (event) => {
+        const button = event.target.closest('[data-voki-character]');
+        if (button && controls.contains(button) && !button.disabled) {
+          activate(button.dataset.vokiCharacter);
+        }
+      });
+      this.presence?.addEventListener('voki:characters-ready', (event) => {
+        const available = new Set(event.detail?.available || []);
+        for (const button of buttons) {
+          const name = button.dataset.vokiCharacter;
+          button.disabled = !available.has(name);
+          button.setAttribute('aria-pressed', String(name === this.avatar?.runtime3D?.activeCharacter));
+        }
+        controls.hidden = available.size < 2;
+        if (!available.has(this.avatar?.runtime3D?.activeCharacter) && available.size) {
+          activate([...available][0]);
+        }
+      });
     }
 
     setPresence(lifecycleState) {

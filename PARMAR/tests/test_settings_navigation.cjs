@@ -55,13 +55,16 @@ function functionSource(name, nextName) {
 
 function settingsMarkup() {
   const tabs = Array.from(html.matchAll(
-    /<button class="settings-category(?: active)?" id="([^"]+)"[^>]*aria-controls="([^"]+)"[^>]*data-settings-category="([^"]+)"/g,
-  ), (match) => ({
-    id: match[1],
-    panelIds: match[2].split(/\s+/),
-    category: match[3],
-    attributes: match[0],
-  }  ));
+    /<button\b(?=[^>]*\bclass="[^"]*\bsettings-category\b[^"]*")([^>]*)>/g,
+  ), (match) => {
+    const attributes = match[1];
+    const id = /\bid="([^"]+)"/.exec(attributes)?.[1];
+    const controls = /\baria-controls="([^"]+)"/.exec(attributes)?.[1];
+    const category = /\bdata-settings-category="([^"]+)"/.exec(attributes)?.[1];
+    return id && controls && category
+      ? { id, panelIds: controls.split(/\s+/), category, attributes: match[0] }
+      : null;
+  }).filter(Boolean);
   const panels = Array.from(html.matchAll(
     /<section class="settings-panel" id="([^"]+)"([^>]*)>/g,
   ), (match) => ({
@@ -122,16 +125,16 @@ test('Settings categories map to dedicated detail-page panels accessibly', () =>
     );
   }
   assert.ok(panels.every((panel) => panel.hidden));
-  const categoryMarkup = html.match(/<nav class="settings-category-nav" id="settings-category-nav"[\s\S]*?<\/nav>/)?.[0] || '';
-  assert.equal((categoryMarkup.match(/class="settings-category-icon"[^>]*><svg /g) || []).length, categories.length);
+  const categoryMarkup = html.match(/<nav\b(?=[^>]*\bid="settings-category-nav")(?=[^>]*\baria-label="Settings categories")[^>]*>[\s\S]*?<\/nav>/)?.[0] || '';
+  assert.equal((categoryMarkup.match(/class="[^"]*\bsettings-category-icon\b[^"]*"[^>]*><svg /g) || []).length, categories.length);
   assert.match(html, /id="settings-home-view"/);
   assert.match(html, /id="settings-detail-view"[^>]*hidden/);
   assert.match(html, /id="settings-back-button"[^>]*aria-label="Back to Settings" title="Back to Settings"/);
   assert.match(html, /id="settings-page-title" tabindex="-1"/);
-  assert.match(html, /<nav class="settings-category-nav" id="settings-category-nav" aria-label="Settings categories">/);
+  assert.match(html, /<nav\b(?=[^>]*\bid="settings-category-nav")(?=[^>]*\baria-label="Settings categories")[^>]*>/);
   assert.doesNotMatch(categoryMarkup, />\s*\d{1,2}\s*</);
   for (const label of ['General', 'Notifications', 'Personalization', 'Speech &amp; Audio', 'Data Controls', 'Connected Apps', 'Security', 'Devices &amp; Sessions', 'Network &amp; Offline', 'System Diagnostics', 'Developer Profile', 'Subscription', 'Updates', 'About &amp; Support']) {
-    assert.ok(html.includes(`<span>${label}</span>`), `Missing category ${label}`);
+    assert.ok(categoryMarkup.includes(`<span class="settings-category-label">${label}</span>`), `Missing category ${label}`);
   }
   assert.match(html, /id="settings-enter-to-send"/);
   assert.match(html, /id="settings-reset-local-preferences"/);

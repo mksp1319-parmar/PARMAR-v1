@@ -1,0 +1,58 @@
+name: PARMAR VOKKI - GNM Head Candidate Benchmark
+on:
+  workflow_dispatch:
+  push:
+    branches: [parmar/vokki-riven-3d]
+    paths:
+      - 'riven_pipeline/gnm_head/**'
+      - '.github/workflows/voki-gnm-head-benchmark.yml'
+permissions:
+  contents: read
+jobs:
+  gnm-head-candidates:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Checkout PARMAR
+        uses: actions/checkout@v4
+      - name: Checkout pinned GNM source
+        uses: actions/checkout@v4
+        with:
+          repository: google/gnm
+          ref: 905c9219a1c29387baea5319d95f6029fed44e8f
+          path: upstream/gnm
+          persist-credentials: false
+      - name: Set up Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Install pinned GNM package and runtime dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e upstream/gnm
+      - name: Install Blender for review renders
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y blender python3-numpy libegl1 libgl1 libxrender1 libxi6 libxfixes3 libxkbcommon0
+          blender --background --python-exit-code 1 --python-expr "import numpy; print('Blender NumPy:', numpy.__version__)"
+      - name: Generate three review-only GNM head candidates
+        run: |
+          set -euo pipefail
+          python riven_pipeline/gnm_head/generate_candidates.py --out dist/gnm-head
+      - name: Build shape-key GLBs and Blender review renders
+        run: |
+          set -euo pipefail
+          for CHARACTER in RIVEN NYRA ALTHEA; do
+            LOWER="${CHARACTER,,}"
+            blender --background --python-exit-code 1 \
+              --python riven_pipeline/gnm_head/build_blender_candidate.py -- \
+              --input "dist/gnm-head/$LOWER/$CHARACTER.npz" \
+              --outdir "dist/gnm-head/$LOWER" --character "$CHARACTER"
+          done
+      - name: Upload review-only GNM candidates
+        uses: actions/upload-artifact@v4
+        with:
+          name: PARMAR_VOKKI_GNM_HEAD_CANDIDATES
+          path: dist/gnm-head/
+          if-no-files-found: error
+          retention-days: 30

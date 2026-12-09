@@ -63,8 +63,20 @@
       if (!canvas) return false;
       this.runtime3D = new globalThis.PARMARVOKKI3D.VOKKI3DRuntime({ host: this.root, canvas });
       const started = await this.runtime3D.start();
-      if (started) this.runtime3D.setExpression(lifecycleExpressions[this.lifecycle]);
+      if (started) {
+        this.runtime3D.setExpression(lifecycleExpressions[this.lifecycle]);
+        const available = this.runtime3D.registry?.list?.().map(({ id, name }) => ({ id, name })) || [];
+        this.root.dispatchEvent(new CustomEvent('voki:characters-ready', {
+          bubbles: true, detail: { available },
+        }));
+      }
       return started;
+    }
+
+    setActiveCharacter(name) {
+      const id = String(name || '').trim().toLowerCase();
+      if (!id) return false;
+      return this.runtime3D?.selectCharacter(id) || false;
     }
 
     setIdentity() {

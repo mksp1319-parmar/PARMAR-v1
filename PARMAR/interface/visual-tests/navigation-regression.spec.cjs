@@ -146,7 +146,7 @@ test('primary destinations, Settings, Customize, and Integrations retain their a
     'Research & tools',
     'Security & permissions',
     'Notifications',
-    'Integrations',
+    'Account, devices & connectivity',
     'Support & information',
   ]) {
     await expect(settingsGroups.filter({ hasText: group })).toHaveCount(1);
@@ -166,7 +166,8 @@ test('primary destinations, Settings, Customize, and Integrations retain their a
   await page.locator('#sidebar [data-section="settings"]').click();
   await expect(page.locator('#settings-home-view')).toBeVisible();
 
-  await page.locator('#settings-category-nav [data-customize-category="integrations"]').click();
+  await page.locator('#settings-category-nav [data-settings-category="connected-apps"]').click();
+  await page.locator('#settings-detail-view [data-customize-category="integrations"]').click();
   await expect(page.locator('#section-customize')).toHaveClass(/\bactive\b/);
   await expect(page.locator('#customize-integrations')).toBeVisible();
   await expect(page.locator('#customize-category-nav [data-customize-category="integrations"]'))

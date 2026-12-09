@@ -3,7 +3,16 @@
   "defaultCharacter": "riven",
   "characters": [
     {
+      "id": "riven",
       "manifest": "/static/assets/voki/riven/manifest.json"
+    },
+    {
+      "id": "nyra",
+      "manifest": "/static/assets/voki/nyra/manifest.json"
+    },
+    {
+      "id": "althea",
+      "manifest": "/static/assets/voki/althea/manifest.json"
     }
   ]
 }

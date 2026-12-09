@@ -1,0 +1,51 @@
+{
+  "character": "ALTHEA",
+  "sex": "female",
+  "hair": "bob02",
+  "outfit": [
+    "shirt",
+    "jeans",
+    "jacket",
+    "shoes"
+  ],
+  "colors": {
+    "skin": "#c99f86",
+    "hairColor": "#211e2b",
+    "browColor": "#211e2b",
+    "eyeColor": "#74678c",
+    "clothing": [
+      {
+        "id": "shirt",
+        "primary": "#292631",
+        "secondary": "#c5b7d6"
+      },
+      {
+        "id": "jeans",
+        "primary": "#24232d"
+      },
+      {
+        "id": "jacket",
+        "primary": "#19191f",
+        "secondary": "#b8a8cf"
+      },
+      {
+        "id": "shoes",
+        "primary": "#19191f",
+        "secondary": "#b8a8cf"
+      }
+    ]
+  },
+  "face": {
+    "cheekbones": 0.06,
+    "eyeSize": -0.02,
+    "eyeSpacing": 0.04,
+    "eyeTilt": -0.05,
+    "lips": -0.02,
+    "mouthWidth": -0.04,
+    "noseWidth": 0.02,
+    "noseLength": 0.05,
+    "jawWidth": 0.04,
+    "forehead": 0.08,
+    "earSize": -0.03
+  }
+}
