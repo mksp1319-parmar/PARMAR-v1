@@ -1,0 +1,156 @@
+#!/usr/bin/env node
+'use strict';
+
+const fs = require('node:fs');
+const path = require('node:path');
+
+const CHARACTER_ROOT = path.join(__dirname, '../PARMAR/interface/static/assets/voki');
+const CHARACTER_IDS = ['riven', 'nyra', 'althea'];
+const REQUIRED_VISEMES = ['sil', 'PP', 'FF', 'TH', 'DD', 'kk', 'CH', 'SS', 'nn', 'RR', 'aa', 'E', 'I', 'O', 'U'];
+const NAME_GROUPS = {
+  eyes: /\b(eye|eyeball|iris|pupil|cornea)\b/i,
+  teeth: /\b(teeth|tooth|dentition)\b/i,
+  tongue: /\btongue\b/i,
+  hair: /\b(hair|scalp|brow|eyebrow|lash|eyelash)\b/i,
+  skin: /\b(skin|face|head|body|dermis)\b/i,
+};
+
+function parseGlbJson(input) {
+  const bytes = Buffer.isBuffer(input) ? input : Buffer.from(input);
+  if (bytes.length < 20 || bytes.toString('ascii', 0, 4) !== 'glTF') {
+    throw new Error('Invalid GLB header.');
+  }
+  const version = bytes.readUInt32LE(4);
+  const declaredLength = bytes.readUInt32LE(8);
+  if (version !== 2) throw new Error('Only GLB version 2 is supported.');
+  if (declaredLength !== bytes.length) throw new Error('GLB declared length does not match file length.');
+  let offset = 12;
+  while (offset + 8 <= bytes.length) {
+    const chunkLength = bytes.readUInt32LE(offset);
+    const chunkType = bytes.readUInt32LE(offset + 4);
+    const start = offset + 8;
+    const end = start + chunkLength;
+    if (end > bytes.length) throw new Error('GLB chunk exceeds file bounds.');
+    if (chunkType === 0x4E4F534A) {
+      return JSON.parse(bytes.toString('utf8', start, end).replace(/\0+$/g, '').trim());
+    }
+    offset = end;
+  }
+  throw new Error('GLB JSON chunk was not found.');
+}
+
+function flattenMorphNames(gltf) {
+  const names = new Set();
+  for (const mesh of gltf.meshes || []) {
+    for (const name of mesh.extras?.targetNames || []) names.add(name);
+    for (const primitive of mesh.primitives || []) {
+      for (const name of primitive.extras?.targetNames || []) names.add(name);
+    }
+  }
+  return [...names].sort();
+}
+
+function namedEvidence(gltf) {
+  const names = [
+    ...(gltf.nodes || []).map((item) => item.name || ''),
+    ...(gltf.meshes || []).map((item) => item.name || ''),
+    ...(gltf.materials || []).map((item) => item.name || ''),
+  ];
+  return Object.fromEntries(Object.entries(NAME_GROUPS).map(([key, pattern]) => {
+    const matches = [...new Set(names.filter((name) => pattern.test(name)))];
+    return [key, { status: matches.length ? 'name_evidence_found_manual_review_required' : 'not_detected_by_name', matches }];
+  }));
+}
+
+function auditCharacter(id, root = CHARACTER_ROOT) {
+  const directory = path.join(root, id);
+  const manifestPath = path.join(directory, 'manifest.json');
+  const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+  const assetPath = path.join(directory, path.basename(manifest.asset));
+  const gltf = parseGlbJson(fs.readFileSync(assetPath));
+  const morphTargets = flattenMorphNames(gltf);
+  const morphSet = new Set(morphTargets);
+  const clips = (gltf.animations || []).map((clip) => clip.name).filter(Boolean);
+  const joints = (gltf.skins || []).reduce((sum, skin) => sum + (skin.joints || []).length, 0);
+  const expressionTargets = Object.values(manifest.expressions || {}).flat();
+  const visemeKeys = Object.keys(manifest.visemes || {});
+  const expressions = {
+    mappedExpressionCount: Object.keys(manifest.expressions || {}).length,
+    missingMorphTargets: expressionTargets.filter((name) => !morphSet.has(name)),
+    status: expressionTargets.length && expressionTargets.every((name) => morphSet.has(name)) ? 'mapped_targets_verified' : 'not_production_verified',
+  };
+  const visemes = {
+    mappedCount: visemeKeys.length,
+    missingCanonicalKeys: REQUIRED_VISEMES.filter((key) => !Object.hasOwn(manifest.visemes || {}, key)),
+    missingMorphTargets: Object.values(manifest.visemes || {}).flat().filter((name) => !morphSet.has(name)),
+    status: REQUIRED_VISEMES.every((key) => Object.hasOwn(manifest.visemes || {}, key))
+      && Object.values(manifest.visemes || {}).flat().every((name) => morphSet.has(name))
+      ? 'all_15_targets_verified' : 'incomplete_or_unverified',
+  };
+  const animationMappings = Object.entries(manifest.animations || {}).map(([role, clip]) => ({
+    role, clip, present: clips.includes(clip),
+  }));
+  const assets = namedEvidence(gltf);
+  const assetEvidenceComplete = Object.values(assets).every((item) => item.matches.length > 0);
+  const productionReady = expressions.status === 'mapped_targets_verified'
+    && visemes.status === 'all_15_targets_verified'
+    && animationMappings.length > 0
+    && animationMappings.every((item) => item.present)
+    && assetEvidenceComplete
+    && joints > 0;
+  return {
+    character: manifest.name || id.toUpperCase(),
+    asset: manifest.asset,
+    structural: {
+      glbVersion: 2,
+      nodeCount: (gltf.nodes || []).length,
+      meshCount: (gltf.meshes || []).length,
+      materialCount: (gltf.materials || []).length,
+      skinCount: (gltf.skins || []).length,
+      jointCount: joints,
+      animationClipCount: clips.length,
+      animationClips: clips,
+      morphTargetCount: morphTargets.length,
+      morphTargets,
+    },
+    animationMappings,
+    expressions,
+    visemes,
+    namedAssetEvidence: assets,
+    productionReady,
+    promotion: productionReady ? 'ELIGIBLE_FOR_HUMAN_VISUAL_QA' : 'BLOCKED_PENDING_MISSING_CAPABILITIES_AND_HUMAN_VISUAL_QA',
+    limitations: [
+      'Node/material names are evidence only; they do not prove visual anatomy or photorealism.',
+      'A passing structural audit does not replace browser rendering, close-up visual review, or animation playback QA.',
+      'No morph targets are inferred or fabricated by this audit.',
+    ],
+  };
+}
+
+function run() {
+  const report = {
+    schemaVersion: 1,
+    generatedAt: new Date().toISOString(),
+    scope: 'Offline structural capability audit; no asset mutation or runtime promotion.',
+    characters: CHARACTER_IDS.map((id) => auditCharacter(id)),
+  };
+  const outputIndex = process.argv.indexOf('--out');
+  if (outputIndex >= 0 && process.argv[outputIndex + 1]) {
+    fs.writeFileSync(process.argv[outputIndex + 1], JSON.stringify(report, null, 2) + '\n');
+  }
+  process.stdout.write(JSON.stringify(report, null, 2) + '\n');
+  if (report.characters.some((character) => !character.productionReady)) {
+    process.exitCode = 2;
+  }
+}
+
+if (require.main === module) {
+  try {
+    run();
+  } catch (error) {
+    process.stderr.write(error.stack + '\n');
+    process.exitCode = 1;
+  }
+}
+
+module.exports = { auditCharacter, flattenMorphNames, namedEvidence, parseGlbJson, REQUIRED_VISEMES };

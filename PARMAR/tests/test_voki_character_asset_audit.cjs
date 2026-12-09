@@ -1,0 +1,96 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const test = require('node:test');
+
+const { auditCharacter, parseGlbJson, REQUIRED_VISEMES } = require('../../riven_pipeline/audit_voki_character_assets.cjs');
+
+function makeGlb(document) {
+  const json = Buffer.from(JSON.stringify(document));
+  const padding = (4 - (json.length % 4)) % 4;
+  const chunk = Buffer.concat([json, Buffer.alloc(padding, 0x20)]);
+  const header = Buffer.alloc(12);
+  header.write('glTF', 0, 'ascii');
+  header.writeUInt32LE(2, 4);
+  header.writeUInt32LE(12 + 8 + chunk.length, 8);
+  const chunkHeader = Buffer.alloc(8);
+  chunkHeader.writeUInt32LE(chunk.length, 0);
+  chunkHeader.writeUInt32LE(0x4E4F534A, 4);
+  return Buffer.concat([header, chunkHeader, chunk]);
+}
+
+test('GLB parser validates v2 header and extracts JSON chunk', () => {
+  const glb = makeGlb({ asset: { version: '2.0' }, nodes: [{ name: 'Head' }] });
+  assert.equal(parseGlbJson(glb).nodes[0].name, 'Head');
+  assert.throws(() => parseGlbJson(Buffer.from('not-a-glb')), /Invalid GLB/);
+  const corrupt = Buffer.from(glb);
+  corrupt.writeUInt32LE(1, 4);
+  assert.throws(() => parseGlbJson(corrupt), /version 2/);
+});
+
+test('canonical viseme contract contains exactly fifteen keys', () => {
+  assert.equal(REQUIRED_VISEMES.length, 15);
+  assert.deepEqual(REQUIRED_VISEMES, ['sil', 'PP', 'FF', 'TH', 'DD', 'kk', 'CH', 'SS', 'nn', 'RR', 'aa', 'E', 'I', 'O', 'U']);
+});
+
+test('character audit never promotes manifests with empty expression or viseme maps', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'voki-audit-'));
+  try {
+    const dir = path.join(root, 'sample');
+    fs.mkdirSync(dir);
+    fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify({
+      name: 'SAMPLE',
+      asset: '/static/assets/voki/sample/SAMPLE.glb',
+      animations: { idle: 'idle' },
+      expressions: {},
+      visemes: {},
+    }));
+    fs.writeFileSync(path.join(dir, 'SAMPLE.glb'), makeGlb({
+      asset: { version: '2.0' },
+      nodes: [{ name: 'Head' }],
+      meshes: [{ name: 'HeadMesh', primitives: [{ attributes: {}, targets: [] }] }],
+      materials: [{ name: 'Skin' }],
+      animations: [{ name: 'idle' }],
+      skins: [{ joints: [0] }],
+    }));
+    const result = auditCharacter('sample', root);
+    assert.equal(result.productionReady, false);
+    assert.equal(result.expressions.status, 'not_production_verified');
+    assert.equal(result.visemes.status, 'incomplete_or_unverified');
+    assert.equal(result.visemes.missingCanonicalKeys.length, 15);
+    assert.equal(result.promotion, 'BLOCKED_PENDING_MISSING_CAPABILITIES_AND_HUMAN_VISUAL_QA');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('named anatomy evidence is explicitly classified as requiring human visual review', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'voki-audit-evidence-'));
+  try {
+    const dir = path.join(root, 'sample');
+    fs.mkdirSync(dir);
+    fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify({
+      name: 'SAMPLE',
+      asset: '/static/assets/voki/sample/SAMPLE.glb',
+      animations: {},
+      expressions: {},
+      visemes: {},
+    }));
+    fs.writeFileSync(path.join(dir, 'SAMPLE.glb'), makeGlb({
+      asset: { version: '2.0' },
+      nodes: [{ name: 'EyeLeft' }, { name: 'HairCap' }],
+      meshes: [],
+      materials: [{ name: 'SkinMaterial' }],
+    }));
+    const result = auditCharacter('sample', root);
+    assert.equal(result.namedAssetEvidence.eyes.status, 'name_evidence_found_manual_review_required');
+    assert.equal(result.namedAssetEvidence.hair.status, 'name_evidence_found_manual_review_required');
+    assert.equal(result.namedAssetEvidence.teeth.status, 'not_detected_by_name');
+    assert.ok(result.limitations.some((item) => item.includes('do not prove visual anatomy')));
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

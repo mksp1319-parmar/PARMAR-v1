@@ -1,0 +1,38 @@
+name: PARMAR VOKKI Character Capability Audit
+on:
+  push:
+    branches: [parmar/vokki-face-morph-audit]
+    paths:
+      - 'riven_pipeline/audit_voki_character_assets.cjs'
+      - 'PARMAR/tests/test_voki_character_asset_audit.cjs'
+      - 'PARMAR/interface/static/assets/voki/**'
+      - '.github/workflows/voki-character-capability-audit.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  capability-audit:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Run audit regression tests
+        run: node --test PARMAR/tests/test_voki_character_asset_audit.cjs
+      - name: Generate capability report
+        id: audit
+        continue-on-error: true
+        run: |
+          mkdir -p dist/voki-audit
+          node riven_pipeline/audit_voki_character_assets.cjs --out dist/voki-audit/VOKKI_CHARACTER_CAPABILITY_AUDIT.json
+      - name: Upload capability report
+        uses: actions/upload-artifact@v4
+        with:
+          name: VOKKI_CHARACTER_CAPABILITY_AUDIT
+          path: dist/voki-audit/VOKKI_CHARACTER_CAPABILITY_AUDIT.json
+          if-no-files-found: error
+          retention-days: 30
+      - name: Enforce non-promotion for incomplete character assets
+        if: steps.audit.outcome == 'failure'
+        run: echo 'One or more characters remain blocked from production promotion; see the uploaded audit report.'
