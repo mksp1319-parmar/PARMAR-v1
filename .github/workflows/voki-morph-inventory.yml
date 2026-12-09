@@ -23,6 +23,29 @@ jobs:
         run: python3 -m unittest tools/voki/test_inspect_morph_inventory.py -v
       - name: Inspect all three character GLBs
         run: python3 tools/voki/inspect_morph_inventory.py --out dist/voki_morph_inventory.json
+      - name: Publish concise morph metrics to workflow summary
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          report = json.loads(Path("dist/voki_morph_inventory.json").read_text(encoding="utf-8"))
+          lines = [
+              "## VOKKI facial morph deformation audit",
+              "",
+              "| Character | Meshes | Named morphs | Measured instances | Nonzero | Zero | Unmeasured | Visemes |",
+              "|---|---:|---:|---:|---:|---:|---:|---:|",
+          ]
+          for character, item in report["characters"].items():
+              lines.append(
+                  f"| {character} | {item['mesh_count']} | {item['morph_target_name_count']} | "
+                  f"{item['measured_target_instance_count']}/{item['morph_target_instance_count']} | "
+                  f"{item['nonzero_deformation_instance_count']} | {item['zero_deformation_instance_count']} | "
+                  f"{item['unmeasured_target_instance_count']} | {len(item['speech_visemes_found'])}/15 |"
+              )
+          lines += ["", "Numeric POSITION-delta measurements only; anatomical correctness and visual quality still require human review."]
+          with open("$GITHUB_STEP_SUMMARY", "a", encoding="utf-8") as summary:
+              summary.write("\\n".join(lines) + "\\n")
+          PY
       - name: Upload morph deformation audit
         uses: actions/upload-artifact@v4
         with:
