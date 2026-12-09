@@ -5,6 +5,7 @@ const test = require('node:test');
 
 const {
   AnimationController,
+  BlinkController,
   CharacterLifecycleManager,
   CharacterManifest,
   CharacterRegistry,
@@ -237,4 +238,52 @@ test('RIVEN manifest matches existing GLB clips and gaze morphs without claiming
   assert.deepEqual(manifest.expressions, {});
   assert.deepEqual(manifest.visemes, {});
   assert.equal(manifest.verification.speechVisemes, 'Not present in the existing GLB');
+});
+
+
+test('blink controller animates both verified eyelids smoothly and resets on disposal', () => {
+  const targets = ['blink_left', 'blink_right'];
+  const mesh = {
+    morphTargetDictionary: Object.fromEntries(targets.map((target, index) => [target, index])),
+    morphTargetInfluences: [0, 0],
+  };
+  const expression = new ExpressionController({ traverse: (callback) => callback(mesh) }, {
+    gaze: { blinkLeft: 'blink_left', blinkRight: 'blink_right' },
+  });
+  const blink = new BlinkController({
+    expression,
+    random: () => 0.5,
+    minInterval: 4,
+    maxInterval: 4,
+    duration: 0.2,
+  });
+  assert.equal(blink.update(3.99), false);
+  assert.equal(blink.update(0.01), true);
+  assert.deepEqual(mesh.morphTargetInfluences, [0, 0]);
+  blink.update(0.05);
+  assert.ok(mesh.morphTargetInfluences[0] > 0 && mesh.morphTargetInfluences[0] < 1);
+  assert.deepEqual(mesh.morphTargetInfluences, [mesh.morphTargetInfluences[0], mesh.morphTargetInfluences[0]]);
+  blink.update(0.05);
+  assert.deepEqual(mesh.morphTargetInfluences, [1, 1]);
+  blink.update(0.1);
+  assert.deepEqual(mesh.morphTargetInfluences, [0, 0]);
+  blink.dispose();
+  assert.equal(blink.update(1), false);
+});
+
+test('NYRA and ALTHEA manifests expose only the audited blink and gaze targets', () => {
+  const root = path.join(__dirname, '../interface/static/assets/voki');
+  for (const id of ['nyra', 'althea']) {
+    const manifest = JSON.parse(fs.readFileSync(path.join(root, id, 'manifest.json'), 'utf8'));
+    assert.deepEqual(manifest.gaze, {
+      left: 'look_left',
+      right: 'look_right',
+      up: 'look_up',
+      down: 'look_down',
+      blinkLeft: 'blink_left',
+      blinkRight: 'blink_right',
+    });
+    assert.deepEqual(manifest.expressions, {});
+    assert.deepEqual(manifest.visemes, {});
+  }
 });
