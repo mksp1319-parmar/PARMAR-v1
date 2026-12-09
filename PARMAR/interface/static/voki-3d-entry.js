@@ -377,6 +377,10 @@ class PARMARHomeSpatialRuntime {
     this.isVisible = false;
     this.intersectionObserver = null;
     this.lifecycleObserver = null;
+    this.workspaceObserver = null;
+    this.settingsWorkspaceObserver = null;
+    this.activeWorkspaceNodeId = null;
+    this.onWorkspaceHistoryChange = () => this.syncActiveWorkspace();
     this.lifecycleState = 'UNKNOWN';
     this.pointer = new THREE.Vector2(0, 0);
     this.dragTarget = new THREE.Vector2(0, 0);
@@ -584,6 +588,7 @@ class PARMARHomeSpatialRuntime {
       '.home-spatial-node-controls{position:absolute;z-index:4;left:50%;bottom:10px;transform:translateX(-50%);display:flex;flex-wrap:wrap;justify-content:center;gap:6px;width:calc(100% - 20px);pointer-events:auto}',
       '.home-spatial-node-control{min-height:34px;padding:7px 10px;border:1px solid rgba(143,207,242,.38);border-radius:999px;background:rgba(5,13,23,.88);color:#e7f5ff;font:600 11px/1.2 system-ui,sans-serif;cursor:pointer;backdrop-filter:blur(12px)}',
       '.home-spatial-node-control[aria-pressed="true"]{border-color:#9bdcff;background:rgba(34,83,112,.94);box-shadow:0 0 0 1px rgba(155,220,255,.2)}',
+      '.home-spatial-node-control[data-workspace-active="true"]{border-color:rgba(98,214,196,.9);box-shadow:0 0 0 1px rgba(98,214,196,.25),0 0 16px rgba(98,214,196,.16)}',
       '.home-spatial-node-control::after{content:attr(data-status-glyph);display:inline-block;margin-left:6px;font-size:9px;vertical-align:1px}',
       '.home-spatial-node-control:focus-visible,.home-spatial-readout button:focus-visible{outline:3px solid #f2c58e;outline-offset:3px}',
       '@media(max-width:420px){.home-spatial-node-controls{gap:4px}.home-spatial-node-control{min-height:32px;padding:6px 8px;font-size:10px}}',
@@ -594,6 +599,19 @@ class PARMARHomeSpatialRuntime {
     this.nodeControlGroup.setAttribute('role', 'group');
     this.nodeControlGroup.setAttribute('aria-label', 'Select a system status detail');
     this.host.append(this.nodeControlGroup);
+
+    if ('MutationObserver' in window) {
+      this.workspaceObserver = new MutationObserver(() => this.syncActiveWorkspace());
+      this.workspaceObserver.observe(document.body, { attributes: true, attributeFilter: ['data-active-section'] });
+      const settingsNavigation = document.getElementById('settings-category-nav');
+      if (settingsNavigation) {
+        this.settingsWorkspaceObserver = new MutationObserver(() => this.syncActiveWorkspace());
+        this.settingsWorkspaceObserver.observe(settingsNavigation, {
+          subtree: true, attributes: true, attributeFilter: ['aria-current'],
+        });
+      }
+    }
+    window.addEventListener('popstate', this.onWorkspaceHistoryChange);
 
     const statusGrid = document.querySelector('.system-status-grid');
     if (statusGrid && 'MutationObserver' in window) {
@@ -636,6 +654,29 @@ class PARMARHomeSpatialRuntime {
       if (!this.nodeControls) this.nodeControls = new Map();
       this.nodeControls.set(definition.id, control);
     }
+    this.syncActiveWorkspace();
+  }
+
+  syncActiveWorkspace() {
+    const section = document.body?.dataset.activeSection || 'home';
+    let activeNodeId = null;
+    if (section === 'system') activeNodeId = 'lifecycle';
+    else if (section === 'aether') activeNodeId = 'aether';
+    else if (section === 'settings') {
+      const activeCategory = document.querySelector(
+        '#settings-category-nav .settings-category[data-settings-category][aria-current="page"]',
+      )?.dataset.settingsCategory;
+      if (activeCategory === 'network-offline') activeNodeId = 'provider';
+      else if (activeCategory === 'security') activeNodeId = 'session';
+    }
+    this.activeWorkspaceNodeId = activeNodeId;
+    this.host.dataset.spatialActiveWorkspace = activeNodeId || 'none';
+    for (const [id, control] of this.nodeControls || []) {
+      const active = id === activeNodeId;
+      control.dataset.workspaceActive = String(active);
+      control.setAttribute('aria-current', active ? 'true' : 'false');
+    }
+    this.refreshNodeVisualStates();
   }
 
   refreshNodeReadouts() {
@@ -687,16 +728,17 @@ class PARMARHomeSpatialRuntime {
       const node = this.nodeMeshes.find(item => item.userData.nodeId === id);
       if (node) {
         node.material.color.setHex(visual.color);
-        node.material.opacity = this.selectedNodeId === id ? 1 : state === 'attention' ? 0.9 : 0.78;
-        node.scale.setScalar(this.selectedNodeId === id ? 1.42 : state === 'attention' ? 1.12 : 1);
+        const workspaceActive = this.activeWorkspaceNodeId === id;
+        node.material.opacity = this.selectedNodeId === id ? 1 : workspaceActive ? 0.96 : state === 'attention' ? 0.9 : 0.78;
+        node.scale.setScalar(this.selectedNodeId === id ? 1.42 : workspaceActive ? 1.28 : state === 'attention' ? 1.12 : 1);
         node.userData.statusState = state;
         node.userData.haloMaterial?.color?.setHex(visual.color);
-        if (node.userData.haloMaterial) node.userData.haloMaterial.opacity = this.selectedNodeId === id ? 0.9 : 0.48;
+        if (node.userData.haloMaterial) node.userData.haloMaterial.opacity = this.selectedNodeId === id ? 0.9 : workspaceActive ? 0.78 : 0.48;
       }
       const control = this.nodeControls?.get(id);
       control?.setAttribute('data-status-state', state);
       control?.setAttribute('data-status-glyph', visual.glyph);
-      control?.setAttribute('aria-label', `Show ${definition.label} system status details. Current value: ${raw || 'Unavailable'}. Visual classification: ${visual.label}.`);
+      control?.setAttribute('aria-label', `Show ${definition.label} system status details. Current value: ${raw || 'Unavailable'}. Visual classification: ${visual.label}.${this.activeWorkspaceNodeId === id ? ' Currently active workspace.' : ''}`);
     }
   }
 
@@ -810,6 +852,9 @@ class PARMARHomeSpatialRuntime {
     this.intersectionObserver?.disconnect();
     this.lifecycleObserver?.disconnect();
     this.statusObserver?.disconnect();
+    this.workspaceObserver?.disconnect();
+    this.settingsWorkspaceObserver?.disconnect();
+    window.removeEventListener('popstate', this.onWorkspaceHistoryChange);
     document.removeEventListener('visibilitychange', this.onDocumentVisibilityChange);
     this.host?.removeEventListener('pointerdown', this.onPointerDown);
     this.host?.removeEventListener('pointermove', this.onPointerMove);
