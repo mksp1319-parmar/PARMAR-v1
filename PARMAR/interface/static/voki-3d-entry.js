@@ -303,6 +303,7 @@ class VOKKI3DRuntime {
     const delta = Math.min(this.clock.getDelta(), 0.05);
     for (const record of this.records.values()) {
       record.animation.update(delta);
+      record.expression.update(delta);
       record.blink.update(delta);
     }
     this.renderer.render(this.scene, this.camera);
