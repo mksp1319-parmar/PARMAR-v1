@@ -318,3 +318,154 @@ class VOKKI3DRuntime {
 }
 
 window.PARMARVOKKI3D = Object.freeze({ VOKKI3DRuntime, CHARACTER_ASSETS });
+
+
+/**
+ * Independent Home-only spatial intelligence visualization.
+ * It deliberately does not mount a character, touch the dedicated VOKKI
+ * workspace, or alter the existing VOKKI3DRuntime lifecycle.
+ */
+class PARMARHomeSpatialRuntime {
+  constructor(host) {
+    this.host = host;
+    this.disposed = false;
+    this.frame = 0;
+    this.clock = new THREE.Clock();
+    this.motionAllowed = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    this.pointer = new THREE.Vector2(0, 0);
+    this.onPointerMove = (event) => {
+      const rect = this.host.getBoundingClientRect();
+      this.pointer.x = ((event.clientX - rect.left) / Math.max(1, rect.width) - 0.5) * 2;
+      this.pointer.y = -((event.clientY - rect.top) / Math.max(1, rect.height) - 0.5) * 2;
+    };
+    this.mount();
+  }
+
+  mount() {
+    if (!this.host || !('WebGLRenderingContext' in window)) return false;
+    try {
+      this.canvas = document.createElement('canvas');
+      this.canvas.className = 'home-spatial-canvas';
+      this.canvas.setAttribute('aria-hidden', 'true');
+      this.canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;z-index:1;pointer-events:none;opacity:.92';
+      this.host.prepend(this.canvas);
+      this.renderer = new THREE.WebGLRenderer({
+        canvas: this.canvas,
+        alpha: true,
+        antialias: false,
+        powerPreference: 'low-power',
+        premultipliedAlpha: true,
+      });
+      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.35));
+      this.renderer.setClearColor(0x000000, 0);
+      this.scene = new THREE.Scene();
+      this.camera = new THREE.PerspectiveCamera(38, 1, 0.1, 40);
+      this.camera.position.set(0, 0, 7.8);
+
+      this.core = new THREE.Group();
+      this.scene.add(this.core);
+      const cyan = new THREE.MeshBasicMaterial({ color: 0x56c9ff, transparent: true, opacity: 0.72, wireframe: true });
+      const pale = new THREE.MeshBasicMaterial({ color: 0xb5eaff, transparent: true, opacity: 0.34, wireframe: true });
+      const glow = new THREE.MeshBasicMaterial({ color: 0x168ee8, transparent: true, opacity: 0.12 });
+      const shell = new THREE.Mesh(new THREE.IcosahedronGeometry(1.12, 2), cyan);
+      const inner = new THREE.Mesh(new THREE.IcosahedronGeometry(0.72, 1), pale);
+      const nucleus = new THREE.Mesh(new THREE.IcosahedronGeometry(0.34, 2), glow);
+      this.core.add(shell, inner, nucleus);
+
+      this.rings = [];
+      for (let i = 0; i < 3; i += 1) {
+        const ring = new THREE.Mesh(
+          new THREE.TorusGeometry(1.48 + i * 0.22, 0.006 + i * 0.001, 5, 112),
+          new THREE.MeshBasicMaterial({ color: i === 1 ? 0x9adfff : 0x3caeff, transparent: true, opacity: 0.46 - i * 0.08 }),
+        );
+        ring.rotation.set(0.7 + i * 0.42, 0.25 + i * 0.35, i * 0.8);
+        this.core.add(ring);
+        this.rings.push(ring);
+      }
+
+      const particleCount = 160;
+      const positions = new Float32Array(particleCount * 3);
+      for (let i = 0; i < particleCount; i += 1) {
+        const radius = 1.7 + Math.random() * 1.35;
+        const angle = Math.random() * Math.PI * 2;
+        positions[i * 3] = Math.cos(angle) * radius;
+        positions[i * 3 + 1] = (Math.random() - 0.5) * 3.2;
+        positions[i * 3 + 2] = Math.sin(angle) * radius * 0.45;
+      }
+      const particleGeometry = new THREE.BufferGeometry();
+      particleGeometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      this.particles = new THREE.Points(
+        particleGeometry,
+        new THREE.PointsMaterial({ color: 0x8bd8ff, size: 0.018, transparent: true, opacity: 0.7, sizeAttenuation: true }),
+      );
+      this.core.add(this.particles);
+
+      this.host.addEventListener('pointermove', this.onPointerMove, { passive: true });
+      this.resizeObserver = new ResizeObserver(() => this.resize());
+      this.resizeObserver.observe(this.host);
+      this.resize();
+      this.host.dataset.spatialEngine = 'webgl-ready';
+      this.animate();
+      return true;
+    } catch (_) {
+      this.host.dataset.spatialEngine = 'fallback';
+      this.dispose();
+      return false;
+    }
+  }
+
+  resize() {
+    if (!this.renderer || !this.host) return;
+    const width = Math.max(1, this.host.clientWidth);
+    const height = Math.max(1, this.host.clientHeight);
+    this.renderer.setSize(width, height, false);
+    this.camera.aspect = width / height;
+    this.camera.updateProjectionMatrix();
+  }
+
+  animate() {
+    if (this.disposed || !this.renderer) return;
+    this.frame = requestAnimationFrame(() => this.animate());
+    const delta = Math.min(this.clock.getDelta(), 0.04);
+    if (this.motionAllowed) {
+      this.core.rotation.y += delta * 0.12;
+      this.core.rotation.x += (this.pointer.y * 0.08 - this.core.rotation.x) * Math.min(1, delta * 1.5);
+      this.core.rotation.z += (this.pointer.x * 0.06 - this.core.rotation.z) * Math.min(1, delta * 1.5);
+      this.rings.forEach((ring, index) => { ring.rotation.z += delta * (index % 2 ? -0.08 : 0.06); });
+      this.particles.rotation.y -= delta * 0.025;
+    }
+    this.renderer.render(this.scene, this.camera);
+  }
+
+  dispose() {
+    this.disposed = true;
+    cancelAnimationFrame(this.frame);
+    this.resizeObserver?.disconnect();
+    this.host?.removeEventListener('pointermove', this.onPointerMove);
+    this.renderer?.dispose();
+    this.scene?.traverse((object) => {
+      object.geometry?.dispose?.();
+      if (Array.isArray(object.material)) object.material.forEach((material) => material.dispose());
+      else object.material?.dispose?.();
+    });
+    this.canvas?.remove();
+  }
+}
+
+function mountPARMARHomeSpatial() {
+  const host = document.querySelector('#section-home .home-voki-presence');
+  if (!host || host.dataset.homeSpatialMounted === 'true') return;
+  host.dataset.homeSpatialMounted = 'true';
+  if (!('WebGLRenderingContext' in window)) {
+    host.dataset.spatialEngine = 'fallback';
+    return;
+  }
+  const runtime = new PARMARHomeSpatialRuntime(host);
+  if (runtime.renderer) window.PARMARHomeSpatial = runtime;
+}
+
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', mountPARMARHomeSpatial, { once: true });
+} else {
+  mountPARMARHomeSpatial();
+}
