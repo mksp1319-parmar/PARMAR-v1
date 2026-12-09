@@ -331,28 +331,41 @@
     }
 
     set(key, weight) {
-      const targetNames = this.mappings[key];
-      if (!targetNames) return false;
-      const normalizedWeight = Math.max(0, Math.min(1, Number(weight)));
-      if (!Number.isFinite(normalizedWeight)) throw new TypeError('Morph weight must be a finite number.');
-      const normalizedTargets = Array.isArray(targetNames) ? targetNames : [targetNames];
-      if (!normalizedTargets.length || normalizedTargets.some((name) => typeof name !== 'string' || !name)) return false;
-      const resolvedTargets = [];
-      for (const targetName of new Set(normalizedTargets)) {
-        const matches = [];
-        for (const mesh of this.meshes) {
-          const index = mesh.morphTargetDictionary[targetName];
-          if (index === undefined) continue;
-          matches.push({ mesh, index });
+      return this.setMany([[key, weight]]);
+    }
+
+    setMany(updates) {
+      if (!Array.isArray(updates) || updates.length === 0) return false;
+      const resolvedUpdates = [];
+      const nextValues = new Map();
+      for (const update of updates) {
+        if (!Array.isArray(update) || update.length !== 2) return false;
+        const [key, weight] = update;
+        const targetNames = this.mappings[key];
+        if (!targetNames) return false;
+        const normalizedWeight = Math.max(0, Math.min(1, Number(weight)));
+        if (!Number.isFinite(normalizedWeight)) {
+          throw new TypeError('Morph weight must be a finite number.');
         }
-        if (matches.length === 0) return false;
-        resolvedTargets.push(...matches);
+        const normalizedTargets = Array.isArray(targetNames) ? targetNames : [targetNames];
+        if (!normalizedTargets.length || normalizedTargets.some((name) => typeof name !== 'string' || !name)) return false;
+        for (const targetName of new Set(normalizedTargets)) {
+          const matches = [];
+          for (const mesh of this.meshes) {
+            const index = mesh.morphTargetDictionary[targetName];
+            if (index === undefined) continue;
+            matches.push({ mesh, index, weight: normalizedWeight });
+          }
+          if (matches.length === 0) return false;
+          resolvedUpdates.push(...matches);
+        }
+        nextValues.set(key, normalizedWeight);
       }
-      // Resolve every mapped target before mutating any mesh so failures are atomic.
-      for (const { mesh, index } of resolvedTargets) {
-        mesh.morphTargetInfluences[index] = normalizedWeight;
+      // Resolve every key and target before mutating any mesh so grouped updates are atomic.
+      for (const { mesh, index, weight } of resolvedUpdates) {
+        mesh.morphTargetInfluences[index] = weight;
       }
-      this.values.set(key, normalizedWeight);
+      for (const [key, weight] of nextValues) this.values.set(key, weight);
       return true;
     }
 
@@ -374,14 +387,12 @@
     setExpression(name, intensity = 1) {
       const neutral = name === 'neutral' || name === 'unavailable' || name === null;
       if (!neutral && !this.expressionKeys.has(name)) return false;
-      this.expressionTransition = null;
-      for (const key of this.expressionKeys) this.set(key, 0);
-      if (neutral) {
+      const updates = [...this.expressionKeys].map((key) => [key, !neutral && key === name ? intensity : 0]);
+      const applied = updates.length === 0 ? neutral : this.setMany(updates);
+      if (applied) {
+        this.expressionTransition = null;
         this.currentExpression = name;
-        return true;
       }
-      const applied = this.set(name, intensity);
-      if (applied) this.currentExpression = name;
       return applied;
     }
 
@@ -435,9 +446,10 @@
 
     setBlink(intensity = 1) {
       if (!this.gazeKeys.has('blinkLeft') || !this.gazeKeys.has('blinkRight')) return false;
-      const left = this.set('blinkLeft', intensity);
-      const right = this.set('blinkRight', intensity);
-      return left && right;
+      return this.setMany([
+        ['blinkLeft', intensity],
+        ['blinkRight', intensity],
+      ]);
     }
   }
 
@@ -506,11 +518,9 @@
 
     setViseme(name, intensity = 1) {
       if (!this.visemeKeys.has(name)) return false;
-      for (const key of this.visemeKeys) {
-        if (key !== name) this.set(key, 0);
-      }
-      const applied = this.set(name, intensity);
-      this.currentViseme = applied && intensity > 0 ? name : null;
+      const updates = [...this.visemeKeys].map((key) => [key, key === name ? intensity : 0]);
+      const applied = updates.length === 0 ? false : this.setMany(updates);
+      if (applied) this.currentViseme = intensity > 0 ? name : null;
       return applied;
     }
 
