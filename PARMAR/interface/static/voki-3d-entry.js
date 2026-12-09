@@ -377,11 +377,37 @@ class PARMARHomeSpatialRuntime {
     this.lifecycleObserver = null;
     this.lifecycleState = 'UNKNOWN';
     this.pointer = new THREE.Vector2(0, 0);
+    this.dragTarget = new THREE.Vector2(0, 0);
+    this.draggingPointerId = null;
+    this.lastDragPoint = null;
     this.onDocumentVisibilityChange = () => this.syncActivity();
+    this.onPointerDown = (event) => {
+      if (event.button !== 0 || event.isPrimary === false) return;
+      if (event.target?.closest?.('button, a, input, textarea, select, [role="button"]')) return;
+      this.draggingPointerId = event.pointerId;
+      this.lastDragPoint = { x: event.clientX, y: event.clientY };
+      try { this.host.setPointerCapture(event.pointerId); } catch (_) {}
+      this.host.dataset.spatialInteraction = 'dragging';
+    };
     this.onPointerMove = (event) => {
       const rect = this.host.getBoundingClientRect();
       this.pointer.x = ((event.clientX - rect.left) / Math.max(1, rect.width) - 0.5) * 2;
       this.pointer.y = -((event.clientY - rect.top) / Math.max(1, rect.height) - 0.5) * 2;
+      if (this.draggingPointerId !== event.pointerId || !this.lastDragPoint) return;
+      const dx = event.clientX - this.lastDragPoint.x;
+      const dy = event.clientY - this.lastDragPoint.y;
+      this.dragTarget.y = Math.max(-1.1, Math.min(1.1, this.dragTarget.y + dx * 0.006));
+      this.dragTarget.x = Math.max(-0.65, Math.min(0.65, this.dragTarget.x + dy * 0.006));
+      this.lastDragPoint = { x: event.clientX, y: event.clientY };
+    };
+    this.onPointerEnd = (event) => {
+      if (this.draggingPointerId !== event.pointerId) return;
+      this.draggingPointerId = null;
+      this.lastDragPoint = null;
+      if (this.host.hasPointerCapture?.(event.pointerId)) {
+        try { this.host.releasePointerCapture(event.pointerId); } catch (_) {}
+      }
+      this.host.dataset.spatialInteraction = 'idle';
     };
     this.mount();
   }
@@ -446,7 +472,10 @@ class PARMARHomeSpatialRuntime {
       );
       this.core.add(this.particles);
 
+      this.host.addEventListener('pointerdown', this.onPointerDown);
       this.host.addEventListener('pointermove', this.onPointerMove, { passive: true });
+      this.host.addEventListener('pointerup', this.onPointerEnd);
+      this.host.addEventListener('pointercancel', this.onPointerEnd);
       this.lifecycleObserver = new MutationObserver(() => this.setLifecycleState(document.body.dataset.vokiState || 'UNKNOWN'));
       this.lifecycleObserver.observe(document.body, { attributes: true, attributeFilter: ['data-voki-state'] });
       this.setLifecycleState(document.body.dataset.vokiState || 'UNKNOWN');
@@ -488,7 +517,8 @@ class PARMARHomeSpatialRuntime {
     const delta = Math.min(this.clock.getDelta(), 0.04);
     if (this.motionAllowed) {
       this.core.rotation.y += delta * 0.12;
-      this.core.rotation.x += (this.pointer.y * 0.08 - this.core.rotation.x) * Math.min(1, delta * 1.5);
+      this.core.rotation.y += (this.dragTarget.y - this.core.rotation.y) * Math.min(1, delta * 3.2);
+      this.core.rotation.x += (this.dragTarget.x - this.core.rotation.x) * Math.min(1, delta * 3.2);
       this.core.rotation.z += (this.pointer.x * 0.06 - this.core.rotation.z) * Math.min(1, delta * 1.5);
       this.rings.forEach((ring, index) => { ring.rotation.z += delta * (index % 2 ? -0.08 : 0.06); });
       this.particles.rotation.y -= delta * 0.025;
@@ -503,7 +533,10 @@ class PARMARHomeSpatialRuntime {
     this.intersectionObserver?.disconnect();
     this.lifecycleObserver?.disconnect();
     document.removeEventListener('visibilitychange', this.onDocumentVisibilityChange);
+    this.host?.removeEventListener('pointerdown', this.onPointerDown);
     this.host?.removeEventListener('pointermove', this.onPointerMove);
+    this.host?.removeEventListener('pointerup', this.onPointerEnd);
+    this.host?.removeEventListener('pointercancel', this.onPointerEnd);
     this.renderer?.dispose();
     this.scene?.traverse((object) => {
       object.geometry?.dispose?.();
