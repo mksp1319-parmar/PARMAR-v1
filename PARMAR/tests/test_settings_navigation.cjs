@@ -55,13 +55,16 @@ function functionSource(name, nextName) {
 
 function settingsMarkup() {
   const tabs = Array.from(html.matchAll(
-    /<button class="settings-category(?: active)?" id="([^"]+)"[^>]*aria-controls="([^"]+)"[^>]*data-settings-category="([^"]+)"/g,
-  ), (match) => ({
-    id: match[1],
-    panelIds: match[2].split(/\s+/),
-    category: match[3],
-    attributes: match[0],
-  }  ));
+    /<button\\b(?=[^>]*\\bclass="[^"]*\\bsettings-category\\b[^"]*")([^>]*)>/g,
+  ), (match) => {
+    const attributes = match[1];
+    const id = /\\bid="([^"]+)"/.exec(attributes)?.[1];
+    const controls = /\\baria-controls="([^"]+)"/.exec(attributes)?.[1];
+    const category = /\\bdata-settings-category="([^"]+)"/.exec(attributes)?.[1];
+    return id && controls && category
+      ? { id, panelIds: controls.split(/\\s+/), category, attributes: match[0] }
+      : null;
+  }).filter(Boolean);
   const panels = Array.from(html.matchAll(
     /<section class="settings-panel" id="([^"]+)"([^>]*)>/g,
   ), (match) => ({
