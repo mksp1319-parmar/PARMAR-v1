@@ -2,7 +2,7 @@ name: PARMAR VOKKI - GNM Head Candidate Benchmark
 on:
   workflow_dispatch:
   push:
-    branches: [parmar/vokki-riven-3d]
+    branches: [parmar/vokki-riven-3d, parmar/vokki-face-morph-audit]
     paths:
       - 'riven_pipeline/gnm_head/**'
       - '.github/workflows/voki-gnm-head-benchmark.yml'
