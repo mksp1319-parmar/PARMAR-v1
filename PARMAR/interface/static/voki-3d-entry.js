@@ -579,6 +579,12 @@ class PARMARHomeSpatialRuntime {
     this.nodeControlGroup.setAttribute('aria-label', 'Select a system status detail');
     this.host.append(this.nodeControlGroup);
 
+    const statusGrid = document.querySelector('.system-status-grid');
+    if (statusGrid && 'MutationObserver' in window) {
+      this.statusObserver = new MutationObserver(() => this.refreshNodeReadouts());
+      this.statusObserver.observe(statusGrid, { subtree: true, childList: true, characterData: true });
+    }
+
     const definitions = [
       { id:'lifecycle', position:[-1.82,1.16,0.08], color:0x75cfff },
       { id:'provider', position:[1.82,1.16,0.08], color:0xb7dfff },
@@ -609,6 +615,21 @@ class PARMARHomeSpatialRuntime {
       this.nodeControlGroup.append(control);
       if (!this.nodeControls) this.nodeControls = new Map();
       this.nodeControls.set(definition.id, control);
+    }
+  }
+
+  refreshNodeReadouts() {
+    for (const [id, definition] of Object.entries(this.nodeReadouts)) {
+      const source = document.querySelector(definition.selector);
+      const value = source?.textContent?.trim() || 'Unavailable';
+      const control = this.nodeControls?.get(id);
+      control?.setAttribute('aria-label', `Show ${definition.label} system status details. Current value: ${value}`);
+      if (this.selectedNodeId === id && this.selectionPanel) {
+        const statusItem = source?.closest('.system-status-item');
+        this.readoutValue.textContent = value;
+        this.readoutDescription.textContent = statusItem?.querySelector('p')?.textContent?.trim()
+          || 'No description is available in System Status.';
+      }
     }
   }
 
@@ -643,10 +664,8 @@ class PARMARHomeSpatialRuntime {
     }
     for (const [nodeId, control] of this.nodeControls || []) {
       control.setAttribute('aria-pressed', String(nodeId === id));
-      const valueNode = document.querySelector(this.nodeReadouts[nodeId].selector);
-      const valueText = valueNode?.textContent?.trim() || 'Unavailable';
-      control.setAttribute('aria-label', `Show ${this.nodeReadouts[nodeId].label} system status details. Current value: ${valueText}`);
     }
+    this.refreshNodeReadouts();
     this.readoutTitle.textContent = definition.label;
     this.readoutValue.textContent = value;
     this.readoutDescription.textContent = description;
@@ -689,6 +708,7 @@ class PARMARHomeSpatialRuntime {
     this.resizeObserver?.disconnect();
     this.intersectionObserver?.disconnect();
     this.lifecycleObserver?.disconnect();
+    this.statusObserver?.disconnect();
     document.removeEventListener('visibilitychange', this.onDocumentVisibilityChange);
     this.host?.removeEventListener('pointerdown', this.onPointerDown);
     this.host?.removeEventListener('pointermove', this.onPointerMove);
