@@ -11,6 +11,7 @@ const {
   CharacterRegistry,
   CharacterSceneManager,
   ExpressionController,
+  MorphTargetController,
   ResourceManager,
   VisemeController,
   localAssetPath,
@@ -136,6 +137,33 @@ test('morph controllers drive only mapped face, gaze, and viseme targets', () =>
   assert.equal(viseme.setViseme('aa'), false);
   viseme.clear();
   assert.equal(mesh.morphTargetInfluences[4], 0);
+});
+
+test('morph target updates are atomic when any mapped target is missing', () => {
+  const firstMesh = {
+    morphTargetDictionary: { existing: 0 },
+    morphTargetInfluences: [0.25],
+  };
+  const secondMesh = {
+    morphTargetDictionary: { existing: 1 },
+    morphTargetInfluences: [0.1, 0.4],
+  };
+  const controller = new MorphTargetController(
+    { traverse: (callback) => { callback(firstMesh); callback(secondMesh); } },
+    {
+      partial: ['existing', 'missing'],
+      duplicated: ['existing', 'existing'],
+    },
+  );
+
+  assert.equal(controller.set('partial', 0.9), false);
+  assert.deepEqual(firstMesh.morphTargetInfluences, [0.25]);
+  assert.deepEqual(secondMesh.morphTargetInfluences, [0.1, 0.4]);
+  assert.equal(controller.values.has('partial'), false);
+
+  assert.equal(controller.set('duplicated', 0.7), true);
+  assert.deepEqual(firstMesh.morphTargetInfluences, [0.7]);
+  assert.deepEqual(secondMesh.morphTargetInfluences, [0.1, 0.7]);
 });
 
 test('animation controller cross-fades only clips present in the loaded model', () => {
