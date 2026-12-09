@@ -77,6 +77,8 @@ function makeProfileContext({ request, activeProfileId, profiles } = {}) {
     currentSessionId: 'old-conversation',
     sessions: [{ id: 'old-conversation', messages: [] }],
     serverConversationIds: new Set(['old-conversation']),
+    chatDrafts: new Map(),
+    newChatDraft: '',
   };
   const dom = {
     profileControls: new Element(),
