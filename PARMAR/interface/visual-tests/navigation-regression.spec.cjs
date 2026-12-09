@@ -146,7 +146,7 @@ test('primary destinations, Settings, Customize, and Integrations retain their a
     'Research & tools',
     'Security & permissions',
     'Notifications',
-    'Integrations',
+    'Account, devices & connectivity',
     'Support & information',
   ]) {
     await expect(settingsGroups.filter({ hasText: group })).toHaveCount(1);

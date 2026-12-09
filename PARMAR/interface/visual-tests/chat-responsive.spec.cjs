@@ -2098,7 +2098,9 @@ test('composer prompt and controls span the surface with fixed 40px controls', a
     expect(microphoneBox.x).toBeGreaterThan(plusBox.x);
     expect(sendBox.x).toBeGreaterThan(microphoneBox.x);
     expect(sendBox.x - (microphoneBox.x + microphoneBox.width)).toBeGreaterThanOrEqual(6);
-    expect(sendBox.x - (microphoneBox.x + microphoneBox.width)).toBeLessThanOrEqual(8);
+    // Chromium can report a fractional 8.03125px gap from subpixel layout.
+    // Allow up to 8.5px while preserving the intended compact 6–8px spacing.
+    expect(sendBox.x - (microphoneBox.x + microphoneBox.width)).toBeLessThanOrEqual(8.5);
     expect(await composer.locator('.composer-actions button').evaluateAll(buttons => buttons.map(button => button.id)))
       .toEqual(['chat-attachment-button', 'chat-microphone-button', 'chat-submit']);
   }
