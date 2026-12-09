@@ -522,22 +522,42 @@ class PARMARHomeSpatialRuntime {
     this.raycaster = new THREE.Raycaster();
     this.selectionPanel = document.createElement('div');
     this.selectionPanel.className = 'home-spatial-readout';
-    this.selectionPanel.setAttribute('role', 'status');
+    this.selectionPanel.setAttribute('role', 'region');
+    this.selectionPanel.setAttribute('aria-label', 'Selected PARMAR system node details');
     this.selectionPanel.setAttribute('aria-live', 'polite');
     this.selectionPanel.style.cssText = [
       'position:absolute', 'top:10px', 'left:10px', 'z-index:4',
-      'display:none', 'grid-template-columns:minmax(0,1fr)', 'gap:4px',
-      'width:min(210px,68%)', 'padding:10px 12px',
-      'border:1px solid rgba(128,199,239,.32)', 'border-radius:12px',
-      'background:rgba(5,13,23,.88)', 'backdrop-filter:blur(14px)',
-      'box-shadow:0 8px 26px rgba(0,0,0,.28)', 'color:#e7f5ff',
-      'font:500 12px/1.4 system-ui,sans-serif', 'pointer-events:none',
+      'display:none', 'grid-template-columns:minmax(0,1fr)', 'gap:6px',
+      'width:min(260px,calc(100% - 20px))', 'max-height:calc(100% - 20px)', 'overflow:auto',
+      'padding:12px 14px', 'border:1px solid rgba(128,199,239,.38)', 'border-radius:14px',
+      'background:rgba(5,13,23,.94)', 'backdrop-filter:blur(16px)',
+      'box-shadow:0 12px 32px rgba(0,0,0,.34)', 'color:#e7f5ff',
+      'font:500 12px/1.5 system-ui,sans-serif', 'pointer-events:auto',
     ].join(';');
     this.readoutTitle = document.createElement('span');
     this.readoutTitle.style.cssText = 'color:#8fcff2;font-size:10px;letter-spacing:.12em;text-transform:uppercase';
     this.readoutValue = document.createElement('strong');
-    this.readoutValue.style.cssText = 'font-size:13px;font-weight:600;overflow-wrap:anywhere';
-    this.selectionPanel.append(this.readoutTitle, this.readoutValue);
+    this.readoutValue.style.cssText = 'font-size:14px;font-weight:650;overflow-wrap:anywhere';
+    this.readoutDescription = document.createElement('p');
+    this.readoutDescription.style.cssText = 'margin:2px 0;color:rgba(225,239,250,.82);font-size:12px;line-height:1.5';
+    this.readoutSource = document.createElement('span');
+    this.readoutSource.style.cssText = 'color:#9bb5c8;font-size:10px;letter-spacing:.04em';
+    this.readoutAction = document.createElement('button');
+    this.readoutAction.type = 'button';
+    this.readoutAction.textContent = 'Open System Status';
+    this.readoutAction.setAttribute('aria-label', 'Open the PARMAR System Status page');
+    this.readoutAction.style.cssText = [
+      'justify-self:start', 'margin-top:3px', 'padding:7px 10px',
+      'border:1px solid rgba(143,207,242,.42)', 'border-radius:9px',
+      'background:rgba(36,74,98,.42)', 'color:#e7f5ff',
+      'font:600 11px/1.3 system-ui,sans-serif', 'cursor:pointer',
+    ].join(';');
+    this.readoutAction.addEventListener('click', () => {
+      document.querySelector('.nav-item[data-section="system"]')?.click();
+    });
+    this.selectionPanel.append(
+      this.readoutTitle, this.readoutValue, this.readoutDescription, this.readoutSource, this.readoutAction,
+    );
     this.host.append(this.selectionPanel);
 
     const definitions = [
@@ -578,6 +598,9 @@ class PARMARHomeSpatialRuntime {
     const definition = this.nodeReadouts[id];
     if (!definition || !this.selectionPanel) return false;
     const source = document.querySelector(definition.selector);
+    const statusItem = source?.closest('.system-status-item');
+    const description = statusItem?.querySelector('p')?.textContent?.trim()
+      || 'No description is available in System Status.';
     const value = source?.textContent?.trim() || 'Unavailable';
     this.selectedNodeId = id;
     for (const node of this.nodeMeshes) {
@@ -587,6 +610,8 @@ class PARMARHomeSpatialRuntime {
     }
     this.readoutTitle.textContent = definition.label;
     this.readoutValue.textContent = value;
+    this.readoutDescription.textContent = description;
+    this.readoutSource.textContent = 'Source: PARMAR System Status';
     this.selectionPanel.style.display = 'grid';
     this.host.dataset.spatialSelectedNode = id;
     this.host.dispatchEvent(new CustomEvent('parmar-home-spatial-node-selected', {
