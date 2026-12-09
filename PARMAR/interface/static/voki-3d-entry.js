@@ -569,6 +569,7 @@ class PARMARHomeSpatialRuntime {
       '.home-spatial-node-controls{position:absolute;z-index:4;left:50%;bottom:10px;transform:translateX(-50%);display:flex;flex-wrap:wrap;justify-content:center;gap:6px;width:calc(100% - 20px);pointer-events:auto}',
       '.home-spatial-node-control{min-height:34px;padding:7px 10px;border:1px solid rgba(143,207,242,.38);border-radius:999px;background:rgba(5,13,23,.88);color:#e7f5ff;font:600 11px/1.2 system-ui,sans-serif;cursor:pointer;backdrop-filter:blur(12px)}',
       '.home-spatial-node-control[aria-pressed="true"]{border-color:#9bdcff;background:rgba(34,83,112,.94);box-shadow:0 0 0 1px rgba(155,220,255,.2)}',
+      '.home-spatial-node-control::after{content:attr(data-status-glyph);display:inline-block;margin-left:6px;font-size:9px;vertical-align:1px}',
       '.home-spatial-node-control:focus-visible,.home-spatial-readout button:focus-visible{outline:3px solid #f2c58e;outline-offset:3px}',
       '@media(max-width:420px){.home-spatial-node-controls{gap:4px}.home-spatial-node-control{min-height:32px;padding:6px 8px;font-size:10px}}',
     ].join('');
@@ -602,6 +603,8 @@ class PARMARHomeSpatialRuntime {
       );
       halo.position.copy(node.position);
       halo.userData.spatialNodeHalo = definition.id;
+      node.userData.baseColor = definition.color;
+      node.userData.haloMaterial = halo.material;
       this.core.add(node, halo);
       this.nodeMeshes.push(node);
       const readout = this.nodeReadouts[definition.id];
@@ -611,6 +614,8 @@ class PARMARHomeSpatialRuntime {
       control.textContent = readout.label;
       control.setAttribute('aria-label', `Show ${readout.label} system status details`);
       control.setAttribute('aria-pressed', 'false');
+      control.dataset.statusState = 'unknown';
+      control.dataset.statusGlyph = '?';
       control.addEventListener('click', () => this.selectNodeById(definition.id));
       this.nodeControlGroup.append(control);
       if (!this.nodeControls) this.nodeControls = new Map();
@@ -630,6 +635,53 @@ class PARMARHomeSpatialRuntime {
         this.readoutDescription.textContent = statusItem?.querySelector('p')?.textContent?.trim()
           || 'No description is available in System Status.';
       }
+    }
+    this.refreshNodeVisualStates();
+  }
+
+  refreshNodeVisualStates() {
+    const palette = {
+      active: { color: 0x62d6c4, glyph: '✓', label: 'active state' },
+      attention: { color: 0xe8bd78, glyph: '!', label: 'attention state' },
+      blocked: { color: 0xef8585, glyph: '×', label: 'blocked state' },
+      neutral: { color: 0x83bfe0, glyph: '·', label: 'neutral state' },
+      unknown: { color: 0x9aa9b8, glyph: '?', label: 'unknown state' },
+    };
+    for (const [id, definition] of Object.entries(this.nodeReadouts)) {
+      const raw = document.querySelector(definition.selector)?.textContent?.trim() || '';
+      const value = raw.toLowerCase();
+      let state = 'unknown';
+      if (!raw || /unavailable|not assessed|unknown|not configured/.test(value)) {
+        state = 'unknown';
+      } else if (/blocked|withheld|failed|rejected|denied|error/.test(value)) {
+        state = 'blocked';
+      } else if (/waiting for human|risk check|unverified|pending|restricted|disabled|offline|anonymous|local demo/.test(value)) {
+        state = 'attention';
+      } else if (id === 'lifecycle' && /^(idle|thinking|analyzing|listening|response safety|released|enforcement allowed|provider)$/.test(value)) {
+        state = value === 'idle' ? 'neutral' : 'active';
+      } else if (id === 'session' && /authenticated session/.test(value) && !/unverified/.test(value)) {
+        state = 'active';
+      } else if (id === 'aether' && /connected|running|ready|available/.test(value)) {
+        state = 'active';
+      } else if (id === 'provider') {
+        state = 'neutral';
+      } else {
+        state = 'neutral';
+      }
+      const visual = palette[state];
+      const node = this.nodeMeshes.find(item => item.userData.nodeId === id);
+      if (node) {
+        node.material.color.setHex(visual.color);
+        node.material.opacity = this.selectedNodeId === id ? 1 : state === 'attention' ? 0.9 : 0.78;
+        node.scale.setScalar(this.selectedNodeId === id ? 1.42 : state === 'attention' ? 1.12 : 1);
+        node.userData.statusState = state;
+        node.userData.haloMaterial?.color?.setHex(visual.color);
+        if (node.userData.haloMaterial) node.userData.haloMaterial.opacity = this.selectedNodeId === id ? 0.9 : 0.48;
+      }
+      const control = this.nodeControls?.get(id);
+      control?.setAttribute('data-status-state', state);
+      control?.setAttribute('data-status-glyph', visual.glyph);
+      control?.setAttribute('aria-label', `Show ${definition.label} system status details. Current value: ${raw || 'Unavailable'}. Visual classification: ${visual.label}.`);
     }
   }
 
@@ -657,11 +709,7 @@ class PARMARHomeSpatialRuntime {
       || 'No description is available in System Status.';
     const value = source?.textContent?.trim() || 'Unavailable';
     this.selectedNodeId = id;
-    for (const node of this.nodeMeshes) {
-      const selected = node.userData.nodeId === id;
-      node.scale.setScalar(selected ? 1.42 : 1);
-      node.material.opacity = selected ? 1 : 0.72;
-    }
+    this.refreshNodeVisualStates();
     for (const [nodeId, control] of this.nodeControls || []) {
       control.setAttribute('aria-pressed', String(nodeId === id));
     }
