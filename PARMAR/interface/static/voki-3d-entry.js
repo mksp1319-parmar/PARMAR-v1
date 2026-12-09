@@ -279,6 +279,29 @@ class VOKKI3DRuntime {
     };
   }
 
+  setLifecycleState(rawState) {
+    const allowed = new Set(['UNKNOWN','IDLE','LISTENING','THINKING','ANALYZING','RISK_CHECK','WAITING_FOR_HUMAN','ENFORCEMENT_ALLOWED','PROVIDER','RESPONSE_SAFETY','RELEASED','WITHHELD','PROVIDER_FAILED','BLOCKED']);
+    const candidate = String(rawState || 'UNKNOWN').toUpperCase();
+    this.lifecycleState = allowed.has(candidate) ? candidate : 'UNKNOWN';
+    const palettes = {
+      IDLE:[0x56c9ff,0xb5eaff,0x168ee8], LISTENING:[0x63e6d1,0xc4fff4,0x16b99b],
+      THINKING:[0x62b9ff,0xb5e2ff,0x167fda], ANALYZING:[0x7dbdff,0xd0e8ff,0x347fd1],
+      RISK_CHECK:[0xf0bd68,0xffe4ad,0xb87822], WAITING_FOR_HUMAN:[0xf0bd68,0xffe4ad,0xb87822],
+      ENFORCEMENT_ALLOWED:[0x83d8bd,0xd2fff0,0x299c78], PROVIDER:[0x62b9ff,0xb5e2ff,0x167fda],
+      RESPONSE_SAFETY:[0xf0bd68,0xffe4ad,0xb87822], RELEASED:[0x83e4d1,0xd6fff7,0x25b99a],
+      WITHHELD:[0xe18a91,0xffc9cd,0x9d3f4a], PROVIDER_FAILED:[0xe18a91,0xffc9cd,0x9d3f4a],
+      BLOCKED:[0xe18a91,0xffc9cd,0x9d3f4a], UNKNOWN:[0x91a8bd,0xc5d2df,0x506b83],
+    };
+    const colors = palettes[this.lifecycleState];
+    this.lifecycleMaterials?.cyan.color.setHex(colors[0]);
+    this.lifecycleMaterials?.pale.color.setHex(colors[1]);
+    this.lifecycleMaterials?.glow.color.setHex(colors[2]);
+    if (this.host) {
+      this.host.dataset.spatialLifecycle = this.lifecycleState;
+      this.host.dataset.spatialStateSource = 'parmar-voki-lifecycle';
+    }
+  }
+
   resize() {
     if (!this.renderer || !this.host) return;
     const width = Math.max(1, this.host.clientWidth);
@@ -351,6 +374,8 @@ class PARMARHomeSpatialRuntime {
     this.motionAllowed = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     this.isVisible = false;
     this.intersectionObserver = null;
+    this.lifecycleObserver = null;
+    this.lifecycleState = 'UNKNOWN';
     this.pointer = new THREE.Vector2(0, 0);
     this.onDocumentVisibilityChange = () => this.syncActivity();
     this.onPointerMove = (event) => {
@@ -387,6 +412,7 @@ class PARMARHomeSpatialRuntime {
       const cyan = new THREE.MeshBasicMaterial({ color: 0x56c9ff, transparent: true, opacity: 0.72, wireframe: true });
       const pale = new THREE.MeshBasicMaterial({ color: 0xb5eaff, transparent: true, opacity: 0.34, wireframe: true });
       const glow = new THREE.MeshBasicMaterial({ color: 0x168ee8, transparent: true, opacity: 0.12 });
+      this.lifecycleMaterials = { cyan, pale, glow };
       const shell = new THREE.Mesh(new THREE.IcosahedronGeometry(1.12, 2), cyan);
       const inner = new THREE.Mesh(new THREE.IcosahedronGeometry(0.72, 1), pale);
       const nucleus = new THREE.Mesh(new THREE.IcosahedronGeometry(0.34, 2), glow);
@@ -421,6 +447,9 @@ class PARMARHomeSpatialRuntime {
       this.core.add(this.particles);
 
       this.host.addEventListener('pointermove', this.onPointerMove, { passive: true });
+      this.lifecycleObserver = new MutationObserver(() => this.setLifecycleState(document.body.dataset.vokiState || 'UNKNOWN'));
+      this.lifecycleObserver.observe(document.body, { attributes: true, attributeFilter: ['data-voki-state'] });
+      this.setLifecycleState(document.body.dataset.vokiState || 'UNKNOWN');
       this.resizeObserver = new ResizeObserver(() => this.resize());
       this.resizeObserver.observe(this.host);
       if ('IntersectionObserver' in window) {
@@ -472,6 +501,7 @@ class PARMARHomeSpatialRuntime {
     cancelAnimationFrame(this.frame);
     this.resizeObserver?.disconnect();
     this.intersectionObserver?.disconnect();
+    this.lifecycleObserver?.disconnect();
     document.removeEventListener('visibilitychange', this.onDocumentVisibilityChange);
     this.host?.removeEventListener('pointermove', this.onPointerMove);
     this.renderer?.dispose();
