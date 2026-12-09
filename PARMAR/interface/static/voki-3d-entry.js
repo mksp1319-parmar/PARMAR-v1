@@ -134,6 +134,10 @@ class VOKKI3DRuntime {
     model.position.set(-center.x * scale, -bounds.min.y * scale, -center.z * scale);
 
     const mixer = new THREE.AnimationMixer(model);
+    const expression = new Characters.ExpressionController(model, {
+      expressions: manifest.expressions,
+      gaze: manifest.gaze,
+    });
     const record = {
       manifest,
       gltf,
@@ -142,16 +146,8 @@ class VOKKI3DRuntime {
         clips: gltf.animations,
         mappings: manifest.animations,
       }),
-      expression: new Characters.ExpressionController(model, {
-        expressions: manifest.expressions,
-        gaze: manifest.gaze,
-      }),
-      blink: new Characters.BlinkController({
-        expression: new Characters.ExpressionController(model, {
-          expressions: manifest.expressions,
-          gaze: manifest.gaze,
-        }),
-      }),
+      expression,
+      blink: new Characters.BlinkController({ expression }),
       viseme: new Characters.VisemeController(model, manifest.visemes),
     };
     this.records.set(id, record);
