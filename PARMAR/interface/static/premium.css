@@ -3607,3 +3607,60 @@ textarea::placeholder {
     display: none;
   }
 }
+
+
+/* Lightweight spatial intelligence visualization, restricted to the mobile Home hero. */
+@media (max-width: 640px) {
+  body[data-active-section="home"] .home-voki-presence::after {
+    position: absolute;
+    z-index: 0;
+    inset: 12% 9% 4%;
+    border: 1px solid transparent;
+    border-top-color: rgba(108, 210, 255, .78);
+    border-right-color: rgba(108, 210, 255, .28);
+    border-bottom-color: rgba(108, 210, 255, .12);
+    border-left-color: rgba(108, 210, 255, .42);
+    border-radius: 50%;
+    content: "";
+    pointer-events: none;
+    transform: rotateX(68deg) rotateZ(-18deg);
+    box-shadow: 0 0 14px rgba(64, 173, 255, .22), inset 0 0 14px rgba(64, 173, 255, .08);
+    animation: parmar-home-orbit 18s linear infinite;
+  }
+
+  body[data-active-section="home"] .home-voki-halo-outer {
+    animation: parmar-home-breathe 5.5s ease-in-out infinite;
+  }
+
+  body[data-active-section="home"] .home-voki-halo-inner {
+    animation: parmar-home-breathe 5.5s ease-in-out -2.75s infinite;
+  }
+
+  body[data-active-section="home"] .home-voki-presence > img {
+    position: relative;
+    z-index: 2;
+  }
+
+  body[data-active-section="home"] .home-hero-date,
+  body[data-active-section="home"] .home-quick-actions {
+    box-shadow: 0 0 0 1px rgba(95, 178, 231, .035), 0 12px 28px rgba(0, 0, 0, .22);
+  }
+}
+
+@keyframes parmar-home-orbit {
+  from { transform: rotateX(68deg) rotateZ(-18deg); }
+  to { transform: rotateX(68deg) rotateZ(342deg); }
+}
+
+@keyframes parmar-home-breathe {
+  0%, 100% { opacity: .42; transform: scale(.97); }
+  50% { opacity: .9; transform: scale(1.035); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body[data-active-section="home"] .home-voki-presence::after,
+  body[data-active-section="home"] .home-voki-halo-outer,
+  body[data-active-section="home"] .home-voki-halo-inner {
+    animation: none !important;
+  }
+}
