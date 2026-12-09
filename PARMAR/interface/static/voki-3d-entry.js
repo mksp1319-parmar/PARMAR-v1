@@ -385,10 +385,22 @@ class PARMARHomeSpatialRuntime {
     this.pointerDownPoint = null;
     this.nodeMeshes = [];
     this.nodeReadouts = {
-      lifecycle: { label: 'Lifecycle', selector: '#system-lifecycle-value' },
-      provider: { label: 'Provider', selector: '#system-provider-value' },
-      session: { label: 'Session', selector: '#system-session-value' },
-      aether: { label: 'AETHER', selector: '#system-aether-value' },
+      lifecycle: {
+        label: 'Lifecycle', selector: '#system-lifecycle-value',
+        actionLabel: 'Open System Status', destination: { section: 'system' },
+      },
+      provider: {
+        label: 'Provider', selector: '#system-provider-value',
+        actionLabel: 'Open Network & Offline', destination: { settingsCategory: 'network-offline' },
+      },
+      session: {
+        label: 'Session', selector: '#system-session-value',
+        actionLabel: 'Open Security Settings', destination: { settingsCategory: 'security' },
+      },
+      aether: {
+        label: 'AETHER', selector: '#system-aether-value',
+        actionLabel: 'Open AETHER', destination: { section: 'aether' },
+      },
     };
     this.selectedNodeId = null;
     this.selectionPanel = null;
@@ -557,7 +569,10 @@ class PARMARHomeSpatialRuntime {
       'font:600 11px/1.3 system-ui,sans-serif', 'cursor:pointer',
     ].join(';');
     this.readoutAction.addEventListener('click', () => {
-      document.querySelector('.nav-item[data-section="system"]')?.click();
+      if (!this.navigateToNodeDestination(this.selectedNodeId)) {
+        this.readoutSource.textContent = 'Destination unavailable in this build.';
+        this.readoutAction.disabled = true;
+      }
     });
     this.selectionPanel.append(
       this.readoutTitle, this.readoutValue, this.readoutDescription, this.readoutSource, this.readoutAction,
@@ -700,6 +715,39 @@ class PARMARHomeSpatialRuntime {
     return this.selectNodeById(hit.userData.nodeId);
   }
 
+  getNodeDestinationControls(id) {
+    const definition = this.nodeReadouts[id];
+    if (!definition?.destination) return null;
+    if (definition.destination.settingsCategory) {
+      return {
+        sectionButton: document.querySelector('.nav-item[data-section="settings"]'),
+        categoryButton: document.getElementById(`settings-tab-${definition.destination.settingsCategory}`),
+      };
+    }
+    return {
+      sectionButton: document.querySelector(`.nav-item[data-section="${definition.destination.section}"]`),
+      categoryButton: null,
+    };
+  }
+
+  navigateToNodeDestination(id) {
+    const definition = this.nodeReadouts[id];
+    const controls = this.getNodeDestinationControls(id);
+    if (!definition || !controls?.sectionButton || (definition.destination.settingsCategory && !controls.categoryButton)) {
+      return false;
+    }
+    controls.sectionButton.click();
+    if (controls.categoryButton) controls.categoryButton.click();
+    const destination = definition.destination.settingsCategory
+      ? `settings:${definition.destination.settingsCategory}`
+      : definition.destination.section;
+    this.host.dataset.spatialNavigationTarget = destination;
+    this.host.dispatchEvent(new CustomEvent('parmar-home-spatial-node-navigation', {
+      bubbles: true, detail: { id, label: definition.label, destination },
+    }));
+    return true;
+  }
+
   selectNodeById(id) {
     const definition = this.nodeReadouts[id];
     if (!definition || !this.selectionPanel) return false;
@@ -718,6 +766,11 @@ class PARMARHomeSpatialRuntime {
     this.readoutValue.textContent = value;
     this.readoutDescription.textContent = description;
     this.readoutSource.textContent = 'Source: PARMAR System Status';
+    this.readoutAction.textContent = definition.actionLabel;
+    this.readoutAction.setAttribute('aria-label', `${definition.actionLabel} for ${definition.label}`);
+    this.readoutAction.disabled = !this.getNodeDestinationControls(id)?.sectionButton
+      || Boolean(definition.destination.settingsCategory && !this.getNodeDestinationControls(id)?.categoryButton);
+    this.readoutAction.hidden = this.readoutAction.disabled;
     this.selectionPanel.style.display = 'grid';
     this.host.dataset.spatialSelectedNode = id;
     this.host.dispatchEvent(new CustomEvent('parmar-home-spatial-node-selected', {
