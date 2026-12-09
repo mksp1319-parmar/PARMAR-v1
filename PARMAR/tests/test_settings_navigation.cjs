@@ -126,7 +126,7 @@ test('Settings categories map to dedicated detail-page panels accessibly', () =>
   }
   assert.ok(panels.every((panel) => panel.hidden));
   const categoryMarkup = html.match(/<nav\b(?=[^>]*\bid="settings-category-nav")(?=[^>]*\baria-label="Settings categories")[^>]*>[\s\S]*?<\/nav>/)?.[0] || '';
-  assert.equal((categoryMarkup.match(/class="settings-category-icon"[^>]*><svg /g) || []).length, categories.length);
+  assert.equal((categoryMarkup.match(/class="[^"]*\bsettings-category-icon\b[^"]*"[^>]*><svg /g) || []).length, categories.length);
   assert.match(html, /id="settings-home-view"/);
   assert.match(html, /id="settings-detail-view"[^>]*hidden/);
   assert.match(html, /id="settings-back-button"[^>]*aria-label="Back to Settings" title="Back to Settings"/);
