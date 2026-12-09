@@ -5,12 +5,11 @@
 })(typeof globalThis === 'object' ? globalThis : this, function () {
   const DEFAULT_VOKKI_IDENTITY = Object.freeze({
     id: 'vokki-local-default',
-    kind: 'local-default',
-    source: 'provided-reference',
-    reference: 'Vokki-screen.png',
-    sourceAsset: 'Vokki.png',
-    sourceSha256: '11251171bb22a55749ba8f396f5a44e755bdeb7fdec752633a126e0855e096d4',
-    asset: '/static/assets/voki/Vokki-screen.png',
+    kind: '3d-character',
+    source: 'local-character-catalog',
+    reference: 'characters.json',
+    sourceAsset: 'riven/RIVEN.glb',
+    asset: '/static/assets/voki/riven/RIVEN.glb',
   });
   const lifecycleExpressions = Object.freeze({
     UNKNOWN: 'unavailable',
@@ -28,6 +27,49 @@
     PROVIDER_FAILED: 'recovery',
     BLOCKED: 'cautious',
   });
+  let selectedCharacterId = 'riven';
+  let sharedRuntime = null;
+  let sharedRuntimeStartPromise = null;
+
+  function activateSharedRuntime(host, canvas, characterId) {
+    if (sharedRuntimeStartPromise) {
+      return sharedRuntimeStartPromise.then((runtime) => {
+        if (!runtime) return null;
+        if (runtime.host === host) runtime.resume();
+        else if (!runtime.attachHost(host)) return null;
+        return runtime;
+      });
+    }
+
+    if (sharedRuntime) {
+      if (sharedRuntime.host === host) sharedRuntime.resume();
+      else if (!sharedRuntime.attachHost(host)) return Promise.resolve(null);
+      return Promise.resolve(sharedRuntime);
+    }
+
+    if (!globalThis.PARMARVOKKI3D?.VOKKI3DRuntime) return Promise.resolve(null);
+    const runtime = new globalThis.PARMARVOKKI3D.VOKKI3DRuntime({
+      host,
+      canvas,
+      characterId,
+    });
+    sharedRuntime = runtime;
+    const startPromise = runtime.start().then((started) => {
+      if (started) return runtime;
+      if (sharedRuntime === runtime) sharedRuntime = null;
+      return null;
+    }).catch((error) => {
+      if (sharedRuntime === runtime) sharedRuntime = null;
+      throw error;
+    }).finally(() => {
+      if (sharedRuntimeStartPromise === startPromise) sharedRuntimeStartPromise = null;
+    });
+    sharedRuntimeStartPromise = startPromise;
+    return startPromise.then((activeRuntime) => {
+      if (!activeRuntime || activeRuntime.host === host || activeRuntime.attachHost(host)) return activeRuntime;
+      return null;
+    });
+  }
 
   function resolveIdentity() {
     return DEFAULT_VOKKI_IDENTITY;
@@ -41,54 +83,115 @@
       this.root = element;
       this.identity = resolveIdentity();
       this.lifecycle = 'UNKNOWN';
+      this.runtime3D = null;
+      this.startPromise = null;
+      this.isVisible = !('IntersectionObserver' in globalThis);
       this.initialize();
     }
 
     initialize() {
       this.root.dataset.avatarIdentity = this.identity.id;
-      this.root.dataset.avatarKind = this.identity.kind;
-      this.defaultImage = this.root.querySelector('[data-voki-default-image]');
-      if (this.defaultImage) {
-        this.defaultImage.src = this.identity.asset;
-        this.defaultImage.hidden = false;
-        this.root.dataset.avatarAppearance = 'reference-default';
-      }
+      this.root.dataset.avatarKind = 'loading';
+      this.root.dataset.avatarAppearance = 'loading';
+      this.status = this.root.querySelector('[data-voki-3d-status]');
+      this.setStatus('loading', 'Preparing local 3D character…');
       this.setLifecycle('UNKNOWN');
-      this.startDesktop3D();
+      if ('IntersectionObserver' in globalThis) {
+        this.visibilityObserver = new IntersectionObserver((entries) => {
+          this.isVisible = entries.some((entry) => entry.isIntersecting);
+          if (this.isVisible) this.startDesktop3D();
+          else this.stopDesktop3D();
+        });
+        this.visibilityObserver.observe(this.root);
+      } else {
+        this.startDesktop3D();
+      }
     }
 
-    async startDesktop3D() {
-      if (!globalThis.PARMARVOKKI3D?.VOKKI3DRuntime || !this.root.matches('[data-voki-avatar-host]')) return false;
+    startDesktop3D() {
+      if (this.runtime3D) {
+        const resumed = this.runtime3D.host === this.root
+          ? this.runtime3D.resume()
+          : this.runtime3D.attachHost(this.root);
+        return Promise.resolve(resumed);
+      }
+      if (this.startPromise) return this.startPromise;
+      if (!globalThis.PARMARVOKKI3D?.VOKKI3DRuntime
+        || !this.root.matches?.('[data-voki-avatar-host]')) {
+        this.root.dataset.avatar3dStatus = 'unavailable';
+        this.setStatus('unavailable', 'The local 3D character renderer is unavailable.');
+        return Promise.resolve(false);
+      }
       const canvas = this.root.querySelector('[data-voki-3d-canvas]');
-      if (!canvas) return false;
-      this.runtime3D = new globalThis.PARMARVOKKI3D.VOKKI3DRuntime({ host: this.root, canvas });
-      const started = await this.runtime3D.start();
-      if (started) {
-        this.runtime3D.setExpression(lifecycleExpressions[this.lifecycle]);
-        const available = this.runtime3D.registry?.list?.().map(({ id, name }) => ({ id, name })) || [];
+      if (!canvas) {
+        this.root.dataset.avatar3dStatus = 'unavailable';
+        this.setStatus('unavailable', 'The 3D character presentation could not be created.');
+        return Promise.resolve(false);
+      }
+      const start = activateSharedRuntime(this.root, canvas, selectedCharacterId).then((runtime) => {
+        if (!runtime || runtime.disposed) {
+          this.root.dataset.avatar3dStatus = 'unavailable';
+          this.setStatus('unavailable', 'The local 3D character could not be rendered on this device.');
+          return false;
+        }
+        if (!this.isVisible) {
+          if (runtime.host === this.root) runtime.pause();
+          return false;
+        }
+        this.runtime3D = runtime;
+        if (runtime.host !== this.root) return false;
+        selectedCharacterId = runtime.primarySpeakerId || selectedCharacterId;
+        runtime.setExpression(lifecycleExpressions[this.lifecycle]);
+        this.root.dataset.avatar3dStatus = 'ready';
+        this.setStatus('ready', '');
+        const available = runtime.registry?.list?.().map(({ id, name }) => ({ id, name })) || [];
         this.root.dispatchEvent(new CustomEvent('voki:characters-ready', {
           bubbles: true, detail: { available },
         }));
-      }
-      return started;
+        return true;
+      }).catch((error) => {
+        this.root.dataset.avatar3dStatus = 'unavailable';
+        this.setStatus('unavailable', 'The local 3D character could not be loaded. Try opening VOKKI again.');
+        console.error('VOKKI 3D character initialization failed.', error);
+        return false;
+      }).finally(() => {
+        if (this.startPromise === start) this.startPromise = null;
+      });
+      this.startPromise = start;
+      return start;
     }
 
-    setActiveCharacter(name) {
+    stopDesktop3D() {
+      const runtime = this.runtime3D
+        || (sharedRuntime?.host === this.root ? sharedRuntime : null);
+      if (!runtime) return;
+      this.runtime3D = null;
+      this.root.dataset.avatar3dStatus = 'idle';
+      this.setStatus('idle', '3D presentation paused while off screen.');
+      if (runtime.host === this.root) runtime.pause();
+    }
+
+    setStatus(state, message) {
+      if (!this.status) return;
+      this.status.dataset.state = state;
+      this.status.textContent = message;
+      this.status.hidden = state === 'ready';
+    }
+
+    async setActiveCharacter(name) {
       const id = String(name || '').trim().toLowerCase();
       if (!id) return false;
-      return this.runtime3D?.selectCharacter(id) || false;
+      const selected = await (this.runtime3D?.selectCharacter(id) || false);
+      if (selected) selectedCharacterId = id;
+      return selected;
     }
 
     setIdentity() {
       this.identity = resolveIdentity();
       this.root.dataset.avatarIdentity = this.identity.id;
       const activeCharacter = this.runtime3D?.primarySpeakerId;
-      this.root.dataset.avatarKind = activeCharacter ? `${activeCharacter}-3d` : this.identity.kind;
-      if (this.defaultImage) {
-        this.defaultImage.src = this.identity.asset;
-        this.defaultImage.hidden = false;
-        this.root.dataset.avatarAppearance = activeCharacter ? `${activeCharacter}-3d` : 'reference-default';
-      }
+      this.root.dataset.avatarKind = activeCharacter ? `${activeCharacter}-3d` : 'loading';
+      this.root.dataset.avatarAppearance = activeCharacter ? `${activeCharacter}-3d` : 'loading';
       return this.identity;
     }
 
@@ -103,6 +206,11 @@
       this.root.setAttribute('aria-label', `VOKKI visual identity, ${expression.replaceAll('-', ' ')}`);
       this.runtime3D?.setExpression(expression);
       return expression;
+    }
+
+    dispose() {
+      this.visibilityObserver?.disconnect();
+      this.stopDesktop3D();
     }
   }
 

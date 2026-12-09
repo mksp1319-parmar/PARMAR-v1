@@ -2325,7 +2325,7 @@ function syncWorkspaceAccessibility(activeSide = null) {
     const compact = isCompactPanelViewport(side);
     const visible = compact
       ? active && side === activeSide
-      : !active && ['opening', 'open'].includes(workspacePanels[side]);
+      : side === 'left' || ['opening', 'open'].includes(workspacePanels[side]);
     panel.inert = !visible;
     panel.setAttribute('aria-hidden', String(!visible));
     if (compact && visible) {
@@ -2688,6 +2688,8 @@ function selectSection(sectionName, navKey = sectionName) {
       ? button.dataset.navKey === navKey
       : button.dataset.section === sectionName;
     button.classList.toggle('active', active);
+    if (active) button.setAttribute('aria-current', 'page');
+    else button.removeAttribute('aria-current');
   });
 
   dom.views.forEach((view) => {
@@ -6749,7 +6751,34 @@ function renderProviderInventory(providers, selectedProvider, reachability) {
   dom.settingsProviderList.replaceChildren(...items);
 }
 
+function initializeHomeMotion() {
+  if (document.body.dataset.homeMotion) return;
+  const targets = [...document.querySelectorAll('#section-home [data-home-reveal]')];
+  if (!targets.length) return;
+
+  const revealAll = () => {
+    for (const target of targets) target.dataset.homeReveal = 'visible';
+    document.body.dataset.homeMotion = 'complete';
+  };
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    || !('IntersectionObserver' in window)) {
+    revealAll();
+    return;
+  }
+
+  document.body.dataset.homeMotion = 'ready';
+  const observer = new IntersectionObserver((entries) => {
+    for (const entry of entries) {
+      if (!entry.isIntersecting) continue;
+      entry.target.dataset.homeReveal = 'visible';
+      observer.unobserve(entry.target);
+    }
+  }, { threshold: 0.12, rootMargin: '0px 0px -24px 0px' });
+  for (const target of targets) observer.observe(target);
+}
+
 function initialize() {
+  initializeHomeMotion();
   state.currentSessionId = null;
   state.chatHistoryCompactViewport = isCompactChatHistoryViewport();
   setChatHistoryOpen(!state.chatHistoryCompactViewport);

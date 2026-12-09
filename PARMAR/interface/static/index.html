@@ -9,6 +9,7 @@
     <link rel="stylesheet" href="/static/premium.css" />
     <link rel="stylesheet" href="/static/design-system.css" />
     <link rel="stylesheet" href="/static/chat-redesign.css" />
+    <link rel="stylesheet" href="/static/home-experience.css" />
   </head>
   <body data-state="UNKNOWN" data-active-section="home" data-theme="midnight" data-animation="normal" data-voki-state="UNKNOWN" data-left-panel-state="closed" data-right-panel-state="closed" data-gesture-state="idle">
     <div class="app-shell">
@@ -32,13 +33,13 @@
           <button class="nav-item" data-section="voki" data-primary-navigation="voki" aria-label="VOKKI" title="VOKKI"><span class="nav-mark nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.25" /><path d="m8 9 4 6 4-6" /></svg></span><span>VOKKI</span></button>
           <button class="nav-item" data-section="aether" data-primary-navigation="aether" aria-label="AETHER" title="AETHER"><span class="nav-mark nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="1.5" /><path d="M4 9h16M7 7h.01M10 7h.01" /></svg></span><span>AETHER</span></button>
           <button class="nav-item" data-section="marketplace" data-primary-navigation="marketplace" aria-label="Marketplace" title="Marketplace"><span class="nav-mark nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8.5 5.25v5.5M15.5 5.25v5.5M7 10.75h10v2.5A5 5 0 0 1 12 18.25v2M7 7.25h10" /></svg></span><span>Marketplace</span></button>
-          <button class="nav-item" data-section="learning" data-nav-key="learning" data-primary-navigation="learning" aria-label="Learning Workspace" title="Learning Workspace"><span class="nav-mark nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m3 8 9-4 9 4-9 4-9-4Zm3 2v6c3 3 9 3 12 0v-6" /></svg></span><span>Learning Workspace</span></button>
+          <button class="nav-item auth-logout-btn sidebar-logout" id="logout-btn" type="button" data-primary-navigation="logout" aria-label="Logout" title="Logout" hidden><span class="nav-mark nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M10 5H5v14h5M14 8l4 4-4 4M18 12H9" /></svg></span><span>Logout</span></button>
         </nav>
 
         <details class="sidebar-workspaces" id="sidebar-workspaces">
           <summary class="sidebar-section-label">More workspaces</summary>
           <div class="sidebar-modules">
-            <button class="nav-item" data-section="core" data-nav-key="core" aria-label="Decision review" title="Decision review" data-home-focus="request"><span class="nav-mark nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.25" /><circle cx="12" cy="12" r="4.75" /><circle cx="12" cy="12" r="1.25" /></svg></span><span>Decision review</span></button>
+            <button class="nav-item" data-section="learning" data-nav-key="learning" aria-label="Learning Workspace" title="Learning Workspace"><span class="nav-mark nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m3 8 9-4 9 4-9 4-9-4Zm3 2v6c3 3 9 3 12 0v-6" /></svg></span><span>Learning Workspace</span></button>
             <button class="nav-item" data-section="safety" aria-label="Risk &amp; Safety" title="Risk &amp; Safety"><span class="nav-mark nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3.75 19 6.5v5.1c0 4.1-2.9 7-7 8.65-4.1-1.65-7-4.55-7-8.65V6.5l7-2.75Z" /><path d="m9 12 2 2 4-4" /></svg></span><span>Risk &amp; Safety</span></button>
             <button class="nav-item" data-section="simulator" aria-label="Simulation" title="Simulation"><span class="nav-mark nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5.25 7.25A2.25 2.25 0 0 1 7.5 5h9A2.25 2.25 0 0 1 18.75 7.25v9.5A2.25 2.25 0 0 1 16.5 19h-9a2.25 2.25 0 0 1-2.25-2.25Z" /><path d="m10 9 5 3-5 3Z" /></svg></span><span>Simulation</span></button>
             <button class="nav-item" data-section="memory" aria-label="Memory" title="Memory"><span class="nav-mark nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6.25 5.5A1.75 1.75 0 0 1 8 3.75h10v16.5H8a1.75 1.75 0 0 1-1.75-1.75Z" /><path d="M6.25 17.25A2.75 2.75 0 0 1 9 14.5h9M10 8h4" /></svg></span><span>Memory</span></button>
@@ -65,9 +66,6 @@
           <ul class="history-list" id="history-list"></ul>
           <div class="authority-note"><span class="authority-dot"></span><span>Human authority<br /><strong>Always retained</strong></span></div>
         </div>
-        <div class="sidebar-footer">
-          <button class="new-session-btn auth-logout-btn sidebar-logout" id="logout-btn" type="button" data-primary-navigation="logout" aria-label="Logout" title="Logout" hidden><span class="nav-mark nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M10 5H5v14h5M14 8l4 4-4 4M18 12H9" /></svg></span><span>Logout</span></button>
-        </div>
       </aside>
 
       <div class="main-panel">
@@ -93,9 +91,6 @@
             <div class="human-pill"><span class="human-mark" aria-hidden="true">+</span> Human in control</div>
           </div>
           <nav class="capability-toolbar" role="toolbar" aria-label="PARMAR capabilities">
-            <button class="capability-button" type="button" data-discovery-target="news" aria-controls="discovery-panel" aria-expanded="false" title="Live news feed not connected">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5.5h14v13H5zM8 9h8M8 12h8M8 15h4" /></svg><span>News</span><span class="capability-unavailable">Unavailable</span>
-            </button>
             <button class="capability-button capability-unavailable-action" type="button" disabled aria-describedby="files-unavailable" title="Files are unavailable">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.75h8l4 4v12.5H6zM14 3.75v4h4" /><path d="M9 13h6M9 16h6" /></svg><span>Files</span><span class="capability-unavailable">Unavailable</span>
             </button>
@@ -127,40 +122,42 @@
         </header>
 
         <main class="workspace">
-          <section class="section-view active home-command-center" data-section="home" id="section-home" aria-labelledby="home-title">
-            <section class="home-hero" aria-labelledby="home-title">
-              <div class="home-hero-copy">
-                <span class="home-kicker"><span class="home-kicker-mark" aria-hidden="true"></span> PARMAR / YOUR PERSONAL AI</span>
-                <h1 id="home-title">A brighter future,<br /><em>built together.</em></h1>
-                <p>PARMAR is here — to help you think, plan, create, and protect.</p>
-                <p class="home-hero-motto">“Better decisions. Safer actions.<br />A brighter tomorrow.”</p>
-                <button class="home-voki-action" type="button" data-section="voki" aria-label="Talk with VOKKI">
-                  <span class="home-action-mic" aria-hidden="true">◉</span><span><strong>Talk to VOKKI</strong><small>Human authority always retained</small></span><span aria-hidden="true">↗</span>
-                </button>
+          <section class="section-view active home-command-center home-experience" data-section="home" id="section-home" aria-labelledby="home-title">
+            <header class="home-masthead" data-home-reveal>
+              <div class="home-wordmark-lockup"><span class="home-orbit-mark" aria-hidden="true">P</span><span>PARMAR <small>PERSONAL INTELLIGENCE</small></span></div>
+              <div class="home-time-lockup"><span id="home-date">Your local date</span><time id="home-clock" aria-live="off">--:--</time></div>
+              <div class="home-authority-lockup"><span class="home-authority-signal" aria-hidden="true"></span><span>HUMAN AUTHORITY</span><strong id="home-readiness-state">NOT YET ASSESSED</strong></div>
+            </header>
+
+            <section class="home-world" aria-labelledby="home-title">
+              <div class="home-world-field" aria-hidden="true"><span class="home-world-ring home-world-ring-one"></span><span class="home-world-ring home-world-ring-two"></span><span class="home-world-grid"></span></div>
+              <div class="home-world-copy">
+                <span class="home-kicker" data-home-reveal><span class="home-kicker-mark" aria-hidden="true"></span> A SPACE FOR BETTER DECISIONS</span>
+                <h1 id="home-title" data-home-reveal>Think clearly.<br /><em>Move with intention.</em></h1>
+                <p data-home-reveal>Bring the question. Keep the final say.</p>
+                <div class="home-world-actions" data-home-reveal>
+                  <button class="home-voki-action" type="button" data-section="voki" aria-label="Talk with VOKKI">
+                    <span class="home-action-mic" aria-hidden="true">◉</span><span><strong>Enter VOKKI</strong><small id="home-voki-status">STATE UNAVAILABLE</small></span><span aria-hidden="true">↗</span>
+                  </button>
+                  <button class="home-action" type="button" data-action="new-chat"><span aria-hidden="true">＋</span> Start a conversation</button>
+                </div>
               </div>
-              <div class="home-voki-presence" data-voki-home-avatar data-expression="unavailable" data-lifecycle-state="UNKNOWN" role="img" aria-label="VOKKI, PARMAR’s canonical default avatar">
+
+              <div class="home-voki-presence" data-voki-home-avatar data-voki-avatar-host data-expression="unavailable" data-lifecycle-state="UNKNOWN" data-avatar-kind="loading" role="region" aria-label="VOKKI character presence">
                 <span class="home-voki-halo home-voki-halo-outer" aria-hidden="true"></span>
                 <span class="home-voki-halo home-voki-halo-inner" aria-hidden="true"></span>
-                <img class="home-voki-avatar-image" data-voki-default-image src="/static/assets/voki/Vokki-screen.png" alt="VOKKI, PARMAR’s canonical screen photograph" />
-                <span class="home-voki-caption" aria-hidden="true">VOKKI <span>PARMAR / HERE WHEN YOU NEED HER</span></span>
+                <canvas class="voki-avatar-3d-canvas home-voki-3d-canvas" data-voki-3d-canvas aria-label="VOKKI real-time 3D character" hidden></canvas>
+                <span class="home-voki-3d-status" data-voki-3d-status role="status" aria-live="polite">Preparing local 3D character…</span>
+                <span class="home-voki-caption" aria-hidden="true"><strong>VOKKI</strong><span>LOCAL CHARACTER · PARMAR GOVERNED</span></span>
               </div>
-              <div class="home-hero-date glass-panel" aria-label="Your local date and time">
-                <div><span class="home-panel-kicker" id="home-date">Your local date</span><strong id="home-clock" aria-live="off">--:--</strong><small>Local time</small></div>
-                <div class="home-weather" aria-label="Weather unavailable; no weather provider is configured"><span aria-hidden="true">☼</span><strong>—</strong><small>Weather<br />not connected</small></div>
-              </div>
-              <section class="home-quick-actions glass-panel" aria-labelledby="home-quick-actions-title">
-                <h2 id="home-quick-actions-title"><span aria-hidden="true">◈</span> QUICK ACTIONS</h2>
-                <div class="home-quick-grid">
-                  <button type="button" data-action="new-chat"><span class="home-quick-icon" aria-hidden="true">▤</span><span><strong>Ask Anything</strong><small>Chat with PARMAR</small></span></button>
-                  <button type="button" data-action="research-chat"><span class="home-quick-icon" aria-hidden="true">⌕</span><span><strong>Research Chat</strong><small>Search and discuss sources</small></span></button>
-                  <button type="button" data-section="aether"><span class="home-quick-icon" aria-hidden="true">✧</span><span><strong>Open AETHER</strong><small>Check availability</small></span></button>
-                  <button type="button" data-section="memory"><span class="home-quick-icon" aria-hidden="true">▣</span><span><strong>View Memory</strong><small>Your saved notes</small></span></button>
-                  <button type="button" data-section="voki"><span class="home-quick-icon" aria-hidden="true">◉</span><span><strong>Talk to VOKKI</strong><small>Open the assistant workspace</small></span></button>
-                  <button type="button" data-section="simulator"><span class="home-quick-icon" aria-hidden="true">◇</span><span><strong>Use Simulator</strong><small>Local safety review</small></span></button>
-                  <button type="button" data-section="approvals" data-nav-key="approvals" data-home-focus="approval"><span class="home-quick-icon" aria-hidden="true">✓</span><span><strong>Open Approvals</strong><small>Review a pending decision</small></span></button>
-                  <button type="button" data-section="settings"><span class="home-quick-icon" aria-hidden="true">⚙</span><span><strong>System Settings</strong><small>Customize PARMAR</small></span></button>
-                </div>
-              </section>
+
+              <div class="home-world-index" aria-hidden="true"><span>01 / THINK</span><span>02 / REVIEW</span><span>03 / DECIDE</span></div>
+              <form class="home-chat-composer" id="home-chat-composer" data-home-reveal>
+                <span class="home-composer-brand"><strong>ASK PARMAR</strong><small>YOU DECIDE WHAT HAPPENS NEXT</small></span>
+                <label class="sr-only" for="home-chat-input">Ask PARMAR a question</label>
+                <textarea id="home-chat-input" rows="1" maxlength="6000" placeholder="What are you thinking about?"></textarea>
+                <button type="submit" aria-label="Send message to PARMAR"><span aria-hidden="true">↗</span></button>
+              </form>
             </section>
 
             <section class="home-section home-attention" id="home-attention" aria-labelledby="home-attention-title" hidden>
@@ -168,38 +165,56 @@
               <button class="text-button home-attention-link" type="button" data-section="core" data-home-focus="approval">Open pending review <span aria-hidden="true">↗</span></button>
             </section>
 
-            <section class="home-dashboard" aria-label="Your PARMAR dashboard">
-              <section class="home-dashboard-card home-activity-card" aria-labelledby="home-activity-title">
-                <div class="home-card-heading"><h2 id="home-activity-title">Recent Activity</h2><button type="button" data-section="audit">View all <span aria-hidden="true">›</span></button></div>
-                <div id="audit-list" class="audit-list home-audit-list" aria-live="polite"></div>
-              </section>
-              <section class="home-dashboard-card home-continue-card" aria-labelledby="home-continue-title">
-                <div class="home-card-heading"><h2 id="home-continue-title">Continue Where You Left Off</h2><button type="button" data-section="chat">View All <span aria-hidden="true">›</span></button></div>
-                <div class="home-continue-list" id="home-continue-list" aria-live="polite"></div>
-              </section>
-              <section class="home-dashboard-card home-memory-card" aria-labelledby="home-memory-title">
-                <div class="home-card-heading"><h2 id="home-memory-title">Memory Highlights</h2><button type="button" data-section="memory" aria-label="View saved memories">View all <span aria-hidden="true">›</span></button></div>
-                <div class="home-memory-highlights" id="home-memory-highlights" aria-live="polite"></div>
-              </section>
-              <button class="home-quote-card" type="button" data-section="aether" aria-label="Open AETHER workspace">
-                <span>“Better decisions.<br />Safer actions.<br />A brighter tomorrow.”</span><small>— PARMAR</small><span class="home-quote-link">Explore AETHER <span aria-hidden="true">›</span></span>
-              </button>
+            <nav class="home-route-field" aria-label="Choose a PARMAR workspace" data-home-reveal>
+              <div class="home-section-heading"><span class="home-section-index">A / ENTER</span><h2>Choose your next space.</h2><p>Every route leads to a human-controlled workspace.</p></div>
+              <div class="home-quick-grid">
+                <button type="button" data-action="new-chat"><span class="home-route-number">01</span><span><strong>Ask Anything</strong><small>Start a conversation</small></span><span class="home-route-arrow" aria-hidden="true">↗</span></button>
+                <button type="button" data-action="research-chat"><span class="home-route-number">02</span><span><strong>Research Chat</strong><small>Explore with sources</small></span><span class="home-route-arrow" aria-hidden="true">↗</span></button>
+                <button type="button" data-section="voki"><span class="home-route-number">03</span><span><strong>Talk to VOKKI</strong><small>Open the assistant space</small></span><span class="home-route-arrow" aria-hidden="true">↗</span></button>
+                <button type="button" data-section="core" data-home-focus="request"><span class="home-route-number">04</span><span><strong>Decision Review</strong><small>Examine a proposal</small></span><span class="home-route-arrow" aria-hidden="true">↗</span></button>
+                <button type="button" data-section="approvals" data-nav-key="approvals" data-home-focus="approval"><span class="home-route-number">05</span><span><strong>Approvals</strong><small>Your decision, always</small></span><span class="home-route-arrow" aria-hidden="true">↗</span></button>
+                <button type="button" data-section="simulator"><span class="home-route-number">06</span><span><strong>Scenario Room</strong><small>Review without consequence</small></span><span class="home-route-arrow" aria-hidden="true">↗</span></button>
+                <button type="button" data-section="memory"><span class="home-route-number">07</span><span><strong>Memory</strong><small>Only what you choose</small></span><span class="home-route-arrow" aria-hidden="true">↗</span></button>
+                <button type="button" data-section="aether"><span class="home-route-number">08</span><span><strong>AETHER</strong><small>Open browser workspace</small></span><span class="home-route-arrow" aria-hidden="true">↗</span></button>
+                <button type="button" data-section="settings"><span class="home-route-number">09</span><span><strong>Settings</strong><small>Shape your PARMAR</small></span><span class="home-route-arrow" aria-hidden="true">↗</span></button>
+              </div>
+            </nav>
+
+            <section class="home-flow-field" aria-label="Your PARMAR workspace" data-home-reveal>
+              <div class="home-section-heading home-flow-heading"><span class="home-section-index">B / CONTINUE</span><h2>Pick up the thread.</h2><p>Your conversations and reviews remain yours.</p><span class="home-memory-state" id="home-memory-status">Memory status loading</span></div>
+              <div class="home-flow-columns">
+                <section class="home-flow-continue" aria-labelledby="home-continue-title">
+                  <div class="home-flow-label"><span>RECENT THREADS</span><button type="button" data-section="chat">All conversations <span aria-hidden="true">↗</span></button></div>
+                  <h3 id="home-continue-title">Continue where you left off</h3>
+                  <div class="home-continue-list" id="home-continue-list" aria-live="polite"></div>
+                </section>
+                <section class="home-flow-activity" aria-labelledby="home-activity-title">
+                  <div class="home-flow-label"><span>THE RECORD</span><button type="button" data-section="audit">Full activity <span aria-hidden="true">↗</span></button></div>
+                  <h3 id="home-activity-title">Recent activity</h3>
+                  <div id="audit-list" class="audit-list home-audit-list" aria-live="polite"></div>
+                </section>
+              </div>
             </section>
 
-            <form class="home-chat-composer" id="home-chat-composer">
-              <span class="home-composer-brand"><strong>VOKKI</strong><small id="home-voki-status">STATE UNAVAILABLE</small></span>
-              <label class="sr-only" for="home-chat-input">Ask PARMAR a question</label>
-              <textarea id="home-chat-input" rows="1" maxlength="6000" placeholder="How can I help you today?"></textarea>
-              <button type="submit" aria-label="Send message to PARMAR">➤</button>
-            </form>
-            <div class="home-status-strip" aria-label="PARMAR status">
-              <span><i class="status-dot" aria-hidden="true"></i>Human oversight active</span>
-              <span>Review <strong id="home-readiness-state">NOT YET ASSESSED</strong></span>
-              <span>Safety checks retained</span>
-              <span id="home-memory-status">Memory status loading</span>
-              <span>Weather unavailable</span>
-              <span>PARMAR · V1</span>
-            </div>
+            <section class="home-memory-field" aria-labelledby="home-memory-title" data-home-reveal>
+              <div class="home-section-heading"><span class="home-section-index">C / REMEMBER</span><h2 id="home-memory-title">A memory with boundaries.</h2><p>Nothing is saved from chat automatically.</p></div>
+              <div class="home-memory-highlights" id="home-memory-highlights" aria-live="polite"></div>
+              <button class="home-memory-link" type="button" data-section="memory">Manage your saved memories <span aria-hidden="true">↗</span></button>
+            </section>
+
+            <section class="home-archive-field" aria-labelledby="home-archive-title" data-home-reveal>
+              <div class="home-section-heading"><span class="home-section-index">D / YOUR RECORD</span><h2 id="home-archive-title">Work, in its own lanes.</h2></div>
+              <div class="home-archive-grid">
+                <section><h3>Conversations</h3><div id="home-recent-conversations"></div></section>
+                <section><h3>Research</h3><div id="home-recent-research"></div></section>
+                <section><h3>Simulations</h3><div id="home-recent-simulations"></div></section>
+                <section><h3>Decisions</h3><div id="home-recent-decisions"></div></section>
+              </div>
+            </section>
+
+            <footer class="home-governance-line" aria-label="PARMAR governance principles">
+              <span>POWERFUL INTELLIGENCE</span><span aria-hidden="true">·</span><span>HUMAN AUTHORITY</span><span aria-hidden="true">·</span><span>SAFEGUARDED ACTION</span>
+            </footer>
           </section>
 
           <section class="section-view core-workspace" data-section="core" id="section-core" aria-labelledby="core-title">
@@ -234,21 +249,26 @@
           <section class="section-view" data-section="voki" id="section-voki" aria-labelledby="voki-interface-title">
             <div class="view-heading voki-view-heading"><div class="sr-only"><span class="eyebrow">PARMAR / VOKKI WORKSPACE</span><h1 id="voki-interface-title">VOKKI</h1></div><p class="sr-only">VOKKI communicates PARMAR’s result. PARMAR’s review, enforcement, approval, and response checks remain authoritative.</p><button class="text-button voki-exit" type="button" data-section="home" aria-label="Return to PARMAR workspace"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 5-7 7 7 7M8 12h12" /></svg><span class="sr-only">Workspace</span></button></div>
             <section class="voki-interface-surface" data-voki-interface data-presence-state="unknown" aria-label="VOKKI interaction">
-              <div class="voki-presence-stage" aria-hidden="true">
+              <div class="voki-presence-stage" aria-label="VOKKI 3D character stage">
                 <div class="voki-presence" data-voki-presence data-presence-state="unknown" data-lifecycle-state="UNKNOWN">
-                  <span class="voki-presence-field field-outer"></span>
-                  <span class="voki-presence-field field-middle"></span>
-                  <span class="voki-presence-field field-inner"></span>
-                  <span class="voki-presence-light"></span>
-                  <div class="voki-avatar" data-voki-avatar data-voki-avatar-host data-expression="unavailable" data-avatar-kind="local-default">
+                  <span class="voki-presence-field field-outer" aria-hidden="true"></span>
+                  <span class="voki-presence-field field-middle" aria-hidden="true"></span>
+                  <span class="voki-presence-field field-inner" aria-hidden="true"></span>
+                  <span class="voki-presence-light" aria-hidden="true"></span>
+                  <div class="voki-avatar" data-voki-avatar data-voki-avatar-host data-expression="unavailable" data-avatar-kind="loading">
                     <canvas class="voki-avatar-3d-canvas" data-voki-3d-canvas aria-label="VOKKI 3D character" hidden></canvas>
-                    <img class="voki-avatar-default-image" data-voki-default-image src="/static/assets/voki/Vokki-screen.png" alt="" />
+                    <span class="voki-avatar-3d-status" data-voki-3d-status role="status" aria-live="polite">Preparing local 3D character…</span>
                   </div>
                 </div>
-                <div class="voki-presence-caption"><span class="voki-presence-caption-line"></span><span>VOKKI</span><span>PARMAR ASSISTANT</span><span class="voki-presence-caption-line"></span></div>
+                <div class="voki-presence-caption" aria-hidden="true"><span class="voki-presence-caption-line"></span><span>VOKKI</span><span>PARMAR ASSISTANT</span><span class="voki-presence-caption-line"></span></div>
               </div>
               <aside class="voki-assistant-panel" aria-label="VOKKI assistant workspace">
                 <div class="voki-interface-topline"><span class="presence-small" aria-hidden="true">V</span><span>VOKKI</span><span class="conversation-divider"></span><span>PARMAR review &amp; release boundary</span></div>
+                <div class="voki-character-controls" data-voki-character-controls role="group" aria-label="Select VOKKI character" hidden>
+                  <button type="button" data-voki-character="riven" aria-pressed="false">RIVEN <span>Guardian</span></button>
+                  <button type="button" data-voki-character="nyra" aria-pressed="false">NYRA <span>Heart</span></button>
+                  <button type="button" data-voki-character="althea" aria-pressed="false">ALTHEA <span>Wisdom</span></button>
+                </div>
                 <div class="voki-interface-status">
                   <span class="eyebrow">Assistant presence</span>
                   <strong data-voki-lifecycle data-lifecycle="UNKNOWN" role="status" aria-live="polite">STATE UNAVAILABLE</strong>
@@ -295,7 +315,7 @@
               </div>
               <details class="voki-identity-onboarding">
                   <summary><strong>Visual reference</strong><span>Optional, local-only</span></summary>
-                  <p>A camera is not needed to use VOKKI. Optional setup is local-only, is never uploaded, and never replaces VOKKI’s canonical portrait.</p>
+                  <p>A camera is not needed to use VOKKI. Optional setup is local-only, is never uploaded, and never changes the selected VOKKI 3D character.</p>
                   <p class="voki-identity-status" data-voki-identity-status role="status" aria-live="polite" tabindex="-1">Sign in to associate an approved local reference with this session.</p>
                 <video class="voki-identity-video" data-voki-identity-video autoplay muted playsinline hidden aria-label="Temporary local camera preview"></video>
                 <img class="voki-identity-preview" data-voki-identity-preview alt="" hidden />
@@ -359,7 +379,7 @@
           <section class="section-view" data-section="chat" id="section-chat" aria-labelledby="chat-title">
             <section class="conversation-surface" aria-label="PARMAR conversation">
               <button class="chat-history-scrim" id="chat-history-scrim" type="button" aria-label="Close conversation history" tabindex="-1" hidden></button>
-              <aside class="chat-history-panel" id="chat-history-panel" aria-label="Conversation history" tabindex="-1">
+              <aside class="chat-history-panel" id="chat-history-panel" aria-label="Conversations" tabindex="-1">
                 <div class="chat-history-heading">
                   <div><strong>History</strong></div>
                   <div class="chat-history-heading-actions">
@@ -833,10 +853,6 @@
                   <h2 id="settings-group-notifications">Notifications</h2>
                   <button class="settings-category" id="settings-tab-notifications" type="button" aria-controls="settings-panel-notifications" data-settings-category="notifications" data-settings-description="Review notification settings currently supported by this build."><span class="settings-category-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M18 9a6 6 0 0 0-12 0c0 7-2.2 7-2.2 8.5h16.4C20.2 16 18 16 18 9ZM10 21h4" /></svg></span><span class="settings-category-label">Notification status</span><span class="settings-category-chevron" aria-hidden="true">›</span></button>
                 </section>
-                <section class="settings-group-card" aria-labelledby="settings-group-integrations">
-                  <h2 id="settings-group-integrations">Integrations</h2>
-                  <button class="settings-category settings-integration-link" type="button" data-section="customize" data-customize-category="integrations"><span class="settings-category-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 3v6M16 15v6M5 9h6M13 15h6M7 16l10-8" /></svg></span><span class="settings-category-label">Integration requests</span><span class="settings-category-chevron" aria-hidden="true">›</span></button>
-                </section>
                 <section class="settings-group-card" aria-labelledby="settings-group-support">
                   <h2 id="settings-group-support">Support &amp; information</h2>
                   <button class="settings-category" id="settings-tab-about-support" type="button" aria-controls="settings-panel-help settings-panel-about" data-settings-category="about-support" data-settings-description="Review product information, documentation, and support status."><span class="settings-category-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.25" /><path d="M9.5 9.2a2.6 2.6 0 1 1 4.5 1.8c-1.2 1.1-2 1.4-2 3m0 3h.01" /></svg></span><span class="settings-category-label">About &amp; support</span><span class="settings-category-chevron" aria-hidden="true">›</span></button>
@@ -878,7 +894,7 @@
 
                 <section class="settings-panel" id="settings-panel-workspace" data-settings-panel="workspace" data-settings-group="network-offline" data-settings-search-terms="research search web source workspace chats" hidden>
                   <div class="settings-panel-heading"><div><span class="settings-kicker">YOUR PARMAR</span><h2>Workspace</h2><p>Move between the workspaces already connected in PARMAR. AETHER’s browser runtime is not connected in this build.</p></div><span class="settings-status status-limited">PARTIAL</span></div>
-                  <div class="settings-link-list"><button class="settings-workspace-link" type="button" data-section="chat">Chats &amp; History <span aria-hidden="true">↗</span></button><button class="settings-workspace-link" type="button" data-section="core">Decision review &amp; approvals <span aria-hidden="true">↗</span></button><button class="settings-workspace-link" type="button" data-section="aether">AETHER status <span aria-hidden="true">↗</span></button></div>
+                  <div class="settings-link-list"><button class="settings-workspace-link" type="button" data-section="chat">Chats &amp; History <span aria-hidden="true">↗</span></button><button id="settings-open-research" type="button" data-action="research-chat" class="settings-workspace-link">Start Research Chat <span aria-hidden="true">↗</span></button><button class="settings-workspace-link" type="button" data-section="core">Decision review &amp; approvals <span aria-hidden="true">↗</span></button><button class="settings-workspace-link" type="button" data-section="aether">AETHER status <span aria-hidden="true">↗</span></button></div>
                 </section>
 
                 <section class="settings-panel" id="settings-panel-personalization" data-settings-panel="personalization" data-settings-group="personalization" data-settings-search-terms="personalization user preferences custom instructions response tone length depth explanation formatting" hidden>

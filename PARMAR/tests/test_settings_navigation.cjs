@@ -11,19 +11,19 @@ const styles = fs.readFileSync(path.join(staticDir, 'styles.css'), 'utf8');
 
 const categories = [
   'general',
-  'notifications',
+  'devices-sessions',
   'personalization',
+  'network-offline',
   'speech-audio',
   'data-controls',
-  'developer-profile',
   'connected-apps',
   'security',
+  'notifications',
+  'about-support',
   'subscription',
-  'devices-sessions',
-  'network-offline',
+  'developer-profile',
   'system-diagnostics',
   'updates',
-  'about-support',
 ];
 
 const categoryPanels = {
@@ -81,28 +81,31 @@ function settingsMarkup() {
 test('primary navigation follows the approved order and logout stays separated', () => {
   const primaryNav = html.match(/<nav class="nav" aria-label="Primary navigation">([\s\S]*?)<\/nav>/)?.[1] || '';
   const destinations = Array.from(primaryNav.matchAll(/data-primary-navigation="([^"]+)"/g), (match) => match[1]);
-  assert.deepEqual(destinations, ['home', 'chats', 'voki', 'aether', 'marketplace', 'learning']);
+  assert.deepEqual(destinations, ['home', 'chats', 'voki', 'aether', 'marketplace', 'logout']);
   const completeNavigation = Array.from(html.matchAll(/data-primary-navigation="([^"]+)"/g), (match) => match[1]);
-  assert.deepEqual(completeNavigation, ['home', 'chats', 'voki', 'aether', 'marketplace', 'learning', 'logout']);
+  assert.deepEqual(completeNavigation, ['home', 'chats', 'voki', 'aether', 'marketplace', 'logout']);
   assert.match(html, /data-section="marketplace" data-primary-navigation="marketplace"/);
-  assert.match(html, /data-section="learning" data-nav-key="learning" data-primary-navigation="learning" aria-label="Learning Workspace"/);
+  assert.match(html, /data-section="learning" data-nav-key="learning" aria-label="Learning Workspace"/);
+  assert.doesNotMatch(primaryNav, /data-section="learning"|data-section="core"/);
+  assert.doesNotMatch(primaryNav, /data-discovery-target|News|Discovery/);
   assert.match(html, /data-section="marketplace"[^>]*id="section-marketplace"/);
   assert.match(html, /Marketplace discovery, security verification, installation, publisher reviews, and uninstall lifecycle are not implemented/);
   assert.doesNotMatch(html, /data-section="tools" data-primary-navigation="marketplace"/);
   assert.doesNotMatch(html, /data-section="integrations"/);
   assert.match(html, /<button class="nav-item" data-section="customize" aria-label="Customize"/);
   assert.match(html, /<button class="nav-item" data-section="settings" aria-label="Settings"/);
-  assert.doesNotMatch(primaryNav, /data-primary-navigation="core"/);
   const secondaryNav = html.match(/<details class="sidebar-workspaces" id="sidebar-workspaces">([\s\S]*?)<\/details>/)?.[1] || '';
   assert.match(secondaryNav, /data-section="settings"/);
   assert.match(secondaryNav, /data-section="customize"/);
-  assert.doesNotMatch(secondaryNav, /data-section="learning"/);
+  assert.match(secondaryNav, /data-section="learning"/);
+  assert.doesNotMatch(secondaryNav, /data-section="core"/);
   assert.match(html, /id="new-session-btn"[^>]*aria-label="New Chat"/);
   assert.match(html, /<details class="sidebar-workspaces" id="sidebar-workspaces">/);
-  assert.match(html, /data-section="core"[^>]*aria-label="Decision review"/);
-  const sidebarFooter = html.match(/<div class="sidebar-footer">([\s\S]*?)<\/div>/)?.[1] || '';
-  assert.match(sidebarFooter, /id="logout-btn"[^>]*data-primary-navigation="logout"[^>]*aria-label="Logout"[^>]*title="Logout"[^>]*hidden/);
+  assert.match(html, /id="section-core"/);
+  assert.match(primaryNav, /id="logout-btn"[^>]*data-primary-navigation="logout"[^>]*aria-label="Logout"[^>]*title="Logout"[^>]*hidden/);
   assert.match(app, /dom\.logoutBtn\?\.addEventListener\('click', logoutAuthenticatedSession\)/);
+  assert.match(app, /if \(active\) button\.setAttribute\('aria-current', 'page'\)/);
+  assert.match(app, /: side === 'left' \|\| \['opening', 'open'\]\.includes\(workspacePanels\[side\]\)/);
 });
 
 test('Settings categories map to dedicated detail-page panels accessibly', () => {
@@ -126,14 +129,14 @@ test('Settings categories map to dedicated detail-page panels accessibly', () =>
   }
   assert.ok(panels.every((panel) => panel.hidden));
   const categoryMarkup = html.match(/<nav\b(?=[^>]*\bid="settings-category-nav")(?=[^>]*\baria-label="Settings categories")[^>]*>[\s\S]*?<\/nav>/)?.[0] || '';
-  assert.equal((categoryMarkup.match(/class="[^"]*\bsettings-category-icon\b[^"]*"[^>]*><svg /g) || []).length, categories.length);
+  assert.equal((categoryMarkup.match(/class="settings-category"[^>]*data-settings-category=/g) || []).length, categories.length);
   assert.match(html, /id="settings-home-view"/);
   assert.match(html, /id="settings-detail-view"[^>]*hidden/);
   assert.match(html, /id="settings-back-button"[^>]*aria-label="Back to Settings" title="Back to Settings"/);
   assert.match(html, /id="settings-page-title" tabindex="-1"/);
   assert.match(html, /<nav\b(?=[^>]*\bid="settings-category-nav")(?=[^>]*\baria-label="Settings categories")[^>]*>/);
   assert.doesNotMatch(categoryMarkup, />\s*\d{1,2}\s*</);
-  for (const label of ['General', 'Notifications', 'Personalization', 'Speech &amp; Audio', 'Data Controls', 'Connected Apps', 'Security', 'Devices &amp; Sessions', 'Network &amp; Offline', 'System Diagnostics', 'Developer Profile', 'Subscription', 'Updates', 'About &amp; Support']) {
+  for (const label of ['Account &amp; general preferences', 'Devices &amp; sessions', 'Personalization', 'Network &amp; models', 'Speech &amp; audio', 'Data &amp; memory', 'Connected tools', 'Security &amp; approvals', 'Notification status', 'About &amp; support', 'Subscription', 'Developer profile', 'System diagnostics', 'Updates']) {
     assert.ok(categoryMarkup.includes(`<span class="settings-category-label">${label}</span>`), `Missing category ${label}`);
   }
   assert.match(html, /id="settings-enter-to-send"/);

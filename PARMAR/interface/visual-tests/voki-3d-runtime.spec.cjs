@@ -1,6 +1,7 @@
 const { test, expect } = require('@playwright/test');
 
-test('desktop VOKKI loads and renders the registered RIVEN GLB locally', async ({ page }, testInfo) => {
+test('Home renders its local RIVEN character without a portrait across target viewports', async ({ page }, testInfo) => {
+  testInfo.setTimeout(120_000);
   const failedRequests = [];
   const externalRequests = [];
   const browserErrors = [];
@@ -22,34 +23,62 @@ test('desktop VOKKI loads and renders the registered RIVEN GLB locally', async (
     if (message.type() === 'error') browserErrors.push(message.text());
   });
 
-  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/', { waitUntil: 'domcontentloaded' });
-  await page.locator('.home-voki-action').click();
-  await expect(page.locator('#section-voki .voki-avatar')).toHaveAttribute('data-avatar3d-status', 'ready', {
+  const homeAvatar = page.locator('#section-home .home-voki-presence');
+  await expect(homeAvatar).toHaveAttribute('data-avatar3d-status', 'ready', {
     timeout: 30_000,
   });
-  await expect(page.locator('#section-voki .voki-presence-stage')).toBeVisible();
+  await expect(homeAvatar).toHaveAttribute('data-avatar-character', 'riven');
+  await expect(homeAvatar.locator('[data-voki-3d-canvas]')).toBeVisible();
+  await expect(homeAvatar.locator('canvas')).toHaveCount(1);
 
-  const evidence = await page.locator('#section-voki .voki-avatar').evaluate((host) => {
+  const evidence = await homeAvatar.evaluate((host) => {
     const canvas = host.querySelector('[data-voki-3d-canvas]');
     return {
       character: host.dataset.avatarCharacter,
       appearance: host.dataset.avatarAppearance,
       canvasVisible: Boolean(canvas && !canvas.hidden && canvas.width > 0 && canvas.height > 0),
       canvasSize: canvas ? { width: canvas.width, height: canvas.height } : null,
-      referenceImageDisplay: getComputedStyle(host.querySelector('[data-voki-default-image]')).display,
+      webglContext: Boolean(canvas && (canvas.getContext('webgl2') || canvas.getContext('webgl'))),
+      portraitCount: host.querySelectorAll('img').length,
       registryApi: Boolean(window.PARMARVOKKI3D?.CharacterRegistry),
+      reducedMotion: window.matchMedia('(prefers-reduced-motion: reduce)').matches,
     };
   });
   expect(evidence.character).toBe('riven');
   expect(evidence.appearance).toBe('riven-3d');
   expect(evidence.canvasVisible).toBe(true);
-  expect(evidence.referenceImageDisplay).toBe('none');
+  expect(evidence.webglContext).toBe(true);
+  expect(evidence.portraitCount).toBe(0);
   expect(evidence.registryApi).toBe(true);
-  await page.waitForTimeout(500);
-  await page.screenshot({ path: testInfo.outputPath('riven-desktop-runtime.png') });
+  expect(evidence.reducedMotion).toBe(true);
+  expect(await page.locator('body').getAttribute('data-home-motion')).toBe('complete');
+  await page.screenshot({ path: testInfo.outputPath('home-mobile-390.png') });
 
-  expect(glbResponses).toEqual([200]);
+  const testedWidths = [
+    320, 360, 375, 390, 393, 412, 430,
+    600, 768, 800, 834, 1024, 1180,
+    1280, 1366, 1440, 1536, 1600, 1920, 2560, 3440,
+  ];
+  for (const width of testedWidths) {
+    await page.setViewportSize({ width, height: width <= 760 ? 844 : 1000 });
+    const layout = await page.evaluate(() => {
+      const hero = document.querySelector('#section-home .home-world').getBoundingClientRect();
+      return {
+        viewportWidth: window.innerWidth,
+        documentWidth: document.documentElement.scrollWidth,
+        heroLeft: hero.left,
+        heroRight: hero.right,
+      };
+    });
+    expect(layout.documentWidth, `Home page overflow at ${width}px`).toBeLessThanOrEqual(layout.viewportWidth);
+    expect(layout.heroLeft, `Home hero clips at the left edge at ${width}px`).toBeGreaterThanOrEqual(0);
+    expect(layout.heroRight, `Home hero clips at the right edge at ${width}px`).toBeLessThanOrEqual(width);
+  }
+
+  expect(glbResponses).toContain(200);
   expect(failedRequests).toEqual([]);
   expect(externalRequests).toEqual([]);
   expect(browserErrors).toEqual([]);
@@ -57,4 +86,73 @@ test('desktop VOKKI loads and renders the registered RIVEN GLB locally', async (
     body: Buffer.from(JSON.stringify({ evidence, glbResponses, failedRequests, externalRequests, browserErrors }, null, 2)),
     contentType: 'application/json',
   });
+});
+
+test('VOKKI renders and switches all three local 3D characters on mobile and desktop', async ({ page }, testInfo) => {
+  testInfo.setTimeout(120_000);
+  const failedRequests = [];
+  const externalRequests = [];
+  const browserErrors = [];
+  const glbResponses = [];
+  const localOrigin = new URL(testInfo.project.use.baseURL).origin;
+  page.on('requestfailed', (request) => failedRequests.push(request.url()));
+  page.on('request', (request) => {
+    if (new URL(request.url()).origin !== localOrigin) externalRequests.push(request.url());
+  });
+  page.on('response', (response) => {
+    if (/\/assets\/voki\/(?:riven\/RIVEN|nyra\/NYRA|althea\/ALTHEA)\.glb$/.test(response.url())) {
+      glbResponses.push({ url: response.url(), status: response.status() });
+    }
+  });
+  page.on('pageerror', (error) => browserErrors.push(error.message));
+  page.on('console', (message) => {
+    if (message.type() === 'error') browserErrors.push(message.text());
+  });
+
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
+  await expect(page.locator('#section-home .home-voki-presence')).toHaveAttribute('data-avatar3d-status', 'ready', {
+    timeout: 30_000,
+  });
+  await expect(page.locator('#section-home .home-voki-presence canvas')).toHaveCount(1);
+  await page.locator('.home-voki-action').click();
+
+  const avatar = page.locator('#section-voki .voki-avatar');
+  await expect(avatar).toHaveAttribute('data-avatar3d-status', 'ready', { timeout: 30_000 });
+  await expect(avatar).toHaveAttribute('data-avatar-character', 'riven');
+  await expect(avatar.locator('[data-voki-3d-canvas]')).toBeVisible();
+  await expect(page.locator('#section-voki .voki-presence-stage')).toBeVisible();
+  await expect(page.locator('[data-voki-character-controls]')).toBeVisible();
+  await expect(page.locator('[data-voki-character="riven"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(avatar.locator('img')).toHaveCount(0);
+
+  await page.locator('[data-voki-character="nyra"]').focus();
+  await page.keyboard.press('Enter');
+  await expect(avatar).toHaveAttribute('data-avatar-character', 'nyra', { timeout: 30_000 });
+  await expect(page.locator('[data-voki-character="nyra"]')).toHaveAttribute('aria-pressed', 'true');
+  await page.locator('[data-voki-character="althea"]').click();
+  await expect(avatar).toHaveAttribute('data-avatar-character', 'althea', { timeout: 30_000 });
+  await expect(page.locator('[data-voki-character="althea"]')).toHaveAttribute('aria-pressed', 'true');
+  await page.screenshot({ path: testInfo.outputPath('voki-desktop-althea-1440.png') });
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(avatar.locator('[data-voki-3d-canvas]')).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('voki-mobile-althea-390.png') });
+
+  const testedWidths = [320, 360, 390, 430, 600, 768, 834, 1024, 1180, 1280, 1440, 1600, 1920, 2560, 3440];
+  for (const width of testedWidths) {
+    await page.setViewportSize({ width, height: width <= 760 ? 844 : 1000 });
+    const overflow = await page.locator('#section-voki').evaluate((section) => (
+      section.scrollWidth > window.innerWidth
+    ));
+    expect(overflow, `VOKKI horizontal overflow at ${width}px`).toBe(false);
+  }
+
+  expect(glbResponses.some(({ url }) => url.endsWith('/riven/RIVEN.glb'))).toBe(true);
+  expect(glbResponses.some(({ url }) => url.endsWith('/nyra/NYRA.glb'))).toBe(true);
+  expect(glbResponses.some(({ url }) => url.endsWith('/althea/ALTHEA.glb'))).toBe(true);
+  expect(glbResponses.every(({ status }) => status === 200)).toBe(true);
+  expect(failedRequests).toEqual([]);
+  expect(externalRequests).toEqual([]);
+  expect(browserErrors).toEqual([]);
 });

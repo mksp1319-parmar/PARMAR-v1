@@ -127,8 +127,8 @@ test('reference surfaces retain VOKKI’s 3D canvas host and safe local fallback
   assert.match(html, /data-voki-home-avatar/);
   assert.match(html, /data-voki-avatar-host/);
   assert.match(html, /<canvas class="voki-avatar-3d-canvas" data-voki-3d-canvas/);
-  assert.match(html, /data-voki-default-image src="\/static\/assets\/voki\/Vokki-screen\.png"/);
-  assert.match(styles, /\.home-voki-avatar-image/);
+  assert.doesNotMatch(html, /data-voki-default-image|src="\/static\/assets\/voki\/Vokki-screen\.png"/);
+  assert.match(styles, /\.voki-avatar-3d-canvas/);
   assert.match(styles, /\.voki-presence-stage/);
 });
 

@@ -26,7 +26,7 @@ from google.genai import types
 def get_base_dir():
     if getattr(sys, "frozen", False):
         return Path(sys.executable).parent
-    return Path(__file__).resolve().parent.parent
+    return Path(__file__).resolve().parent
 
 BASE_DIR        = get_base_dir()
 API_CONFIG_PATH = BASE_DIR / "config" / "api_keys.json"
@@ -76,7 +76,7 @@ def _get_camera_index() -> int:
     best_index = 0
 
     for idx in range(6):
-        cap = cv2.VideoCapture(idx, cv2.CAP_DSHOW)
+        cap = cv2.VideoCapture(idx)
         if not cap.isOpened():
             cap.release()
             continue
@@ -125,13 +125,15 @@ def _capture_screenshot() -> bytes:
 
 def _capture_camera() -> bytes:
     camera_index = _get_camera_index()
-    cap = cv2.VideoCapture(camera_index, cv2.CAP_DSHOW)
-    if not cap.isOpened():
-        raise RuntimeError(f"Camera could not be opened: index {camera_index}")
-    for _ in range(10):
-        cap.read()
-    ret, frame = cap.read()
-    cap.release()
+    cap = cv2.VideoCapture(camera_index)
+    try:
+        if not cap.isOpened():
+            raise RuntimeError(f"Camera could not be opened: index {camera_index}")
+        for _ in range(10):
+            cap.read()
+        ret, frame = cap.read()
+    finally:
+        cap.release()
     if not ret or frame is None:
         raise RuntimeError("Could not capture camera frame.")
     if _PIL_OK:
@@ -161,6 +163,7 @@ class _LiveSession:
         if self._thread and self._thread.is_alive():
             return
         self._player = player
+        self._ready.clear()
         self._thread = threading.Thread(
             target=self._run_loop, daemon=True, name="VisionSessionThread"
         )
@@ -214,7 +217,6 @@ class _LiveSession:
                 self._session = None
                 self._ready.clear()
                 await asyncio.sleep(2)
-                self._ready.set()
 
     async def _send_loop(self):
         while True:
@@ -281,7 +283,7 @@ class _LiveSession:
             stream.close()
 
     def analyze(self, image_bytes: bytes, mime_type: str, user_text: str):
-        if not self._loop:
+        if not self._loop or not self._out_queue:
             return
         asyncio.run_coroutine_threadsafe(
             self._out_queue.put((image_bytes, mime_type, user_text)),

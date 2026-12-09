@@ -373,28 +373,29 @@ test('authoritative lifecycle maps to distinct VOKKI visual modes without adding
   assert.equal(Object.hasOwn(lifecyclePresence, 'SPEAKING'), false);
 });
 
-test('avatar initializes with the canonical reference identity and neutral unavailable expression', () => {
+test('avatar initializes with the local 3D character identity and no portrait fallback', () => {
   const defaultImage = { hidden: true, src: null };
   const root = new Element();
-  root.elements = { '[data-voki-default-image]': defaultImage };
+  root.elements = {};
   const avatar = new VOKKIAvatarPresentation({ root });
 
   assert.equal(root.dataset.avatarIdentity, 'vokki-local-default');
-  assert.equal(root.dataset.avatarKind, 'local-default');
+  assert.equal(root.dataset.avatarKind, 'loading');
   assert.equal(root.dataset.lifecycleState, 'UNKNOWN');
   assert.equal(root.dataset.expression, 'unavailable');
   assert.equal(avatar.lifecycle, 'UNKNOWN');
-  assert.equal(DEFAULT_VOKKI_IDENTITY.source, 'provided-reference');
-  assert.equal(DEFAULT_VOKKI_IDENTITY.reference, 'Vokki-screen.png');
-  assert.equal(DEFAULT_VOKKI_IDENTITY.asset, '/static/assets/voki/Vokki-screen.png');
-  assert.equal(defaultImage.src, DEFAULT_VOKKI_IDENTITY.asset);
-  assert.equal(defaultImage.hidden, false);
+  assert.equal(DEFAULT_VOKKI_IDENTITY.source, 'local-character-catalog');
+  assert.equal(DEFAULT_VOKKI_IDENTITY.reference, 'characters.json');
+  assert.equal(DEFAULT_VOKKI_IDENTITY.asset, '/static/assets/voki/riven/RIVEN.glb');
+  assert.equal(root.querySelector('[data-voki-default-image]'), null);
+  assert.equal(defaultImage.src, null);
+  assert.equal(defaultImage.hidden, true);
 });
 
-test('alternate appearance adapters cannot replace the canonical portrait', () => {
+test('alternate appearance adapters cannot replace the local 3D character renderer', () => {
   const root = new Element();
   const defaultImage = { hidden: true, src: null };
-  root.elements = { '[data-voki-default-image]': defaultImage };
+  root.elements = {};
   let adapterMounted = false;
   const avatar = new VOKKIAvatarPresentation({
     root,
@@ -402,8 +403,8 @@ test('alternate appearance adapters cannot replace the canonical portrait', () =
   });
 
   assert.equal(adapterMounted, false);
-  assert.equal(defaultImage.src, DEFAULT_VOKKI_IDENTITY.asset);
-  assert.equal(defaultImage.hidden, false);
+  assert.equal(defaultImage.src, null);
+  assert.equal(defaultImage.hidden, true);
   avatar.setLifecycle('WAITING_FOR_HUMAN');
   assert.equal(root.dataset.expression, 'approval-required');
   assert.equal(root.dataset.avatarIdentity, DEFAULT_VOKKI_IDENTITY.id);
@@ -598,28 +599,25 @@ test('authenticated VOKKI synchronization delegates history loading to shared Ch
   }
 });
 
-test('Home keeps the canonical VOKKI portrait and preserves optional local-reference controls', () => {
+test('Home and VOKKI use real 3D character hosts and preserve optional local-reference controls', () => {
   const html = fs.readFileSync(path.join(__dirname, '..', 'interface', 'static', 'index.html'), 'utf8');
   const app = fs.readFileSync(path.join(__dirname, '..', 'interface', 'static', 'app.js'), 'utf8');
   const styles = fs.readFileSync(path.join(__dirname, '..', 'interface', 'static', 'styles.css'), 'utf8');
   const homeSection = html.match(/data-section="home" id="section-home"[\s\S]*?(?=<section class="section-view core-workspace" data-section="core")/)?.[0] || '';
   const vokiSection = html.match(/id="section-voki"[\s\S]*?(?=<section class="section-view" data-section="aether")/)?.[0] || '';
   assert.match(homeSection, /data-voki-home-avatar/);
-  assert.match(homeSection, /data-voki-default-image src="\/static\/assets\/voki\/Vokki-screen\.png"/);
-  assert.match(vokiSection, /data-voki-default-image src="\/static\/assets\/voki\/Vokki-screen\.png"/);
+  assert.match(homeSection, /data-voki-3d-canvas/);
+  assert.match(vokiSection, /data-voki-3d-canvas/);
+  assert.doesNotMatch(homeSection, /<img[^>]+(?:Vokki|voki)/i);
+  assert.doesNotMatch(vokiSection, /data-voki-default-image|src="\/static\/assets\/voki\/Vokki-screen\.png"/);
   assert.doesNotMatch(vokiSection, /data-voki-approved-image/);
   assert.match(vokiSection, /data-voki-identity-start/);
-  assert.match(vokiSection, /never replaces VOKKI’s canonical portrait/);
+  assert.match(vokiSection, /never changes the selected VOKKI 3D character/);
+  assert.match(vokiSection, /data-voki-character="riven"/);
+  assert.match(vokiSection, /data-voki-character="nyra"/);
+  assert.match(vokiSection, /data-voki-character="althea"/);
   assert.match(html, /<script src="\/static\/voki-identity\.js"><\/script>/);
-  assert.match(styles, /\.voki-avatar-default-image\s*\{[^}]*object-fit:\s*contain/);
-  assert.doesNotMatch(styles, /\.voki-avatar-default-image\s*\{[^}]*object-fit:\s*cover/);
-  const portraitRules = [...styles.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
-    .filter(([, selector]) => /\.voki-avatar-default-image|\.home-voki-avatar-image/.test(selector));
-  assert.ok(portraitRules.length > 0);
-  assert.doesNotMatch(
-    portraitRules.map(([, , declarations]) => declarations).join('\n'),
-    /\b(?:filter|transform|animation|opacity)\s*:/,
-  );
+  assert.match(styles, /\.voki-avatar-3d-canvas/);
   assert.match(html, /<button class="nav-item" data-section="voki" data-primary-navigation="voki" aria-label="VOKKI"/);
   assert.match(app, /state\.homeVokiAvatar = new window\.PARMARVOKKIAvatar\.VOKKIAvatarPresentation/);
   assert.doesNotMatch(app, /classList\.add\('acknowledged'\)/);
@@ -915,29 +913,27 @@ test('capture and storage errors retain the bundled fallback and permit recovery
   assert.equal(saveFailure.onboarding.state, 'PERMISSION_REQUIRED');
 });
 
-test('approved identity requests cannot replace the canonical portrait or lifecycle', () => {
+test('approved identity requests cannot replace the selected 3D character or lifecycle', () => {
   const defaultImage = { hidden: true, src: null };
   const root = new Element();
-  root.elements = { '[data-voki-default-image]': defaultImage };
+  root.elements = {};
   const avatar = new VOKKIAvatarPresentation({ root });
-  assert.equal(defaultImage.src, DEFAULT_VOKKI_IDENTITY.asset);
-  assert.equal(defaultImage.hidden, false);
   avatar.setIdentity({ id: 'other', kind: 'approved-reference', asset: 'blob:approved' }, 'blob:approved');
-  assert.equal(root.dataset.avatarKind, DEFAULT_VOKKI_IDENTITY.kind);
-  assert.equal(defaultImage.src, DEFAULT_VOKKI_IDENTITY.asset);
-  assert.equal(defaultImage.hidden, false);
+  assert.equal(root.dataset.avatarKind, 'loading');
+  assert.equal(defaultImage.src, null);
+  assert.equal(defaultImage.hidden, true);
   assert.equal(avatar.lifecycle, 'UNKNOWN');
   avatar.setLifecycle('RELEASED');
   avatar.setIdentity();
-  assert.equal(root.dataset.avatarKind, DEFAULT_VOKKI_IDENTITY.kind);
-  assert.equal(defaultImage.hidden, false);
+  assert.equal(root.dataset.avatarKind, 'loading');
+  assert.equal(defaultImage.hidden, true);
   assert.equal(avatar.lifecycle, 'RELEASED');
 });
 
 test('catalog identities cannot substitute another VOKKI portrait', () => {
   const defaultImage = { hidden: true, src: null };
   const root = new Element();
-  root.elements = { '[data-voki-default-image]': defaultImage };
+  root.elements = {};
   const avatar = new VOKKIAvatarPresentation({ root });
   const catalogIdentity = {
     id: 'vokki-catalog-example',
@@ -946,9 +942,9 @@ test('catalog identities cannot substitute another VOKKI portrait', () => {
   };
 
   assert.equal(avatar.setIdentity(catalogIdentity), DEFAULT_VOKKI_IDENTITY);
-  assert.equal(defaultImage.src, DEFAULT_VOKKI_IDENTITY.asset);
-  assert.equal(defaultImage.hidden, false);
-  assert.equal(root.dataset.avatarAppearance, 'reference-default');
+  assert.equal(defaultImage.src, null);
+  assert.equal(defaultImage.hidden, true);
+  assert.equal(root.dataset.avatarAppearance, 'loading');
 });
 
 test('approved local identity can be restored and explicitly removed', async () => {
@@ -970,7 +966,7 @@ test('approved local identity can be restored and explicitly removed', async () 
   assert.deepEqual(restored.calls.revoked, ['blob:vokki-1']);
 });
 
-test('runtime keeps local-reference controls separate from the canonical portrait', () => {
+test('runtime keeps local-reference controls separate from the selected 3D character', () => {
   const interfaceSource = fs.readFileSync(path.join(__dirname, '..', 'interface', 'static', 'voki-interface.js'), 'utf8');
   const avatarSource = fs.readFileSync(path.join(__dirname, '..', 'interface', 'static', 'voki-avatar.js'), 'utf8');
   assert.match(interfaceSource, /identityOnboarding/);
@@ -980,7 +976,7 @@ test('runtime keeps local-reference controls separate from the canonical portrai
   assert.match(avatarSource, /setIdentity\(\) \{\s*this\.identity = resolveIdentity\(\);/);
 });
 
-test('saved local reference previews separately and can be removed without hiding the portrait', () => {
+test('saved local reference previews separately and can be removed without changing the character', () => {
   const controller = Object.create(VOKKIInterface.prototype);
   controller.root = { dataset: {} };
   controller.identityOnboarding = {
@@ -1005,7 +1001,7 @@ test('saved local reference previews separately and can be removed without hidin
   assert.equal(controller.identityRemove.hidden, false);
   assert.equal(controller.identityPreview.hidden, false);
   assert.equal(controller.identityPreview.src, 'blob:approved');
-  assert.match(controller.identityPreview.alt, /canonical portrait remains unchanged/);
+  assert.match(controller.identityPreview.alt, /selected 3D character remains unchanged/);
   controller.identityOnboarding.approvedUrl = null;
   controller.renderIdentityOnboarding({ state: 'IDLE', message: 'Removed.' });
   assert.equal(controller.identityRemove.hidden, true);

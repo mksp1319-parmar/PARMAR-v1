@@ -204,7 +204,7 @@ def _call_tool(tool: str, parameters: dict, speak: Callable | None) -> str:
         return dev_agent(parameters=parameters, player=None, speak=speak) or "Done."
 
     elif tool == "screen_process":
-        from actions.screen_processor import screen_process
+        from screen_processor import screen_process
         screen_process(parameters=parameters, player=None)
         return "Screen captured and analyzed."
 

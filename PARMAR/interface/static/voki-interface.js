@@ -743,7 +743,7 @@
           this.identityPreview.src = previewUrl;
           this.identityPreview.alt = this.identityOnboarding?.temporaryUrl
             ? 'Temporary local reference preview. Not saved.'
-            : 'Approved local reference saved on this device. VOKKI’s canonical portrait remains unchanged.';
+            : 'Approved local reference saved on this device. VOKKI’s selected 3D character remains unchanged.';
         } else {
           this.identityPreview.removeAttribute('src');
           this.identityPreview.alt = '';
@@ -870,31 +870,57 @@
       const controls = this.root.querySelector('[data-voki-character-controls]');
       if (!controls) return;
       const buttons = [...controls.querySelectorAll('[data-voki-character]')];
-      const activate = (name) => {
-        const selected = this.avatar?.setActiveCharacter(name) || false;
-        if (!selected) return;
-        for (const button of buttons) {
-          button.setAttribute('aria-pressed', String(button.dataset.vokiCharacter === name));
+      const announce = (message) => {
+        const status = this.presence?.querySelector('[data-voki-3d-status]');
+        if (status) {
+          status.hidden = false;
+          status.dataset.state = 'unavailable';
+          status.textContent = message;
         }
-        controls.dataset.activeCharacter = name;
+      };
+      const activate = async (name) => {
+        if (controls.dataset.loading === 'true') return;
+        controls.dataset.loading = 'true';
+        for (const button of buttons) button.disabled = true;
+        try {
+          const selected = await this.avatar?.setActiveCharacter(name);
+          if (!selected) {
+            announce(`The ${name.toUpperCase()} character could not be loaded. The current character remains active.`);
+            return;
+          }
+          for (const button of buttons) {
+            button.setAttribute('aria-pressed', String(button.dataset.vokiCharacter === name));
+          }
+          controls.dataset.activeCharacter = name;
+        } catch (error) {
+          console.error(`VOKKI character selection failed for ${name}.`, error);
+          announce(`The ${name.toUpperCase()} character could not be loaded. The current character remains active.`);
+        } finally {
+          controls.dataset.loading = 'false';
+          for (const button of buttons) {
+            button.disabled = !this.availableCharacterIds?.has(button.dataset.vokiCharacter);
+          }
+        }
       };
       controls.addEventListener('click', (event) => {
         const button = event.target.closest('[data-voki-character]');
         if (button && controls.contains(button) && !button.disabled) {
-          activate(button.dataset.vokiCharacter);
+          void activate(button.dataset.vokiCharacter);
         }
       });
       this.presence?.addEventListener('voki:characters-ready', (event) => {
-        const available = new Set(event.detail?.available || []);
+        this.availableCharacterIds = new Set(
+          (event.detail?.available || []).map((character) => (
+            typeof character === 'string' ? character : character?.id
+          )).filter(Boolean),
+        );
         for (const button of buttons) {
           const name = button.dataset.vokiCharacter;
-          button.disabled = !available.has(name);
-          button.setAttribute('aria-pressed', String(name === this.avatar?.runtime3D?.activeCharacter));
+          button.disabled = !this.availableCharacterIds.has(name);
+          button.setAttribute('aria-pressed', String(name === this.avatar?.runtime3D?.primarySpeakerId));
         }
-        controls.hidden = available.size < 2;
-        if (!available.has(this.avatar?.runtime3D?.activeCharacter) && available.size) {
-          activate([...available][0]);
-        }
+        controls.hidden = this.availableCharacterIds.size < 2;
+        controls.dataset.activeCharacter = this.avatar?.runtime3D?.primarySpeakerId || '';
       });
     }
 
