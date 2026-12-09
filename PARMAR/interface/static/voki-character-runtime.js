@@ -335,7 +335,9 @@
       if (!targetNames) return false;
       const normalizedWeight = Math.max(0, Math.min(1, Number(weight)));
       if (!Number.isFinite(normalizedWeight)) throw new TypeError('Morph weight must be a finite number.');
-      for (const targetName of targetNames) {
+      const normalizedTargets = Array.isArray(targetNames) ? targetNames : [targetNames];
+      if (!normalizedTargets.length || normalizedTargets.some((name) => typeof name !== 'string' || !name)) return false;
+      for (const targetName of normalizedTargets) {
         let found = false;
         for (const mesh of this.meshes) {
           const index = mesh.morphTargetDictionary[targetName];
