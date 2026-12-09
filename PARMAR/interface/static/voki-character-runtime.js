@@ -379,6 +379,69 @@
       const key = this.gazeKeys.has(direction) ? direction : `look_${direction}`;
       return this.gazeKeys.has(key) && this.set(key, intensity);
     }
+
+    setBlink(intensity = 1) {
+      if (!this.gazeKeys.has('blinkLeft') || !this.gazeKeys.has('blinkRight')) return false;
+      const left = this.set('blinkLeft', intensity);
+      const right = this.set('blinkRight', intensity);
+      return left && right;
+    }
+  }
+
+  class BlinkController {
+    constructor({ expression, random = Math.random, minInterval = 2.8, maxInterval = 5.4, duration = 0.18 } = {}) {
+      if (!expression || typeof expression.setBlink !== 'function') {
+        throw new TypeError('BlinkController requires an expression controller with setBlink().');
+      }
+      if (typeof random !== 'function' || !Number.isFinite(minInterval)
+        || !Number.isFinite(maxInterval) || minInterval <= 0 || maxInterval < minInterval
+        || !Number.isFinite(duration) || duration <= 0) {
+        throw new TypeError('BlinkController timing configuration is invalid.');
+      }
+      this.expression = expression;
+      this.random = random;
+      this.minInterval = minInterval;
+      this.maxInterval = maxInterval;
+      this.duration = duration;
+      this.blinkElapsed = null;
+      this.nextBlink = this.nextInterval();
+      this.disposed = false;
+    }
+
+    nextInterval() {
+      const sample = Math.max(0, Math.min(1, Number(this.random()) || 0));
+      return this.minInterval + sample * (this.maxInterval - this.minInterval);
+    }
+
+    update(deltaSeconds) {
+      if (this.disposed) return false;
+      const delta = Number(deltaSeconds);
+      if (!Number.isFinite(delta) || delta < 0) throw new TypeError('Blink delta must be a non-negative finite number.');
+      if (this.blinkElapsed === null) {
+        this.nextBlink -= delta;
+        if (this.nextBlink > 0) return false;
+        this.blinkElapsed = 0;
+      } else {
+        this.blinkElapsed += delta;
+      }
+
+      const progress = Math.min(1, this.blinkElapsed / this.duration);
+      const linearWeight = progress <= 0.5 ? progress * 2 : (1 - progress) * 2;
+      const intensity = linearWeight * linearWeight * (3 - 2 * linearWeight);
+      this.expression.setBlink(intensity);
+      if (progress >= 1) {
+        this.expression.setBlink(0);
+        this.blinkElapsed = null;
+        this.nextBlink = this.nextInterval();
+      }
+      return true;
+    }
+
+    dispose() {
+      if (this.disposed) return;
+      this.expression.setBlink(0);
+      this.disposed = true;
+    }
   }
 
   class VisemeController extends MorphTargetController {
@@ -409,6 +472,7 @@
     MODES,
     VISEMES,
     AnimationController,
+    BlinkController,
     CharacterLifecycleManager,
     CharacterLoader,
     CharacterManifest,
