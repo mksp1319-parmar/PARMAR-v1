@@ -276,12 +276,12 @@ test('NYRA and ALTHEA manifests expose only the audited blink and gaze targets',
   for (const id of ['nyra', 'althea']) {
     const manifest = JSON.parse(fs.readFileSync(path.join(root, id, 'manifest.json'), 'utf8'));
     assert.deepEqual(manifest.gaze, {
-      left: 'look_left',
-      right: 'look_right',
-      up: 'look_up',
-      down: 'look_down',
-      blinkLeft: 'blink_left',
-      blinkRight: 'blink_right',
+      left: ['look_left'],
+      right: ['look_right'],
+      up: ['look_up'],
+      down: ['look_down'],
+      blinkLeft: ['blink_left'],
+      blinkRight: ['blink_right'],
     });
     assert.deepEqual(manifest.expressions, {});
     assert.deepEqual(manifest.visemes, {});
