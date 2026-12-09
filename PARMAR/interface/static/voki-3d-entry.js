@@ -368,6 +368,8 @@ window.PARMARVOKKI3D = Object.freeze({ VOKKI3DRuntime, CHARACTER_ASSETS });
 class PARMARHomeSpatialRuntime {
   constructor(host) {
     this.host = host;
+    this.host.setAttribute('role', 'group');
+    this.host.setAttribute('aria-label', 'VOKKI spatial intelligence visualization and PARMAR system controls');
     this.disposed = false;
     this.frame = 0;
     this.clock = new THREE.Clock();
@@ -390,6 +392,8 @@ class PARMARHomeSpatialRuntime {
     };
     this.selectedNodeId = null;
     this.selectionPanel = null;
+    this.nodeControlGroup = null;
+    this.nodeControlStyle = null;
     this.onDocumentVisibilityChange = () => this.syncActivity();
     this.onPointerDown = (event) => {
       if (event.button !== 0 || event.isPrimary === false) return;
@@ -560,6 +564,21 @@ class PARMARHomeSpatialRuntime {
     );
     this.host.append(this.selectionPanel);
 
+    this.nodeControlStyle = document.createElement('style');
+    this.nodeControlStyle.textContent = [
+      '.home-spatial-node-controls{position:absolute;z-index:4;left:50%;bottom:10px;transform:translateX(-50%);display:flex;flex-wrap:wrap;justify-content:center;gap:6px;width:calc(100% - 20px);pointer-events:auto}',
+      '.home-spatial-node-control{min-height:34px;padding:7px 10px;border:1px solid rgba(143,207,242,.38);border-radius:999px;background:rgba(5,13,23,.88);color:#e7f5ff;font:600 11px/1.2 system-ui,sans-serif;cursor:pointer;backdrop-filter:blur(12px)}',
+      '.home-spatial-node-control[aria-pressed="true"]{border-color:#9bdcff;background:rgba(34,83,112,.94);box-shadow:0 0 0 1px rgba(155,220,255,.2)}',
+      '.home-spatial-node-control:focus-visible,.home-spatial-readout button:focus-visible{outline:3px solid #f2c58e;outline-offset:3px}',
+      '@media(max-width:420px){.home-spatial-node-controls{gap:4px}.home-spatial-node-control{min-height:32px;padding:6px 8px;font-size:10px}}',
+    ].join('');
+    this.host.append(this.nodeControlStyle);
+    this.nodeControlGroup = document.createElement('div');
+    this.nodeControlGroup.className = 'home-spatial-node-controls';
+    this.nodeControlGroup.setAttribute('role', 'group');
+    this.nodeControlGroup.setAttribute('aria-label', 'Select a system status detail');
+    this.host.append(this.nodeControlGroup);
+
     const definitions = [
       { id:'lifecycle', position:[-1.82,1.16,0.08], color:0x75cfff },
       { id:'provider', position:[1.82,1.16,0.08], color:0xb7dfff },
@@ -579,6 +598,17 @@ class PARMARHomeSpatialRuntime {
       halo.userData.spatialNodeHalo = definition.id;
       this.core.add(node, halo);
       this.nodeMeshes.push(node);
+      const readout = this.nodeReadouts[definition.id];
+      const control = document.createElement('button');
+      control.type = 'button';
+      control.className = 'home-spatial-node-control';
+      control.textContent = readout.label;
+      control.setAttribute('aria-label', `Show ${readout.label} system status details`);
+      control.setAttribute('aria-pressed', 'false');
+      control.addEventListener('click', () => this.selectNodeById(definition.id));
+      this.nodeControlGroup.append(control);
+      if (!this.nodeControls) this.nodeControls = new Map();
+      this.nodeControls.set(definition.id, control);
     }
   }
 
@@ -594,7 +624,10 @@ class PARMARHomeSpatialRuntime {
     this.raycaster.setFromCamera(point, this.camera);
     const hit = this.raycaster.intersectObjects(this.nodeMeshes, false)[0]?.object;
     if (!hit) return false;
-    const id = hit.userData.nodeId;
+    return this.selectNodeById(hit.userData.nodeId);
+  }
+
+  selectNodeById(id) {
     const definition = this.nodeReadouts[id];
     if (!definition || !this.selectionPanel) return false;
     const source = document.querySelector(definition.selector);
@@ -607,6 +640,12 @@ class PARMARHomeSpatialRuntime {
       const selected = node.userData.nodeId === id;
       node.scale.setScalar(selected ? 1.42 : 1);
       node.material.opacity = selected ? 1 : 0.72;
+    }
+    for (const [nodeId, control] of this.nodeControls || []) {
+      control.setAttribute('aria-pressed', String(nodeId === id));
+      const valueNode = document.querySelector(this.nodeReadouts[nodeId].selector);
+      const valueText = valueNode?.textContent?.trim() || 'Unavailable';
+      control.setAttribute('aria-label', `Show ${this.nodeReadouts[nodeId].label} system status details. Current value: ${valueText}`);
     }
     this.readoutTitle.textContent = definition.label;
     this.readoutValue.textContent = value;
@@ -656,6 +695,9 @@ class PARMARHomeSpatialRuntime {
     this.host?.removeEventListener('pointerup', this.onPointerEnd);
     this.host?.removeEventListener('pointercancel', this.onPointerEnd);
     this.selectionPanel?.remove();
+    this.nodeControlGroup?.remove();
+    this.nodeControlStyle?.remove();
+    this.nodeControls?.clear();
     this.renderer?.dispose();
     this.scene?.traverse((object) => {
       object.geometry?.dispose?.();
