@@ -337,15 +337,20 @@
       if (!Number.isFinite(normalizedWeight)) throw new TypeError('Morph weight must be a finite number.');
       const normalizedTargets = Array.isArray(targetNames) ? targetNames : [targetNames];
       if (!normalizedTargets.length || normalizedTargets.some((name) => typeof name !== 'string' || !name)) return false;
-      for (const targetName of normalizedTargets) {
-        let found = false;
+      const resolvedTargets = [];
+      for (const targetName of new Set(normalizedTargets)) {
+        const matches = [];
         for (const mesh of this.meshes) {
           const index = mesh.morphTargetDictionary[targetName];
           if (index === undefined) continue;
-          mesh.morphTargetInfluences[index] = normalizedWeight;
-          found = true;
+          matches.push({ mesh, index });
         }
-        if (!found) return false;
+        if (matches.length === 0) return false;
+        resolvedTargets.push(...matches);
+      }
+      // Resolve every mapped target before mutating any mesh so failures are atomic.
+      for (const { mesh, index } of resolvedTargets) {
+        mesh.morphTargetInfluences[index] = normalizedWeight;
       }
       this.values.set(key, normalizedWeight);
       return true;
