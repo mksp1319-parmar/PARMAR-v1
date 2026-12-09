@@ -241,6 +241,34 @@ test('RIVEN manifest matches existing GLB clips and gaze morphs without claiming
 });
 
 
+test('expression controller cross-fades only mapped emotion morphs', () => {
+  const targets = ['expression_smile', 'expression_concern'];
+  const mesh = {
+    morphTargetDictionary: Object.fromEntries(targets.map((target, index) => [target, index])),
+    morphTargetInfluences: [0, 0],
+  };
+  const expression = new ExpressionController({ traverse: (callback) => callback(mesh) }, {
+    expressions: { smile: ['expression_smile'], concern: ['expression_concern'] },
+  });
+  assert.equal(expression.transitionTo('smile', 0.2), true);
+  expression.update(0.1);
+  assert.ok(Math.abs(mesh.morphTargetInfluences[0] - 0.5) < 1e-9);
+  assert.equal(mesh.morphTargetInfluences[1], 0);
+  expression.update(0.1);
+  assert.deepEqual(mesh.morphTargetInfluences, [1, 0]);
+  assert.equal(expression.currentExpression, 'smile');
+  expression.transitionTo('concern', 0.2);
+  expression.update(0.1);
+  assert.ok(Math.abs(mesh.morphTargetInfluences[0] - 0.5) < 1e-9);
+  assert.ok(Math.abs(mesh.morphTargetInfluences[1] - 0.5) < 1e-9);
+  expression.update(0.1);
+  assert.deepEqual(mesh.morphTargetInfluences, [0, 1]);
+  assert.equal(expression.setExpression('anger'), false);
+  expression.transitionTo('neutral', 0.2);
+  expression.update(0.2);
+  assert.deepEqual(mesh.morphTargetInfluences, [0, 0]);
+});
+
 test('blink controller animates both verified eyelids smoothly and resets on disposal', () => {
   const targets = ['blink_left', 'blink_right'];
   const mesh = {
