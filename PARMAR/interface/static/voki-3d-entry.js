@@ -380,11 +380,22 @@ class PARMARHomeSpatialRuntime {
     this.dragTarget = new THREE.Vector2(0, 0);
     this.draggingPointerId = null;
     this.lastDragPoint = null;
+    this.pointerDownPoint = null;
+    this.nodeMeshes = [];
+    this.nodeReadouts = {
+      lifecycle: { label: 'Lifecycle', selector: '#system-lifecycle-value' },
+      provider: { label: 'Provider', selector: '#system-provider-value' },
+      session: { label: 'Session', selector: '#system-session-value' },
+      aether: { label: 'AETHER', selector: '#system-aether-value' },
+    };
+    this.selectedNodeId = null;
+    this.selectionPanel = null;
     this.onDocumentVisibilityChange = () => this.syncActivity();
     this.onPointerDown = (event) => {
       if (event.button !== 0 || event.isPrimary === false) return;
       if (event.target?.closest?.('button, a, input, textarea, select, [role="button"]')) return;
       this.draggingPointerId = event.pointerId;
+      this.pointerDownPoint = { x: event.clientX, y: event.clientY };
       this.lastDragPoint = { x: event.clientX, y: event.clientY };
       try { this.host.setPointerCapture(event.pointerId); } catch (_) {}
       this.host.dataset.spatialInteraction = 'dragging';
@@ -402,7 +413,11 @@ class PARMARHomeSpatialRuntime {
     };
     this.onPointerEnd = (event) => {
       if (this.draggingPointerId !== event.pointerId) return;
+      const start = this.pointerDownPoint;
+      const distance = start ? Math.hypot(event.clientX - start.x, event.clientY - start.y) : Infinity;
+      if (distance <= 9) this.selectNodeAt(event);
       this.draggingPointerId = null;
+      this.pointerDownPoint = null;
       this.lastDragPoint = null;
       if (this.host.hasPointerCapture?.(event.pointerId)) {
         try { this.host.releasePointerCapture(event.pointerId); } catch (_) {}
@@ -471,6 +486,7 @@ class PARMARHomeSpatialRuntime {
         new THREE.PointsMaterial({ color: 0x8bd8ff, size: 0.018, transparent: true, opacity: 0.7, sizeAttenuation: true }),
       );
       this.core.add(this.particles);
+      this.mountSpatialNodes();
 
       this.host.addEventListener('pointerdown', this.onPointerDown);
       this.host.addEventListener('pointermove', this.onPointerMove, { passive: true });
@@ -500,6 +516,83 @@ class PARMARHomeSpatialRuntime {
       this.dispose();
       return false;
     }
+  }
+
+  mountSpatialNodes() {
+    this.raycaster = new THREE.Raycaster();
+    this.selectionPanel = document.createElement('div');
+    this.selectionPanel.className = 'home-spatial-readout';
+    this.selectionPanel.setAttribute('role', 'status');
+    this.selectionPanel.setAttribute('aria-live', 'polite');
+    this.selectionPanel.style.cssText = [
+      'position:absolute', 'top:10px', 'left:10px', 'z-index:4',
+      'display:none', 'grid-template-columns:minmax(0,1fr)', 'gap:4px',
+      'width:min(210px,68%)', 'padding:10px 12px',
+      'border:1px solid rgba(128,199,239,.32)', 'border-radius:12px',
+      'background:rgba(5,13,23,.88)', 'backdrop-filter:blur(14px)',
+      'box-shadow:0 8px 26px rgba(0,0,0,.28)', 'color:#e7f5ff',
+      'font:500 12px/1.4 system-ui,sans-serif', 'pointer-events:none',
+    ].join(';');
+    this.readoutTitle = document.createElement('span');
+    this.readoutTitle.style.cssText = 'color:#8fcff2;font-size:10px;letter-spacing:.12em;text-transform:uppercase';
+    this.readoutValue = document.createElement('strong');
+    this.readoutValue.style.cssText = 'font-size:13px;font-weight:600;overflow-wrap:anywhere';
+    this.selectionPanel.append(this.readoutTitle, this.readoutValue);
+    this.host.append(this.selectionPanel);
+
+    const definitions = [
+      { id:'lifecycle', position:[-1.82,1.16,0.08], color:0x75cfff },
+      { id:'provider', position:[1.82,1.16,0.08], color:0xb7dfff },
+      { id:'session', position:[-1.82,-1.16,0.08], color:0x78d9ca },
+      { id:'aether', position:[1.82,-1.16,0.08], color:0xd9b47c },
+    ];
+    for (const definition of definitions) {
+      const material = new THREE.MeshBasicMaterial({ color:definition.color, transparent:true, opacity:0.92 });
+      const node = new THREE.Mesh(new THREE.SphereGeometry(0.105, 18, 14), material);
+      node.position.set(...definition.position);
+      node.userData.nodeId = definition.id;
+      const halo = new THREE.Mesh(
+        new THREE.TorusGeometry(0.16, 0.008, 6, 28),
+        new THREE.MeshBasicMaterial({ color:definition.color, transparent:true, opacity:0.55 }),
+      );
+      halo.position.copy(node.position);
+      halo.userData.spatialNodeHalo = definition.id;
+      this.core.add(node, halo);
+      this.nodeMeshes.push(node);
+    }
+  }
+
+  selectNodeAt(event) {
+    if (!this.camera || !this.raycaster || !this.nodeMeshes.length) return false;
+    const rect = this.host.getBoundingClientRect();
+    if (!rect.width || !rect.height) return false;
+    const point = new THREE.Vector2(
+      ((event.clientX - rect.left) / rect.width) * 2 - 1,
+      -((event.clientY - rect.top) / rect.height) * 2 + 1,
+    );
+    this.scene.updateMatrixWorld(true);
+    this.raycaster.setFromCamera(point, this.camera);
+    const hit = this.raycaster.intersectObjects(this.nodeMeshes, false)[0]?.object;
+    if (!hit) return false;
+    const id = hit.userData.nodeId;
+    const definition = this.nodeReadouts[id];
+    if (!definition || !this.selectionPanel) return false;
+    const source = document.querySelector(definition.selector);
+    const value = source?.textContent?.trim() || 'Unavailable';
+    this.selectedNodeId = id;
+    for (const node of this.nodeMeshes) {
+      const selected = node.userData.nodeId === id;
+      node.scale.setScalar(selected ? 1.42 : 1);
+      node.material.opacity = selected ? 1 : 0.72;
+    }
+    this.readoutTitle.textContent = definition.label;
+    this.readoutValue.textContent = value;
+    this.selectionPanel.style.display = 'grid';
+    this.host.dataset.spatialSelectedNode = id;
+    this.host.dispatchEvent(new CustomEvent('parmar-home-spatial-node-selected', {
+      bubbles: true, detail: { id, label: definition.label, value },
+    }));
+    return true;
   }
 
   resize() {
@@ -537,6 +630,7 @@ class PARMARHomeSpatialRuntime {
     this.host?.removeEventListener('pointermove', this.onPointerMove);
     this.host?.removeEventListener('pointerup', this.onPointerEnd);
     this.host?.removeEventListener('pointercancel', this.onPointerEnd);
+    this.selectionPanel?.remove();
     this.renderer?.dispose();
     this.scene?.traverse((object) => {
       object.geometry?.dispose?.();
