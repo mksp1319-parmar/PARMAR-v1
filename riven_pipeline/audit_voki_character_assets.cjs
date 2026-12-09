@@ -8,11 +8,11 @@ const CHARACTER_ROOT = path.join(__dirname, '../PARMAR/interface/static/assets/v
 const CHARACTER_IDS = ['riven', 'nyra', 'althea'];
 const REQUIRED_VISEMES = ['sil', 'PP', 'FF', 'TH', 'DD', 'kk', 'CH', 'SS', 'nn', 'RR', 'aa', 'E', 'I', 'O', 'U'];
 const NAME_GROUPS = {
-  eyes: /\b(eye|eyeball|iris|pupil|cornea)\b/i,
-  teeth: /\b(teeth|tooth|dentition)\b/i,
-  tongue: /\btongue\b/i,
-  hair: /\b(hair|scalp|brow|eyebrow|lash|eyelash)\b/i,
-  skin: /\b(skin|face|head|body|dermis)\b/i,
+  eyes: new Set(['eye', 'eyeball', 'iris', 'pupil', 'cornea']),
+  teeth: new Set(['teeth', 'tooth', 'dentition']),
+  tongue: new Set(['tongue']),
+  hair: new Set(['hair', 'scalp', 'brow', 'eyebrow', 'lash', 'eyelash']),
+  skin: new Set(['skin', 'face', 'head', 'body', 'dermis']),
 };
 
 function parseGlbJson(input) {
@@ -50,14 +50,25 @@ function flattenMorphNames(gltf) {
   return [...names].sort();
 }
 
+function tokenizeAssetName(value) {
+  return String(value || '')
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean);
+}
+
 function namedEvidence(gltf) {
   const names = [
     ...(gltf.nodes || []).map((item) => item.name || ''),
     ...(gltf.meshes || []).map((item) => item.name || ''),
     ...(gltf.materials || []).map((item) => item.name || ''),
   ];
-  return Object.fromEntries(Object.entries(NAME_GROUPS).map(([key, pattern]) => {
-    const matches = [...new Set(names.filter((name) => pattern.test(name)))];
+  const tokenized = names.map((name) => ({ name, tokens: new Set(tokenizeAssetName(name)) }));
+  return Object.fromEntries(Object.entries(NAME_GROUPS).map(([key, terms]) => {
+    const matches = [...new Set(tokenized
+      .filter(({ tokens }) => [...terms].some((term) => tokens.has(term)))
+      .map(({ name }) => name))];
     return [key, { status: matches.length ? 'name_evidence_found_manual_review_required' : 'not_detected_by_name', matches }];
   }));
 }

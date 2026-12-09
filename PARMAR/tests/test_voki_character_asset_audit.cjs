@@ -81,14 +81,24 @@ test('named anatomy evidence is explicitly classified as requiring human visual 
     }));
     fs.writeFileSync(path.join(dir, 'SAMPLE.glb'), makeGlb({
       asset: { version: '2.0' },
-      nodes: [{ name: 'EyeLeft' }, { name: 'HairCap' }],
-      meshes: [],
+      nodes: [
+        { name: 'EyeLeft' },
+        { name: 'HairCap' },
+        { name: 'teeth_upper' },
+        { name: 'tongue-mesh' },
+      ],
+      meshes: [{ name: 'FaceMesh' }],
       materials: [{ name: 'SkinMaterial' }],
     }));
     const result = auditCharacter('sample', root);
-    assert.equal(result.namedAssetEvidence.eyes.status, 'name_evidence_found_manual_review_required');
-    assert.equal(result.namedAssetEvidence.hair.status, 'name_evidence_found_manual_review_required');
-    assert.equal(result.namedAssetEvidence.teeth.status, 'not_detected_by_name');
+    for (const group of ['eyes', 'hair', 'teeth', 'tongue', 'skin']) {
+      assert.equal(result.namedAssetEvidence[group].status, 'name_evidence_found_manual_review_required', group);
+    }
+    assert.deepEqual(result.namedAssetEvidence.eyes.matches, ['EyeLeft']);
+    assert.deepEqual(result.namedAssetEvidence.hair.matches, ['HairCap']);
+    assert.deepEqual(result.namedAssetEvidence.teeth.matches, ['teeth_upper']);
+    assert.deepEqual(result.namedAssetEvidence.tongue.matches, ['tongue-mesh']);
+    assert.deepEqual(result.namedAssetEvidence.skin.matches, ['FaceMesh', 'SkinMaterial']);
     assert.ok(result.limitations.some((item) => item.includes('do not prove visual anatomy')));
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
