@@ -134,7 +134,7 @@ test('Settings categories map to dedicated detail-page panels accessibly', () =>
   assert.match(html, /<nav\b(?=[^>]*\bid="settings-category-nav")(?=[^>]*\baria-label="Settings categories")[^>]*>/);
   assert.doesNotMatch(categoryMarkup, />\s*\d{1,2}\s*</);
   for (const label of ['General', 'Notifications', 'Personalization', 'Speech &amp; Audio', 'Data Controls', 'Connected Apps', 'Security', 'Devices &amp; Sessions', 'Network &amp; Offline', 'System Diagnostics', 'Developer Profile', 'Subscription', 'Updates', 'About &amp; Support']) {
-    assert.ok(html.includes(`<span>${label}</span>`), `Missing category ${label}`);
+    assert.ok(categoryMarkup.includes(`<span class="settings-category-label">${label}</span>`), `Missing category ${label}`);
   }
   assert.match(html, /id="settings-enter-to-send"/);
   assert.match(html, /id="settings-reset-local-preferences"/);
