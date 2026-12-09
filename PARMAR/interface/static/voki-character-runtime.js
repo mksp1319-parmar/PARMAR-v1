@@ -367,13 +367,14 @@
     }
 
     setExpression(name, intensity = 1) {
+      const neutral = name === 'neutral' || name === 'unavailable' || name === null;
+      if (!neutral && !this.expressionKeys.has(name)) return false;
       this.expressionTransition = null;
       for (const key of this.expressionKeys) this.set(key, 0);
-      if (name === 'neutral' || name === 'unavailable' || name === null) {
+      if (neutral) {
         this.currentExpression = name;
         return true;
       }
-      if (!this.expressionKeys.has(name)) return false;
       const applied = this.set(name, intensity);
       if (applied) this.currentExpression = name;
       return applied;
