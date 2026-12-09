@@ -17,12 +17,12 @@
   },
   "expressions": {},
   "gaze": {
-    "left": "look_left",
-    "right": "look_right",
-    "up": "look_up",
-    "down": "look_down",
-    "blinkLeft": "blink_left",
-    "blinkRight": "blink_right"
+    "left": ["look_left"],
+    "right": ["look_right"],
+    "up": ["look_up"],
+    "down": ["look_down"],
+    "blinkLeft": ["blink_left"],
+    "blinkRight": ["blink_right"]
   },
   "visemes": {},
   "verification": {
