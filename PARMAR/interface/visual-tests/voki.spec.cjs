@@ -357,6 +357,69 @@ async function waitForStableLayout(page) {
   }), { message: 'VOKKI layout settles after navigation and viewport changes' }).toBe(true);
 }
 
+test('desktop VOKKI loads all three canonical characters with sampled hand-safe portrait bounds', async ({ page }, testInfo) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Talk to VOKKI' }).click();
+  const workspace = page.locator('#section-voki');
+  await expect(workspace).toHaveClass(/active/);
+  const host = workspace.locator('[data-voki-avatar-host]');
+  await expect.poll(
+    () => host.getAttribute('data-avatar3dStatus'),
+    { timeout: 90_000, message: 'the local VOKKI 3D trio finishes loading' },
+  ).toBe('ready');
+
+  const runtime = await host.evaluate((element) => {
+    const presence = element.closest('[data-voki-presence]');
+    const canvas = element.querySelector('[data-voki-3d-canvas]');
+    const stage = element.closest('.voki-presence-stage');
+    const bounds = {};
+    for (const id of ['Althea', 'Nyra', 'Riven']) {
+      const value = element.dataset[`character${id}PortraitBounds`];
+      bounds[id.toLowerCase()] = value ? JSON.parse(value) : null;
+    }
+    const rect = (node) => {
+      const box = node.getBoundingClientRect();
+      return { left: box.left, top: box.top, right: box.right, bottom: box.bottom, width: box.width, height: box.height };
+    };
+    return {
+      avatarKind: element.dataset.avatarKind,
+      presenceTrio: presence?.dataset.vokiTrio === 'true',
+      states: {
+        althea: element.dataset.characterAltheaState,
+        nyra: element.dataset.characterNyraState,
+        riven: element.dataset.characterRivenState,
+      },
+      bounds,
+      canvasHidden: canvas?.hidden ?? true,
+      canvas: canvas ? rect(canvas) : null,
+      stage: stage ? rect(stage) : null,
+    };
+  });
+
+  expect(runtime.avatarKind).toBe('trio-3d');
+  expect(runtime.presenceTrio).toBe(true);
+  expect(runtime.states).toEqual({ althea: 'loaded', nyra: 'loaded', riven: 'loaded' });
+  expect(runtime.canvasHidden).toBe(false);
+  for (const id of ['althea', 'nyra', 'riven']) {
+    expect(runtime.bounds[id]?.verified, id + ' hand/head bounds are measured from its GLB rig').toBe(true);
+    expect(runtime.bounds[id]?.samples ?? 0, id + ' has sampled animation frames').toBeGreaterThan(0);
+    expect(runtime.bounds[id]?.horizontalRadius ?? 0, id + ' includes horizontal hand sweep').toBeGreaterThan(0);
+  }
+  expect(runtime.canvas.left).toBeGreaterThanOrEqual(runtime.stage.left - 1);
+  expect(runtime.canvas.right).toBeLessThanOrEqual(runtime.stage.right + 1);
+  expect(runtime.canvas.top).toBeGreaterThanOrEqual(runtime.stage.top - 1);
+  expect(runtime.canvas.bottom).toBeLessThanOrEqual(runtime.stage.bottom + 1);
+
+  const screenshot = testInfo.outputPath('desktop-voki-three-character-hand-safe-stage.png');
+  await workspace.locator('.voki-presence-stage').screenshot({ path: screenshot });
+  await testInfo.attach('desktop-voki-three-character-hand-safe-stage', {
+    path: screenshot,
+    contentType: 'image/png',
+  });
+});
+
 test('reports native browser voice APIs without requesting microphone access', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Talk with VOKKI' }).click();
