@@ -152,6 +152,31 @@ A targeted GitHub code-search pass was run for the principal repository mutation
 - It does not establish production reachability or non-reachability for every test/development helper; that requires configuration and import-graph verification.
 - No code changes were made to add guards to repositories in this pass. Doing so without first defining the common authorization transaction and the revocation/effect ordering could create inconsistent or deadlocking partial controls.
 
+## 5B. Persistence topology and cross-store atomicity
+
+The source already has a dedicated feasibility and SQLite durability evidence report. This inventory records the implications for the P0 fence and links those reports rather than treating the separate stores as one transaction.
+
+| Store | Default file / override | Relevant data | Source-level observations |
+|---|---|---|---|
+| Sessions | `~/.local/share/parmar/sessions.sqlite3` / `PARMAR_SESSION_DB_PATH` | Sessions, identity evidence, revocation and selected-profile state | Per-operation SQLite connections; write transactions; per-repository-object lock; signed session/evidence records |
+| Identity | `~/.local/share/parmar/identity.sqlite3` / `PARMAR_IDENTITY_DB_PATH` | Accounts, profiles, workspaces and memberships | Per-operation connections; multi-statement operations use write transactions; profile creation is a single autocommit insert |
+| Approvals | `~/.local/share/parmar/approvals.sqlite3` / `PARMAR_APPROVAL_DB_PATH` | Pending approval lifecycle and execution claims | Per-operation connections; write transactions; HMAC-protected payloads |
+| Conversations/messages | `~/.local/share/parmar/conversations.sqlite3` / `PARMAR_CONVERSATION_DB_PATH` | Conversations, messages and research metadata | Conversation and message repositories share this database instance/file |
+| Memory | `~/.local/share/parmar/memories.sqlite3` / `PARMAR_MEMORY_DB_PATH` | Memory records and consent | Separate per-operation connection/transactions |
+| OIDC state | `~/.local/share/parmar/oidc-state.sqlite3` / `PARMAR_OIDC_STATE_DB_PATH` | OIDC login state/nonce transaction state | Separate SQLite store; source explicitly sets WAL and FULL synchronous during initialization |
+| Decision/audit log | `PARMAR/audit/decision_log.jsonl` by default; constructor accepts a path | Sanitized JSONL decision/event records | File append path, not part of any SQLite transaction |
+
+### Cross-store consequences
+
+- The five core repositories (sessions, identity, approvals, conversations and memory) use separate database files and independent repository connections. Their local transactions cannot provide one atomic commit spanning current identity/session/consent/approval state and a protected effect.
+- Each repository object has its own in-process `threading.RLock`; that lock does not coordinate other repository objects or independent processes.
+- The existing durability evidence report records that the core repositories do not set/verify SQLite `journal_mode` or `synchronous` values. Do not infer WAL, FULL synchronous, power-loss durability, or multi-process safety for these stores.
+- The OIDC state store is an exception for journal/synchronous configuration (WAL/FULL at initialization), but it remains a separate store and does not create atomicity with the five core repositories.
+- The JSONL decision log is a separate file side effect. Its append is not transactionally committed with a database write or provider effect; do not use its presence alone as proof of successful authorization/effect completion.
+- A shared authorization fence cannot be implemented by simply wrapping the existing per-repository locks. It needs an explicitly selected common authority/transaction boundary, a migration/cutover plan, and a crash-consistent outbox/effect protocol.
+
+**Existing repository evidence:** `PARMAR/PARMAR-SHARED-AUTHORITY-FEASIBILITY-REPORT.md` and `PARMAR/PARMAR-SQLITE-DURABILITY-EVIDENCE-REPORT.md` already document the store paths, connection/transaction setup, missing effective durability profile, and unmeasured filesystem/process behavior. Their findings remain prerequisites; this inventory does not supersede them.
+
 ## 6. Required shared-fence boundary (design constraints, not implementation approval)
 
 The implementation design must provide one serialization/commit boundary that binds, at minimum:
