@@ -334,6 +334,33 @@ test('RIVEN manifest matches existing GLB clips and gaze morphs without claiming
     offset += length;
   }
   assert.ok(document, 'GLB has a JSON chunk');
+  const canonicalDocuments = [['riven', document]];
+  for (const id of ['althea', 'nyra']) {
+    const bytes = fs.readFileSync(path.join(root, id, `${id.toUpperCase()}.glb`));
+    let cursor = 12;
+    let parsed = null;
+    while (cursor < bytes.length) {
+      const chunkLength = bytes.readUInt32LE(cursor);
+      const chunkType = bytes.readUInt32LE(cursor + 4);
+      cursor += 8;
+      if (chunkType === 0x4e4f534a) {
+        parsed = JSON.parse(bytes.toString('utf8', cursor, cursor + chunkLength).trim());
+        break;
+      }
+      cursor += chunkLength;
+    }
+    assert.ok(parsed, `${id} GLB has a JSON chunk`);
+    canonicalDocuments.push([id, parsed]);
+  }
+  for (const [id, characterDocument] of canonicalDocuments) {
+    const jointNames = new Set((characterDocument.skins || []).flatMap(
+      (skin) => (skin.joints || []).map((nodeIndex) => characterDocument.nodes[nodeIndex]?.name),
+    ));
+    for (const requiredBone of ['head', 'hand_l', 'hand_r']) {
+      assert.ok(jointNames.has(requiredBone), `${id} canonical rig contains ${requiredBone}`);
+    }
+    assert.ok(characterDocument.animations?.length, `${id} has animation clips for hand-envelope sampling`);
+  }
   const clips = new Set(document.animations.map(({ name }) => name));
   const morphs = new Set(document.meshes.flatMap((mesh) => mesh.extras?.targetNames || []));
   for (const [logicalName, clipName] of Object.entries(manifest.animations)) {
