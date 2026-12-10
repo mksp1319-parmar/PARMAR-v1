@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#090806">
+<title>PARMAR — Infinite Intelligence</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<main class="experience" id="experience">
+  <img class="reference" src="assets/parmar-home-reference.png" alt="PARMAR Infinite Intelligence cinematic Home environment">
+  <div class="shade"></div>
+
+  <button class="hotspot menu" data-panel="navigation" aria-label="Open navigation"></button>
+  <button class="hotspot brand" data-panel="identity" aria-label="PARMAR identity"></button>
+  <button class="hotspot top-security" data-panel="security" aria-label="Security and oversight"></button>
+  <button class="hotspot top-network" data-panel="connectivity" aria-label="Connectivity"></button>
+  <button class="hotspot top-notice" data-panel="notifications" aria-label="Notifications"></button>
+  <button class="hotspot profile" data-panel="profile" aria-label="Profile and preferences"></button>
+
+  <nav class="hotspot-rail" aria-label="Primary navigation">
+    <button class="nav-hit active" data-destination="Home" aria-label="Home"></button>
+    <button class="nav-hit" data-destination="Chats" aria-label="Chats"></button>
+    <button class="nav-hit" data-destination="VOKKI" aria-label="VOKKI"></button>
+    <button class="nav-hit" data-destination="AETHER" aria-label="AETHER"></button>
+    <button class="nav-hit" data-destination="Marketplace" aria-label="Marketplace"></button>
+    <button class="nav-hit" data-destination="Logout" aria-label="Logout"></button>
+  </nav>
+
+  <section class="command" aria-label="Universal command">
+    <div class="command-heading">
+      <span class="eyebrow">PARMAR COMMAND</span>
+      <span class="secure-dot" title="Local prototype"></span>
+    </div>
+    <label class="sr-only" for="commandInput">Ask PARMAR anything</label>
+    <textarea id="commandInput" rows="1" maxlength="12000" placeholder="Ask PARMAR anything…" spellcheck="true"></textarea>
+    <div class="command-actions">
+      <span class="command-hint" id="wordCount">0 / 10,000 words</span>
+      <button class="round subtle" id="clearCommand" aria-label="Clear command" title="Clear">×</button>
+      <button class="round" id="voiceButton" aria-label="Voice availability" title="Voice status">⌁</button>
+      <button class="round send" id="sendCommand" aria-label="Submit command" title="Submit">↑</button>
+    </div>
+    <div class="command-feedback" id="commandFeedback" aria-live="polite"></div>
+  </section>
+
+  <button class="oversight hotspot-control" data-panel="oversight">
+    <span class="status-led"></span><span><b>Human Oversight</b><small>Control stays with you</small></span><span class="chevron">↗</span>
+  </button>
+  <button class="readiness hotspot-control" data-panel="readiness">
+    <span class="wave">∿</span><span><b>System status</b><small>Inspect subsystem states</small></span><span class="chevron">↗</span>
+  </button>
+
+  <div class="quick-actions">
+    <button data-destination="Chats"><span>◌</span><small>Chats</small></button>
+    <button data-destination="VOKKI"><span>♙</span><small>VOKKI</small></button>
+    <button data-destination="AETHER"><span>◎</span><small>AETHER</small></button>
+    <button data-destination="Workspace"><span>▱</span><small>Workspace</small></button>
+  </div>
+
+  <aside class="panel" id="detailPanel" aria-hidden="true">
+    <div class="panel-top"><span class="eyebrow" id="panelEyebrow">PARMAR / CONTROL</span><button id="closePanel" aria-label="Close panel">×</button></div>
+    <h2 id="panelTitle">System overview</h2>
+    <p id="panelDescription">Inspect the current state and available controls.</p>
+    <div id="panelContent" class="panel-content"></div>
+  </aside>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <div class="prototype-tag">INTERACTIVE VISUAL PROTOTYPE · LOCAL ONLY</div>
+</main>
+<script src="app.js"></script>
+</body>
+</html>
