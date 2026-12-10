@@ -9,7 +9,8 @@ function measurePortraitBounds(THREE, model, clips) {
   const rightHand = model.getObjectByName('hand_r');
   const head = model.getObjectByName('head');
   if (!leftHand || !rightHand || !head) {
-    return { top: 2.42, bottom: 0.52, verified: false, samples: 0 };
+    const size = new THREE.Box3().setFromObject(model).getSize(new THREE.Vector3());
+    return { top: 2.42, bottom: 0.52, horizontalRadius: size.x / 2, verified: false, samples: 0 };
   }
 
   const transforms = [];
@@ -35,6 +36,7 @@ function measurePortraitBounds(THREE, model, clips) {
   const headPosition = new THREE.Vector3();
   let bottom = Number.POSITIVE_INFINITY;
   let top = Number.NEGATIVE_INFINITY;
+  let horizontalRadius = 0;
   let samples = 0;
 
   try {
@@ -52,7 +54,8 @@ function measurePortraitBounds(THREE, model, clips) {
         rightHand.getWorldPosition(right);
         head.getWorldPosition(headPosition);
         bottom = Math.min(bottom, left.y, right.y);
-        top = Math.max(top, headPosition.y);
+        top = Math.max(top, headPosition.y, left.y, right.y);
+        horizontalRadius = Math.max(horizontalRadius, Math.abs(left.x), Math.abs(right.x));
         samples += 1;
       }
     }
@@ -68,12 +71,14 @@ function measurePortraitBounds(THREE, model, clips) {
     rightHand.getWorldPosition(right);
     head.getWorldPosition(headPosition);
     bottom = Math.min(left.y, right.y);
-    top = headPosition.y;
+    top = Math.max(headPosition.y, left.y, right.y);
+    horizontalRadius = Math.max(Math.abs(left.x), Math.abs(right.x));
     samples = 1;
   }
   return {
     top: top + 0.20,
     bottom: bottom - 0.18,
+    horizontalRadius: horizontalRadius + 0.10,
     verified: true,
     samples,
   };
@@ -211,7 +216,11 @@ class VOKKI3DRuntime {
     const scale = 2.35 / Math.max(size.y, 0.1);
     model.scale.setScalar(scale);
     model.position.set(-center.x * scale, -bounds.min.y * scale, -center.z * scale);
-    model.userData.vokiLayoutWidth = Math.max(size.x * scale, 0.1);
+    model.userData.vokiLayoutWidth = Math.max(
+      size.x * scale,
+      portraitBounds.horizontalRadius * 2,
+      0.1,
+    );
     const sceneRecord = this.sceneManager.characters.get(id);
     if (sceneRecord) sceneRecord.baseX = model.position.x;
 
