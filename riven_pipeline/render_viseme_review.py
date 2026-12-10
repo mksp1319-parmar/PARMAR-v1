@@ -24,6 +24,7 @@ def main():
     args.outdir.mkdir(parents=True, exist_ok=True)
     if not args.input.is_file():
         raise SystemExit(f"Candidate GLB missing: {args.input}")
+    bpy.ops.preferences.addon_enable(module="io_scene_gltf2")
     bpy.ops.object.select_all(action="SELECT")
     bpy.ops.object.delete(use_global=False)
     bpy.ops.import_scene.gltf(filepath=str(args.input))
