@@ -104,7 +104,7 @@ function auditCharacter(id, root = CHARACTER_ROOT) {
   const assets = namedEvidence(gltf);
   const assetEvidenceComplete = Object.values(assets).every((item) => item.matches.length > 0);
   const productionReady = expressions.status === 'mapped_targets_verified'
-    && visemes.status === 'all_15_targets_verified'
+    && visemes.status === 'all_14_speech_targets_verified'
     && animationMappings.length > 0
     && animationMappings.every((item) => item.present)
     && assetEvidenceComplete
