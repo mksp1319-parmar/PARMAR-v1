@@ -106,6 +106,11 @@ test('portrait framing derives safe bounds from both hands and the head across a
   assert.match(entry, /portraitBounds\.horizontalRadius \* 2/);
   assert.match(entry, /portraitBottom = Math\.min/);
   assert.match(entry, /portraitTop = Math\.max/);
+  assert.ok(
+    entry.indexOf('const portraitBounds = measurePortraitBounds')
+      < entry.indexOf('model.userData.vokiLayoutWidth = Math.max'),
+    'measure hand bounds before using them for layout width',
+  );
 });
 
 test('trio presence expands the 3D host to the stage instead of the legacy single-avatar slot', () => {
