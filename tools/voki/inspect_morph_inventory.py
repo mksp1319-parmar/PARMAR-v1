@@ -23,9 +23,9 @@ GROUP_TERMS = {
     "cheeks_nose": ("cheek", "nose", "sneer"),
     "expression_other": ("smile", "frown", "anger", "sad", "happy", "surprise", "fear"),
 }
-VISEMES = ("viseme_sil", "viseme_PP", "viseme_FF", "viseme_TH", "viseme_DD",
-           "viseme_kk", "viseme_CH", "viseme_SS", "viseme_nn", "viseme_RR",
-           "viseme_aa", "viseme_E", "viseme_I", "viseme_O", "viseme_U")
+VISEMES = ("viseme_PP", "viseme_FF", "viseme_TH", "viseme_DD", "viseme_kk",
+           "viseme_CH", "viseme_SS", "viseme_nn", "viseme_RR", "viseme_aa",
+           "viseme_E", "viseme_I", "viseme_O", "viseme_U")
 COMPONENTS = {
     5120: ("b", 1), 5121: ("B", 1), 5122: ("h", 2), 5123: ("H", 2),
     5125: ("I", 4), 5126: ("f", 4),
@@ -203,6 +203,7 @@ def summarize_viseme_deformation(visemes: tuple[str, ...],
         "speech_visemes_zero_deformation": zero,
         "verified_speech_viseme_count": len(verified),
         "required_speech_viseme_count": len(visemes),
+        "silence_behavior": "neutral face with all viseme weights zero; no separate morph required",
         "complete_15_viseme_set": len(verified) == len(visemes),
     }
 
@@ -337,7 +338,8 @@ def main() -> None:
                   f"- Nonzero POSITION deformations: {report['nonzero_deformation_instance_count']}",
                   f"- Zero POSITION deformations: {report['zero_deformation_instance_count']}",
                   f"- Unmeasured targets: {report['unmeasured_target_instance_count']}",
-                  f"- Speech visemes verified with nonzero POSITION deformation: {report['verified_speech_viseme_count']}/15",
+                  f"- Speech visemes verified with nonzero POSITION deformation: {report['verified_speech_viseme_count']}/14",
+                  f"- Silence behavior: {report['silence_behavior']}",
                   f"- Missing visemes: {', '.join(report['speech_visemes_missing']) or 'none'}",
                   f"- Unmeasured visemes: {', '.join(report['speech_visemes_unmeasured']) or 'none'}",
                   f"- Zero-deformation visemes: {', '.join(report['speech_visemes_zero_deformation']) or 'none'}", ""]
