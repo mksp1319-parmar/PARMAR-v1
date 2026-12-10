@@ -131,7 +131,7 @@ class MorphGeometryAuditTests(unittest.TestCase):
         self.assertEqual(result["speech_visemes_zero_deformation"], ["viseme_B"])
         self.assertEqual(result["speech_visemes_unmeasured"], ["viseme_C"])
         self.assertEqual(result["speech_visemes_missing"], ["viseme_D"])
-        self.assertFalse(result["complete_15_viseme_set"])
+        self.assertFalse(result["complete_14_speech_viseme_set"])
         self.assertEqual(result["verified_speech_viseme_count"], 1)
 
     def test_duplicate_viseme_instances_pass_only_if_one_has_real_deformation(self):
@@ -142,7 +142,7 @@ class MorphGeometryAuditTests(unittest.TestCase):
         ]
         result = MODULE.summarize_viseme_deformation(visemes, rows)
         self.assertEqual(result["speech_visemes_verified_nonzero"], ["viseme_A"])
-        self.assertTrue(result["complete_15_viseme_set"])
+        self.assertTrue(result["complete_14_speech_viseme_set"])
 
     def test_rejects_sparse_indices_outside_buffer_view(self):
         gltf = {
