@@ -21,10 +21,15 @@ scene.view_settings.look="Medium High Contrast"
 scene.view_settings.exposure=-0.5
 scene.view_settings.gamma=1.0
 scene.render.image_settings.file_format="PNG"
+scene.render.image_settings.color_depth="8"
+scene.render.film_transparent=False
+if hasattr(scene, "eevee") and hasattr(scene.eevee, "taa_render_samples"):
+    scene.eevee.taa_render_samples=128
+scene.render.image_settings.compression=15
 coords=[o.matrix_world @ Vector(corner) for o in objects for corner in o.bound_box]
 mins=Vector((min(v[i] for v in coords) for i in range(3))); maxs=Vector((max(v[i] for v in coords) for i in range(3)))
 center=(mins+maxs)*0.5; height=max(maxs.z-mins.z,1.0)
-cam_data=bpy.data.cameras.new("RIVEN_Preview_Camera"); cam=bpy.data.objects.new("RIVEN_Preview_Camera",cam_data); scene.collection.objects.link(cam)
+character_name="RIVEN"\ncam_data=bpy.data.cameras.new("RIVEN_Preview_Camera"); cam=bpy.data.objects.new("RIVEN_Preview_Camera",cam_data); scene.collection.objects.link(cam)
 cam.location=center+Vector((height*0.12,-height*2.4,height*0.07)); cam.rotation_euler=(center-cam.location).to_track_quat("-Z","Y").to_euler(); cam_data.type="ORTHO"; cam_data.ortho_scale=height*1.28; scene.camera=cam
 for name,loc,power,size in [("Key",(-height,-height,height*1.5),220,height*0.85),("Fill",(height,-height*0.2,height*0.7),90,height*0.7),("Rim",(0,height,height*1.2),160,height*0.65)]:
  d=bpy.data.lights.new(name,"AREA"); d.energy=power; d.shape="DISK"; d.size=size; o=bpy.data.objects.new(name,d); scene.collection.objects.link(o); o.location=center+Vector(loc); o.rotation_euler=(center-o.location).to_track_quat("-Z","Y").to_euler()
@@ -49,7 +54,7 @@ cam.location=center+Vector((height*0.12,-height*2.4,height*0.07))
 cam.rotation_euler=(center-cam.location).to_track_quat("-Z","Y").to_euler()
 cam_data.ortho_scale=full_scale
 scene.render.resolution_x,scene.render.resolution_y=full_res
-scene.render.filepath=str(outdir/f"{name}_preview_blender.png")
-report={"blend_file":str(outdir/"RIVEN.blend"),"render_file":str(outdir/"RIVEN_preview_blender.png"),"mesh_objects":len(objects),"armatures":sum(o.type=="ARMATURE" for o in scene.objects),"morph_meshes":sum(bool(getattr(o.data,"shape_keys",None)) for o in objects),"actions":len(bpy.data.actions),"blender_version":bpy.app.version_string,"full_body_resolution":[2160,3840],"face_closeup_resolution":[2160,2160],"resolution_class":"4K_vertical_full_body_plus_4K_square_face"}
+scene.render.filepath=str(outdir/"RIVEN_preview_blender.png")
+report={"character":"RIVEN","blend_file":str(outdir/"RIVEN.blend"),"render_file":str(outdir/"RIVEN_preview_blender.png"),"mesh_objects":len(objects),"armatures":sum(o.type=="ARMATURE" for o in scene.objects),"morph_meshes":sum(bool(getattr(o.data,"shape_keys",None)) for o in objects),"actions":len(bpy.data.actions),"blender_version":bpy.app.version_string,"full_body_resolution":[2160,3840],"face_closeup_resolution":[2160,2160],"resolution_class":"4K_vertical_full_body_plus_4K_square_face"}
 (outdir/"RIVEN_blender_report.json").write_text(json.dumps(report,indent=2)+"\n")
 print(json.dumps(report,indent=2))
