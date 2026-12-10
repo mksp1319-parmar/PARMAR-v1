@@ -31,9 +31,9 @@ test('GLB parser validates v2 header and extracts JSON chunk', () => {
   assert.throws(() => parseGlbJson(corrupt), /version 2/);
 });
 
-test('canonical viseme contract contains exactly fifteen keys', () => {
-  assert.equal(REQUIRED_VISEMES.length, 15);
-  assert.deepEqual(REQUIRED_VISEMES, ['sil', 'PP', 'FF', 'TH', 'DD', 'kk', 'CH', 'SS', 'nn', 'RR', 'aa', 'E', 'I', 'O', 'U']);
+test('canonical speech viseme contract contains fourteen morph targets; silence is neutral state', () => {
+  assert.equal(REQUIRED_VISEMES.length, 14);
+  assert.deepEqual(REQUIRED_VISEMES, ['PP', 'FF', 'TH', 'DD', 'kk', 'CH', 'SS', 'nn', 'RR', 'aa', 'E', 'I', 'O', 'U']);
 });
 
 test('character audit never promotes manifests with empty expression or viseme maps', () => {
@@ -60,7 +60,8 @@ test('character audit never promotes manifests with empty expression or viseme m
     assert.equal(result.productionReady, false);
     assert.equal(result.expressions.status, 'not_production_verified');
     assert.equal(result.visemes.status, 'incomplete_or_unverified');
-    assert.equal(result.visemes.missingCanonicalKeys.length, 15);
+    assert.equal(result.visemes.missingCanonicalKeys.length, 14);
+    assert.equal(result.visemes.silenceState, 'neutral_zero_weight_state_no_separate_morph_required');
     assert.equal(result.promotion, 'BLOCKED_PENDING_MISSING_CAPABILITIES_AND_HUMAN_VISUAL_QA');
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
