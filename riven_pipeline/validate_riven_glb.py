@@ -26,6 +26,7 @@ def parse_glb(path: Path):
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("glb", type=Path); p.add_argument("--out", type=Path, default=Path("RIVEN_validation.json"))
+    p.add_argument("--require-speech-visemes", action="store_true", help="Fail unless all 15 speech-viseme morph targets are present and backed by POSITION accessors.")
     a = p.parse_args()
     gltf, raw = parse_glb(a.glb)
     meshes, skins, anims = gltf.get("meshes", []), gltf.get("skins", []), gltf.get("animations", [])
@@ -33,6 +34,23 @@ def main():
     for mesh in meshes: names.update(mesh.get("extras", {}).get("targetNames", []))
     target_slots = max((len(prim.get("targets", [])) for mesh in meshes for prim in mesh.get("primitives", [])), default=0)
     clip_names = {x.get("name", "") for x in anims}
+    body_mesh = next((mesh for mesh in meshes if mesh.get("name", "").lower() == "body"), None)
+    body_primitive = (body_mesh or {}).get("primitives", [{}])[0]
+    body_names = (body_mesh or {}).get("extras", {}).get("targetNames", [])
+    body_targets = body_primitive.get("targets", [])
+    body_position_count = gltf.get("accessors", [])[body_primitive.get("attributes", {}).get("POSITION", 0)].get("count", 0) if body_mesh else 0
+    viseme_accessor_errors = []
+    for viseme in SPEECH_VISEMES:
+        if viseme not in body_names:
+            continue
+        index = body_names.index(viseme)
+        target = body_targets[index] if index < len(body_targets) else {}
+        accessor_index = target.get("POSITION")
+        accessors = gltf.get("accessors", [])
+        if not isinstance(accessor_index, int) or accessor_index >= len(accessors):
+            viseme_accessor_errors.append(f"{viseme}: missing POSITION accessor")
+        elif accessors[accessor_index].get("count") != body_position_count:
+            viseme_accessor_errors.append(f"{viseme}: POSITION vertex count mismatch")
     joint_count = max((len(x.get("joints", [])) for x in skins), default=0)
     attrs = [prim.get("attributes", {}) for mesh in meshes for prim in mesh.get("primitives", [])]
     has_skin_attrs = any("JOINTS_0" in x and "WEIGHTS_0" in x for x in attrs)
@@ -43,14 +61,19 @@ def main():
       "morph_target_name_count": len(names), "max_morph_targets_per_primitive": target_slots,
       "animation_count": len(anims), "animation_names": sorted(clip_names),
       "missing_required_clips": sorted(REQUIRED_CLIPS - clip_names),
-      "speech_viseme_names_found": sorted(names & SPEECH_VISEMES),
-      "speech_viseme_names_missing": sorted(SPEECH_VISEMES - names),
+      "speech_viseme_names_found": sorted(set(body_names) & SPEECH_VISEMES),
+      "speech_viseme_names_missing": sorted(SPEECH_VISEMES - set(body_names)),
+      "speech_viseme_morph_count": len(set(body_names) & SPEECH_VISEMES),
+      "speech_viseme_accessor_errors": viseme_accessor_errors,
+      "speech_viseme_complete": SPEECH_VISEMES.issubset(set(body_names)) and not viseme_accessor_errors,
     }
     if not meshes: errors.append("No meshes exported")
     if not skins or joint_count < 40: errors.append(f"Expected humanoid skin with >=40 joints; found {joint_count}")
     if not has_skin_attrs: errors.append("No JOINTS_0 + WEIGHTS_0 attributes found")
     if target_slots < 70 or len(names) < 70: errors.append(f"Expected >=70 morph targets; slots={target_slots}, named={len(names)}")
     if REQUIRED_CLIPS - clip_names: errors.append("Missing expected CharacterCreator animation clips")
+    if a.require_speech_visemes and not report["speech_viseme_complete"]:
+      errors.append("Required 15 speech-viseme morph targets are missing or have invalid POSITION accessors")
     report["status"], report["errors"] = ("PASS" if not errors else "FAIL"), errors
     report["limitations"] = [
       "Upstream includes body/face morphs, eyelid blink and gaze morphs, but not a complete speech-viseme set.",
