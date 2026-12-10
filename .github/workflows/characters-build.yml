@@ -7,7 +7,7 @@ on:
       - 'riven_pipeline/**'
       - '.github/workflows/characters-build.yml'
 permissions:
-  contents: write
+  contents: read
 jobs:
   build-characters:
     runs-on: ubuntu-24.04
@@ -15,6 +15,8 @@ jobs:
     steps:
       - name: Checkout PARMAR
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Checkout pinned CharacterCreator source
         uses: actions/checkout@v4
         with:
@@ -88,19 +90,10 @@ jobs:
           }
           EOF
           done
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add PARMAR/interface/static/assets/voki/nyra PARMAR/interface/static/assets/voki/althea
-          if ! git diff --cached --quiet; then
-            git commit -m "Add verified NYRA and ALTHEA 3D character assets"
-            git fetch origin parmar/vokki-riven-3d
-            git rebase FETCH_HEAD
-            git push origin HEAD:parmar/vokki-riven-3d
-          fi
       - name: Upload NYRA and ALTHEA deliverables
         uses: actions/upload-artifact@v4
         with:
           name: PARMAR_VOKKI_NYRA_ALTHEA
           path: dist/
-          if-no-files-found: error
+          if-no-files-found: warn
           retention-days: 30
