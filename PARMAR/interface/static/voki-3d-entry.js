@@ -22,6 +22,9 @@ class VOKKI3DRuntime {
     this.resizeObserver = null;
     this.disposed = false;
     this.motion = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    this.motionAllowed = this.motion;
+    this.isVisible = true;
+    this.onDocumentVisibilityChange = () => this.syncActivity();
     this.pointerTarget = { x: 0, y: 0 };
     this.pointerCurrent = { x: 0, y: 0 };
     this.eyeTrackingAvailable = false;
@@ -160,7 +163,8 @@ class VOKKI3DRuntime {
       this.host.dataset.avatarAppearance = 'vokki-world-3d';
       this.host.dataset.activeCharacter = this.activeCharacter;
       this.renderer.render(this.scene, this.camera);
-      if (this.motion) this.animate();
+      document.addEventListener('visibilitychange', this.onDocumentVisibilityChange);
+      this.syncActivity();
       return true;
     } catch (error) {
       this.canvas.hidden = true;
@@ -247,13 +251,13 @@ class VOKKI3DRuntime {
   transitionViseme(name, intensity = 1, durationMs = 80) {
     if (this.disposed) return false;
     const item = this.characters.get(this.activeCharacter);
-    return item?.visemes.transitionTo(name, intensity, durationMs) || false;
+    return item?.visemes.transitionTo(name, intensity, this.motionAllowed ? durationMs : 0) || false;
   }
 
   setPhoneme(phoneme, intensity = 1, durationMs = 55) {
     if (this.disposed) return false;
     const item = this.characters.get(this.activeCharacter);
-    return item?.visemes.setPhoneme(phoneme, intensity, durationMs) || false;
+    return item?.visemes.setPhoneme(phoneme, intensity, this.motionAllowed ? durationMs : 0) || false;
   }
 
   clearViseme(durationMs = 0) {
@@ -363,6 +367,7 @@ class VOKKI3DRuntime {
     this.resizeObserver?.disconnect();
     this.host?.removeEventListener('pointermove', this.onPointerMove);
     this.host?.removeEventListener('pointerleave', this.onPointerLeave);
+    document.removeEventListener('visibilitychange', this.onDocumentVisibilityChange);
     for (const item of this.characters.values()) item.animation?.dispose();
     for (const item of this.characters.values()) item.mixer?.stopAllAction();
     this.renderer?.dispose();
