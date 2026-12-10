@@ -289,6 +289,27 @@ def inventory_character(character: str, path: Path, epsilon: float = 1e-8) -> di
                                if any(term in lower for term in terms))
     found_visemes = sorted(set(all_names).intersection(VISEMES))
     viseme_evidence = summarize_viseme_deformation(VISEMES, deformation_rows)
+    facial_geometry = {}
+    for group, terms in GROUP_TERMS.items():
+        candidates = []
+        for name in groups[group]:
+            instances = [row for row in deformation_rows if row["name"] == name]
+            measured_instances = [row for row in instances if row["measurement"] is not None]
+            nonzero_instances = [row for row in measured_instances
+                                 if row["measurement"]["has_nonzero_deformation"]]
+            candidates.append({
+                "name": name,
+                "instance_count": len(instances),
+                "measured_instance_count": len(measured_instances),
+                "nonzero_instance_count": len(nonzero_instances),
+                "geometry_verified": bool(nonzero_instances),
+            })
+        facial_geometry[group] = {
+            "named_candidate_count": len(candidates),
+            "geometry_verified_candidate_count": sum(1 for row in candidates if row["geometry_verified"]),
+            "candidates": candidates,
+            "note": "Name classification plus measured nonzero POSITION deformation; not proof of anatomically correct movement.",
+        }
     measurable = [row["measurement"] for row in deformation_rows if row["measurement"] is not None]
     nonzero = [row for row in deformation_rows
                if row["measurement"] and row["measurement"]["has_nonzero_deformation"]]
@@ -313,6 +334,7 @@ def inventory_character(character: str, path: Path, epsilon: float = 1e-8) -> di
         "morph_targets_by_mesh": mesh_rows,
         "morph_deformation_measurements": deformation_rows,
         "facial_morph_candidates_by_group": groups,
+        "facial_morph_geometry_by_group": facial_geometry,
         "speech_visemes_found_by_name": found_visemes,
         **viseme_evidence,
         "note": ("Numeric POSITION-delta measurements only. They do not prove the intended anatomy, "
@@ -354,6 +376,9 @@ def main() -> None:
                   f"- Missing visemes: {', '.join(report['speech_visemes_missing']) or 'none'}",
                   f"- Unmeasured visemes: {', '.join(report['speech_visemes_unmeasured']) or 'none'}",
                   f"- Zero-deformation visemes: {', '.join(report['speech_visemes_zero_deformation']) or 'none'}", ""]
+        for group, evidence in report["facial_morph_geometry_by_group"].items():
+            lines.append(f"- {group}: {evidence['geometry_verified_candidate_count']}/{evidence['named_candidate_count']} named candidates have measured nonzero POSITION deformation")
+        lines.append("")
         for row in report["morph_deformation_measurements"]:
             measure = row["measurement"]
             if measure is None:
