@@ -136,7 +136,9 @@ test('character audit rejects incomplete arrays and unknown mapped morphs', () =
     fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify(manifest));
 
     let result = auditCharacter('sample', root);
-    assert.equal(result.productionReady, true);
+    assert.equal(result.productionReady, false);
+    assert.equal(result.visualReview.status, 'not_approved');
+    assert.equal(result.promotion, 'BLOCKED_PENDING_MISSING_CAPABILITIES_AND_HUMAN_VISUAL_QA');
     assert.equal(result.visemes.status, 'all_14_speech_targets_verified');
     assert.equal(result.visemes.emptyVisemeKeys.length, 0);
 
