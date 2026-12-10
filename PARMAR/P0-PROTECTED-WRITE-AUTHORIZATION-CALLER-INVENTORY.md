@@ -127,7 +127,30 @@ The current source establishes these facts:
 4. Session and approval stores implement local transactional state changes, but no common atomic transaction spans them and provider effects.
 5. Tests deliberately monkeypatch memory repository write methods to fail if the HTTP memory route reaches them under NO-GO. That verifies the guarded route does not call those methods; it does not prove direct calls are impossible.
 
-This inventory is based on source inspection at the audited ref. It does **not** claim exhaustive dynamic call-graph coverage of every test, CLI, import consumer, plugin, or future extension. A separate static call-site scan and runtime instrumentation pass remain required before declaring the caller inventory complete.
+This inventory is based on source inspection at the audited ref. It does **not** claim exhaustive dynamic call-graph coverage of every test, CLI, import consumer, plugin, or future extension. The targeted code-search evidence and caller classifications are recorded in §5A. A repository-wide static call-site/SQL-write scan and runtime instrumentation pass remain required before declaring the caller inventory complete.
+
+## 5A. Caller classification evidence from repository code search
+
+A targeted GitHub code-search pass was run for the principal repository mutation methods and approval/session lifecycle methods. Search results are useful discovery evidence, not a complete compiler-grade call graph; results may omit references because of indexing and query limitations.
+
+| Caller class | Observed locations | Classification / treatment |
+|---|---|---|
+| HTTP production handler | `PARMAR/interface/futuristic_app.py` | Production entry point. Protected route guards precede the guarded writes in the current audited flow. |
+| Repository unit tests | `PARMAR/tests/test_memories.py`, `test_conversations.py`, `test_identity_store.py`, `test_sessions.py` | Test-only direct repository calls used to validate persistence, ownership, validation and lifecycle invariants. These prove the methods are callable in-process; they are not production HTTP bypass evidence. |
+| HTTP integration fixtures | `PARMAR/tests/test_memory_http.py`, `test_identity_http.py`, `test_session_http.py`, `test_conversation_http.py`, `test_approval_persistence.py`, `test_approval_integrity.py`, `test_http_security.py` | Test setup seeds repositories and sessions directly before exercising HTTP behavior. Preserve these as test-only fixtures; ensure test configuration cannot be imported as a production authority path. |
+| Development authentication | `PARMAR/tests/test_development_auth.py` and development-auth implementation | Development-only profile creation/selection and memory seeding are present. Verify the development-auth implementation is unreachable/disabled in production configuration and that its repositories cannot be mistaken for production trusted stores. |
+| Internal account provisioning | `PARMAR/identity_store.py::TrustedInternalAccountProvisioner.provision_account` and private repository provisioning method | Internal provisioning interface; no public enrollment route was identified by the targeted search. Keep it restricted to trusted bootstrap/provisioning callers and audit its production construction sites. |
+| Keycloak E2E bootstrap | `PARMAR/tests/keycloak_e2e_bootstrap.py`, `PARMAR/tests/test_keycloak_e2e_bootstrap.py` | Explicit test-only deterministic account bootstrap. Must remain test-scoped and must not be imported by the production application. |
+| Approval HTTP execution | `PARMAR/interface/futuristic_app.py` -> `PENDING_APPROVALS.execute_approved_effect` | Production approval route delegates to store callback. SQLite callback executes after claim transaction and before completion transaction; this is the critical indeterminate crash window. |
+| Audit consumers | `PARMAR/interface/dashboard.py`, `PARMAR/phone/phone_awareness.py`, `PARMAR/safety/enforcement_gate.py`, `PARMAR/interface/futuristic_app.py` | Multiple local event producers call `DecisionLogManager.log_event` or a wrapper. These are audit/event writes, not protected business authorization grants; persistence topology and tamper evidence still need review. |
+
+### What this search does and does not prove
+
+- It confirms production handler references and several direct test/setup references for the named methods.
+- It surfaces development and test bootstrap code paths that need explicit environment separation.
+- It does not prove that every dynamically imported module, alias, wrapper, SQL statement, migration, script, or optional feature has been enumerated.
+- It does not establish production reachability or non-reachability for every test/development helper; that requires configuration and import-graph verification.
+- No code changes were made to add guards to repositories in this pass. Doing so without first defining the common authorization transaction and the revocation/effect ordering could create inconsistent or deadlocking partial controls.
 
 ## 6. Required shared-fence boundary (design constraints, not implementation approval)
 
@@ -162,7 +185,7 @@ Until then:
 
 ## 8. Next verification work
 
-1. Run a repository-wide static call-site scan for all listed mutation methods and SQL write statements, including tests, scripts and non-HTTP entry points.
+1. Complete a repository-wide static call-site/SQL-write scan for all listed mutation methods, aliases, wrappers and SQL write statements, including tests, scripts and non-HTTP entry points; verify production import/configuration separation for development-auth and test bootstrap helpers.
 2. Map every call site to an explicit trust boundary and classify it as production, development-only, test-only or migration-only.
 3. Extend the approval crash-window review to both in-memory and SQLite stores, including callback exceptions, process termination after claim/before dispatch, dispatch timeout, successful provider return/before completion commit, and response persistence/release. Define explicit terminal UNKNOWN/reconciliation states; never automatically replay an indeterminate callback.
 4. Produce a transaction/topology map for the separate SQLite stores and file-backed audit log; document durability, locking, process boundaries and backup/restore.
@@ -171,4 +194,4 @@ Until then:
 
 ---
 
-**Audit rating — source inventory maturity: 7/10.** Core write surfaces and primary HTTP/service callers are mapped. Exhaustive static call-site coverage, approval crash-window review, storage-topology proof and independent specialist approvals remain outstanding.
+**Audit rating — source inventory maturity: 7/10.** Core write surfaces and primary HTTP/service callers are mapped, and targeted search has classified several test/development callers. Exhaustive static call-site coverage, approval crash-window recovery design, storage-topology proof and independent specialist approvals remain outstanding.
