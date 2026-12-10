@@ -5,6 +5,7 @@ on:
     paths:
       - 'riven_pipeline/audit_voki_character_assets.cjs'
       - 'PARMAR/tests/test_voki_character_asset_audit.cjs'
+      - 'PARMAR/tests/test_voki_visual_review_gate.cjs'
       - 'PARMAR/interface/static/assets/voki/**'
       - 'tools/voki/**'
       - '.github/workflows/voki-character-capability-audit.yml'
