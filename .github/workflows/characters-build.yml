@@ -62,12 +62,13 @@ jobs:
             export CHARACTER_CONFIG="$GITHUB_WORKSPACE/riven_pipeline/characters/${CHARACTER,,}.json"
             export CHARACTER_OUTPUT_DIR="$GITHUB_WORKSPACE/dist/${CHARACTER,,}"
             node riven_pipeline/build_character.mjs
-            python riven_pipeline/validate_riven_glb.py "$CHARACTER_OUTPUT_DIR/$CHARACTER.glb" --out "$CHARACTER_OUTPUT_DIR/${CHARACTER}_validation.json"
+            python riven_pipeline/author_speech_visemes.py "$CHARACTER_OUTPUT_DIR/$CHARACTER.glb"
+            python riven_pipeline/validate_riven_glb.py "$CHARACTER_OUTPUT_DIR/$CHARACTER.glb" --out "$CHARACTER_OUTPUT_DIR/${CHARACTER}_validation.json" --require-speech-visemes
             LIBGL_ALWAYS_SOFTWARE=1 PYTHONPATH=/tmp/blender-python-deps blender --background --python riven_pipeline/create_character_blend.py -- --input "$CHARACTER_OUTPUT_DIR/$CHARACTER.glb" --outdir "$CHARACTER_OUTPUT_DIR" --name "$CHARACTER"
             test -s "$CHARACTER_OUTPUT_DIR/$CHARACTER.glb"
             test -s "$CHARACTER_OUTPUT_DIR/$CHARACTER.blend"
             test -s "$CHARACTER_OUTPUT_DIR/${CHARACTER}_preview_blender.png"
-            python -c "import json,sys; r=json.load(open(sys.argv[1])); assert r['status']=='PASS',r['errors']; assert r['joint_count']>=40; assert r['animation_count']>=11" "$CHARACTER_OUTPUT_DIR/${CHARACTER}_validation.json"
+            python -c "import json,sys; r=json.load(open(sys.argv[1])); assert r['status']=='PASS',r['errors']; assert r['joint_count']>=40; assert r['animation_count']>=11; assert r['speech_viseme_complete'] and r['speech_viseme_morph_count']==15,r" "$CHARACTER_OUTPUT_DIR/${CHARACTER}_validation.json"
           done
       - name: Install verified character assets into desktop VOKKI
         run: |
@@ -85,7 +86,7 @@ jobs:
             "source": "Pinned CharacterCreator generated assets with PARMAR character-specific configuration",
             "integration": "PARMAR VOKKI desktop Three.js runtime - asset staged; runtime selector acceptance pending",
             "mobile": "Existing mobile VOKKI presentation remains unchanged",
-            "speech_visemes": "Not yet implemented; separately tracked",
+            "speech_visemes": "15 localized mouth morph targets generated and structurally validated; phoneme timing is driven by PARMAR VOKKI runtime",
             "validation": "See validation.json; workflow requires humanoid skin, morph targets and animation clips"
           }
           EOF
