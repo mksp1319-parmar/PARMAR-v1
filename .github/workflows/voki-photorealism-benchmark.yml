@@ -10,6 +10,8 @@ on:
       - 'riven_pipeline/render_expression_review.py'
       - 'tools/voki/build_expression_contact_sheet.py'
       - 'tools/voki/test_expression_contact_sheet.py'
+      - 'tools/voki/build_viseme_contact_sheet.py'
+      - 'riven_pipeline/render_viseme_review.py'
       - 'tools/voki/inspect_morph_inventory.py'
       - '.github/workflows/voki-photorealism-benchmark.yml'
 permissions:
@@ -59,7 +61,7 @@ jobs:
           sudo apt-get install -y blender python3-numpy python3-pil libegl1 libgl1 libxrender1 libxi6 libxfixes3 libxkbcommon0
           blender --version
           blender --background --python-exit-code 1 --python-expr "import numpy; print('Blender NumPy:', numpy.__version__)"
-          python3 -m py_compile riven_pipeline/render_expression_review.py tools/voki/build_expression_contact_sheet.py tools/voki/test_expression_contact_sheet.py
+          python3 -m py_compile riven_pipeline/render_expression_review.py tools/voki/build_expression_contact_sheet.py tools/voki/test_expression_contact_sheet.py riven_pipeline/render_viseme_review.py tools/voki/build_viseme_contact_sheet.py
           python3 tools/voki/test_expression_contact_sheet.py
       - name: Generate, validate and preview each high-detail candidate
         id: candidates
@@ -119,6 +121,23 @@ jobs:
               fi
             else
               echo "EXPRESSION_REVIEW_RENDERS=SKIPPED_PREVIEW_FAILED" >> "dist/$id/STATUS.txt"
+              overall=1
+            fi
+            if [ "$preview" = "PASS" ]; then
+              if timeout 30m blender --background --python-exit-code 1 --python riven_pipeline/render_viseme_review.py -- --input "$candidate" --outdir "dist/$id" --name "$upper" > "dist/$id/viseme-review.log" 2>&1; then
+                if python3 tools/voki/build_viseme_contact_sheet.py --directory "dist/$id" --name "$upper" > "dist/$id/viseme-contact-sheet.log" 2>&1; then
+                  echo "VISEME_RENDERS=PASS_14_OF_14" >> "dist/$id/STATUS.txt"
+                  echo "VISEME_CONTACT_SHEET=PASS" >> "dist/$id/STATUS.txt"
+                else
+                  echo "VISEME_CONTACT_SHEET=FAIL" >> "dist/$id/STATUS.txt"
+                  overall=1
+                fi
+              else
+                echo "VISEME_RENDERS=FAIL" >> "dist/$id/STATUS.txt"
+                overall=1
+              fi
+            else
+              echo "VISEME_RENDERS=SKIPPED_PREVIEW_FAILED" >> "dist/$id/STATUS.txt"
               overall=1
             fi
           done
