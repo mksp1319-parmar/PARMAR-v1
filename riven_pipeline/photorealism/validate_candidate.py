@@ -23,6 +23,12 @@ def read_glb(path: Path):
     if doc is None: raise ValueError("GLB JSON chunk missing")
     return doc,len(data)
 
+def image_dimensions(blob: bytes):
+    # PNG dimensions are stored in the IHDR header; other formats remain explicitly unknown.
+    if len(blob)>=24 and blob[:8]==b"\\x89PNG\\r\\n\\x1a\\n" and blob[12:16]==b"IHDR":
+        return {"format":"png","width":int.from_bytes(blob[16:20],"big"),"height":int.from_bytes(blob[20:24],"big")}
+    return {"format":"unknown","width":None,"height":None}
+
 def inspect(path: Path):
     doc,size=read_glb(path)
     meshes=doc.get("meshes",[]); accessors=doc.get("accessors",[])
@@ -41,19 +47,41 @@ def inspect(path: Path):
     animations=sorted(a.get("name","") for a in doc.get("animations",[]))
     # GLB exporters differ in animation-name capitalization; compare normalized names.
     normalized_animations={name.strip().casefold() for name in animations}
-    images=len(doc.get("images",[]))
+    images=doc.get("images",[])
+    raw=path.read_bytes()
+    # Locate the GLB binary chunk for image bufferView inspection.
+    off=12; binary=b""
+    while off<len(raw):
+        chunk_size,chunk_type=struct.unpack_from("<II",raw,off); off+=8
+        if chunk_type==0x004E4942: binary=raw[off:off+chunk_size]; break
+        off+=chunk_size
+    image_reports=[]
+    for image in images:
+        view_index=image.get("bufferView")
+        if view_index is not None and view_index<len(doc.get("bufferViews",[])):
+            view=doc["bufferViews"][view_index]
+            start=view.get("byteOffset",0); end=start+view.get("byteLength",0)
+            details=image_dimensions(binary[start:end])
+        else:
+            details={"format":"external_or_uri","width":None,"height":None}
+        image_reports.append(details)
+    texture_refs=0
+    for material in doc.get("materials",[]):
+        pbr=material.get("pbrMetallicRoughness",{})
+        texture_refs += sum(1 for key in ("baseColorTexture","metallicRoughnessTexture") if key in pbr)
+        texture_refs += sum(1 for key in ("normalTexture","occlusionTexture","emissiveTexture") if key in material)
     missing_visemes=sorted(VISEMES-names)
     missing_expressions=sorted(EXPRESSIONS-names)
     errors=[]
     if not meshes: errors.append("No mesh exported")
     if joints<40: errors.append(f"Expected humanoid rig with >=40 joints; found {joints}")
     if triangles<80000: errors.append(f"High-detail gate requires >=80,000 triangles; found {triangles}")
-    if images<3: errors.append(f"Expected embedded photo-skin/appearance texture set; found {images} images")
+    if len(images)<3: errors.append(f"Expected embedded photo-skin/appearance texture set; found {len(images)} images")
     if missing_visemes: errors.append("Missing speech blend shapes: "+", ".join(missing_visemes))
     if missing_expressions: errors.append("Missing core expression blend shapes: "+", ".join(missing_expressions))
     if not {"idle","walk","run"}.issubset(normalized_animations): errors.append("Expected idle, walk and run animation clips")
     return {"file":str(path),"bytes":size,"mesh_count":len(meshes),"vertex_count":vertices,"triangle_count":triangles,
-      "joint_count":joints,"embedded_image_count":images,"morph_target_count":len(names),
+      "joint_count":joints,"embedded_image_count":len(images),"image_dimensions":image_reports,"material_count":len(doc.get("materials",[])),"material_texture_reference_count":texture_refs,"morph_target_count":len(names),
       "expression_shapes_found":sorted(EXPRESSIONS & names),"speech_visemes_found":sorted(VISEMES & names),
       "silence_viseme":"neutral zero-weight mouth state (no separate geometry target)",
       "animation_names":animations,"missing_speech_visemes":missing_visemes,
