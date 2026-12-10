@@ -22,19 +22,24 @@ jobs:
       - name: Run audit regression tests
         run: node --test PARMAR/tests/test_voki_character_asset_audit.cjs
       - name: Run morph geometry regression tests
+        id: morph_tests
+        continue-on-error: true
         run: python3 tools/voki/test_inspect_morph_inventory.py
       - name: Generate measured morph inventory
+        id: morph_inventory
+        continue-on-error: true
         run: |
           mkdir -p dist/voki-morph-inventory
           python3 tools/voki/inspect_morph_inventory.py --out dist/voki-morph-inventory/VOKKI_MORPH_INVENTORY.json
       - name: Upload measured morph inventory
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: VOKKI_MORPH_INVENTORY
           path: |
             dist/voki-morph-inventory/VOKKI_MORPH_INVENTORY.json
             dist/voki-morph-inventory/VOKKI_MORPH_INVENTORY.md
-          if-no-files-found: error
+          if-no-files-found: warn
           retention-days: 30
       - name: Generate capability report
         id: audit
@@ -50,7 +55,7 @@ jobs:
           if-no-files-found: error
           retention-days: 30
       - name: Fail the audit when any character is incomplete
-        if: steps.audit.outcome == 'failure'
+        if: always() && (steps.audit.outcome == 'failure' || steps.morph_tests.outcome == 'failure' || steps.morph_inventory.outcome == 'failure')
         run: |
-          echo 'FAIL: One or more characters are incomplete. The audit report was retained as an artifact.'
+          echo 'FAIL: A character capability gate or morph geometry test/inventory step failed. Available reports were retained as artifacts.'
           exit 1
