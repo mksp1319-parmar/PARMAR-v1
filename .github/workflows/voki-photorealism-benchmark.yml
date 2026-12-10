@@ -48,7 +48,7 @@ jobs:
             candidate="dist/$id/$upper.glb"
             if ! npx --yes "ara3d@${ARA3D_VERSION}" export \
               --params "riven_pipeline/photorealism/characters/$id.json" \
-              --formats glb --detail high --animations idle,walk,run \
+              --formats glb,fbx --detail high --animations idle,walk,run \
               --out "dist/$id"; then
               printf 'GENERATION_FAILED\n' > "dist/$id/STATUS.txt"
               overall=1
@@ -77,7 +77,7 @@ jobs:
               preview=FAIL
               overall=1
             fi
-            printf 'GENERATION=PASS\nSTRUCTURAL_VALIDATION=%s\nBLENDER_PREVIEW=%s\nVISUAL_REVIEW=REQUIRED\nPHOTOREALISM_APPROVAL=NOT_GRANTED\n' "$validation" "$preview" > "dist/$id/STATUS.txt"
+            printf 'GENERATION=PASS\nEXPORT_FORMATS=GLB,FBX\nSTRUCTURAL_VALIDATION=%s\nBLENDER_PREVIEW=%s\nVISUAL_REVIEW=REQUIRED\nPHOTOREALISM_APPROVAL=NOT_GRANTED\n' "$validation" "$preview" > "dist/$id/STATUS.txt"
           done
           printf '%s\n' "$overall" > dist/benchmark_exit_code.txt
           if [ "$overall" -eq 0 ]; then
