@@ -968,14 +968,11 @@ body[data-active-section="home"] .topbar .global-search {
   backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
 }
 #section-home.home-5000 .home-command-surface::before {
-  content: "WHAT SHALL WE CREATE?"; display: block; margin: 0 0 8px;
-  color: #e5ded2; font-family: var(--parmar-font-display, inherit); font-size: clamp(17px, 1.45vw, 22px);
-  font-weight: 400; letter-spacing: .025em;
+  content: "WHAT SHALL WE CREATE?\\A One command. Endless possibilities."; display: block; margin: 0 0 18px;
+  white-space: pre-line; color: #e5ded2; font-family: var(--parmar-font-display, inherit); font-size: clamp(17px, 1.45vw, 22px);
+  font-weight: 400; letter-spacing: .025em; line-height: 1.55;
 }
-#section-home.home-5000 .home-command-surface::after {
-  content: "One command. Endless possibilities."; display: block; margin: -2px 0 18px;
-  color: rgba(202,198,189,.63); font-size: 11px; letter-spacing: .025em;
-}
+#section-home.home-5000 .home-command-surface::after { content: none; }
 #section-home.home-5000 .home-command-row {
   grid-template-columns: 40px minmax(0,1fr) 40px 40px; gap: 7px;
 }
