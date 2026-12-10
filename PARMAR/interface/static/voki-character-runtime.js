@@ -330,6 +330,23 @@
       this.values = new Map();
     }
 
+    auditMappings() {
+      const report = {};
+      for (const [key, configured] of Object.entries(this.mappings)) {
+        const names = Array.isArray(configured) ? configured : [configured];
+        const available = names.filter((name) => this.meshes.some(
+          (mesh) => mesh.morphTargetDictionary[name] !== undefined,
+        ));
+        report[key] = Object.freeze({
+          configured: names.length,
+          available: available.length,
+          missing: names.filter((name) => !available.includes(name)),
+          status: available.length === names.length ? 'AVAILABLE' : 'INCOMPLETE',
+        });
+      }
+      return Object.freeze(report);
+    }
+
     set(key, weight) {
       return this.setMany([[key, weight]]);
     }
