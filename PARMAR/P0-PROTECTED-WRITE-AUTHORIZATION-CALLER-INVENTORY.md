@@ -1,0 +1,172 @@
+# P0 Protected-Write and Authorization-Caller Inventory
+
+**Repository:** `mksp1319-parmar/PARMAR-v1`  
+**Audited ref:** `c42e30d5c8958fe902948c945abb98a61de3b300`  
+**Audit date:** 2026-12-11  
+**Status:** Source inventory baseline; not a security approval and not authorization to enable runtime effects.
+
+## 1. Executive finding
+
+The current runtime NO-GO policy is an unconditional denial for five protected operation classes. The HTTP handler applies that denial to the currently identified authenticated chat, memory mutation, profile/workspace write, and session profile-selection routes. The ChatService also denies authenticated-memory retrieval and approved continuation paths.
+
+However, the persistence repositories expose write-capable methods that do not themselves call the shared NO-GO/fence API. They enforce local validation, ownership predicates, SQLite transactions, or per-repository locks, but those are not one shared serialization point spanning current session/identity/consent/approval state and the consequential effect. Consequently, callers that reach those methods outside the guarded HTTP paths are not covered by the HTTP guard alone.
+
+**Disposition:** keep `RuntimeNoGo` unconditional. Do not enable authenticated chat, memory mutation, profile/workspace writes, session profile selection, approval execution, or external provider dispatch on the strength of this inventory.
+
+## 2. Runtime denial contract
+
+Source: `PARMAR/safety/runtime_no_go.py`
+
+- `UnfencedOperation` currently names:
+  - `AUTHENTICATED_CHAT`
+  - `APPROVED_CHAT_CONTINUATION`
+  - `PROTECTED_MEMORY_MUTATION`
+  - `PROFILE_WORKSPACE_WRITE`
+  - `SESSION_PROFILE_SELECTION`
+- `require_atomic_authorization_fence()` validates the enum type and always raises `RuntimeNoGo`; it does not conditionally allow an operation.
+- The enum does not currently name a separate audit-write or conversation-write operation. Conversation persistence is presently coupled to authenticated chat/approved continuation paths, but the repositories remain directly callable.
+
+This policy is a fail-closed runtime guard, not an atomic fence implementation.
+
+## 3. HTTP route inventory and current guards
+
+Source: `PARMAR/interface/futuristic_app.py`
+
+| Route / flow | Protected effects | Current route-level control | Resulting repository/service calls |
+|---|---|---|---|
+| `POST /api/session/profile` | Active profile selection | Trusted account context, revalidation, then `SESSION_PROFILE_SELECTION` NO-GO | `IDENTITY_REPOSITORY.get_owned_profile`; `SESSION_MANAGER.select_profile` is after the denial and is not reached |
+| `POST /api/identity/profiles` | Create profile | Trusted account context, revalidation, then `PROFILE_WORKSPACE_WRITE` NO-GO | `IDENTITY_REPOSITORY.create_profile` is after denial |
+| `POST /api/identity/workspaces` | Create workspace + owner membership | Same profile/workspace NO-GO | `IDENTITY_REPOSITORY.create_workspace` is after denial |
+| `POST /api/identity/workspaces/{id}/profiles/{id}` | Share profile to workspace | Trusted context, revalidation, then profile/workspace NO-GO | `IDENTITY_REPOSITORY.add_profile_to_workspace` is after denial |
+| `POST /api/memory` | Grant/revoke consent, create/update/delete/clear memories | Trusted context, revalidation, then `PROTECTED_MEMORY_MUTATION` NO-GO | `set_consent`, `create_owned`, `update_owned`, `delete_owned`, `clear_owned` are after denial |
+| Authenticated `POST /api/chat` | Conversation creation, provider-backed response, message persistence and optional memory retrieval | Trusted account + active profile checks, revalidation, then `AUTHENTICATED_CHAT` NO-GO | `CONVERSATION_REPOSITORY.create_for_message` or `get_owned`; ChatService; `MESSAGE_REPOSITORY.append_owned` |
+| `POST /api/approval` | Approve/reject pending review; potentially continue chat/provider execution | Owner/session binding and profile checks; approval store lifecycle checks; approved path calls ChatService, which has `APPROVED_CHAT_CONTINUATION` NO-GO | `inspect`, decision application, `execute_approved_effect`, `respond_approved`; post-effect conversation append is present in route code but the ChatService denial prevents the approved provider continuation from proceeding |
+| `POST /api/approval/cancel` | Cancel pending approval | Trusted account context + revalidation + owner/session-bound store operation | `PENDING_APPROVALS.cancel`; no external provider effect |
+| Logout / session revocation | Revoke current server session | Session-cookie resolution and session manager path | `SESSION_MANAGER.revoke` / repository revoke path; this is a security-control operation and must remain available for revocation even while other effects are NO-GO |
+
+**Important:** route ordering matters. The route checks occur before the corresponding protected repository/service write in the paths above. This establishes HTTP fail-closed behavior for those flows; it does not establish that every repository caller is guarded.
+
+## 4. Repository write surfaces
+
+### 4.1 Memory — `PARMAR/memories.py`
+
+Both `InMemoryMemoryRepository` and `SQLiteMemoryRepository` implement these mutation methods:
+
+- `set_consent(owner_user_id, granted)`
+- `create_owned(owner_user_id, content)`
+- `update_owned(memory_id, owner_user_id, content)`
+- `delete_owned(memory_id, owner_user_id)`
+- `clear_owned(owner_user_id)`
+
+The SQLite implementation uses its own connection/transaction discipline and enforces owner scoping, consent for create/update, content validation and per-owner limits. Delete/clear are owner-scoped. None of these methods invokes `require_atomic_authorization_fence`. The in-memory implementation similarly uses a repository-local lock and local consent/ownership checks.
+
+**Fence implication:** memory consent revocation/grant and every memory mutation must be serialized with identity/session revocation and any concurrent memory retrieval/provider-dispatch authorization decision. A route-only check cannot prevent a direct repository caller or a check/use race.
+
+### 4.2 Conversations and messages — `PARMAR/conversations.py`
+
+Both in-memory and SQLite repositories expose write methods:
+
+- `create(owner_user_id, profile_id=None)`
+- `create_for_message(owner_user_id, user_message, profile_id=None)`
+- `delete_owned(conversation_id, owner_user_id, profile_id=None)`
+- `append_owned(conversation_id, owner_user_id, messages, research=None, profile_id=None)`
+
+SQLite operations use local database transactions and owner/profile predicates. These methods do not call the shared runtime fence.
+
+Authenticated `/api/chat` creates/loads conversations and persists messages around ChatService execution. The approved-continuation route can append an assistant result after its execution path. These write operations therefore need a single authorization/effect contract with provider dispatch and release, not merely an isolated conversation transaction.
+
+### 4.3 Sessions — `PARMAR/sessions.py`
+
+Repository protocol and both in-memory/SQLite implementations expose write-capable operations:
+
+- `create`, `create_identity`
+- `resolve_and_touch` (session activity/expiry state update)
+- `revoke`, `revoke_account`, `revoke_identity_evidence`
+- `select_profile`
+- `rotate`
+
+The `SessionManager` wraps creation, rotation, revocation, identity-evidence revocation/supersession and profile selection. SQLite implementations use local transactions and session/evidence state checks. These are repository-level atomic operations, but are not shown to share one transaction/lock with memory, identity, approvals, conversation persistence, or provider dispatch.
+
+**Fence implication:** revocation must be ordered against protected effects. Session revocation and identity-evidence revocation must never be blocked by the new fence; instead they must participate in the same monotonic authorization generation/serialization model so an effect cannot commit after revocation wins.
+
+### 4.4 Identity, profiles and workspaces — `PARMAR/identity_store.py`
+
+Write-capable operations identified:
+
+- `_provision_account(account_identity)` via `TrustedInternalAccountProvisioner.provision_account()`
+- `create_profile(user_id, name)`
+- `create_workspace(user_id, name)` (creates workspace and OWNER membership in a local transaction)
+- `add_profile_to_workspace(user_id, workspace_id, profile_id)` (checks owner/admin membership and profile ownership in a local transaction)
+
+The public profile/workspace HTTP routes are NO-GO guarded before these methods. The repository methods themselves do not call the shared runtime fence. The account provisioner is an internal code interface, not an externally exposed route; its lifecycle/authority contract must be reviewed separately and it must not be promoted to an account-activation bypass.
+
+### 4.5 Pending approvals — `PARMAR/interface/approvals.py`
+
+In-memory and SQLite stores expose lifecycle writes including:
+
+- `create`, `consume`, `approve_for_execution`, `complete_execution`, `cancel`
+- SQLite additionally exposes `claim_execution_effect` and `execute_approved_effect`
+
+The store checks token hashes, owner/session binding, decision/request binding, expiry, lifecycle transitions and integrity tags. SQLite uses conditional state updates/transactions to prevent duplicate claims/transitions. These controls are valuable local invariants, but do not by themselves prove atomicity with session revocation, identity status, active profile, memory consent, conversation persistence, provider dispatch, or response release.
+
+The HTTP approval path performs current-context checks and delegates approved continuation to ChatService. ChatService's `respond_approved` and approved branch of `respond` call `require_atomic_authorization_fence(APPROVED_CHAT_CONTINUATION)`, which unconditionally denies before provider continuation. Keep this denial in place until a shared fence and independent approvals exist.
+
+### 4.6 Audit / decision log — `PARMAR/audit/decision_logs.py`
+
+The file-backed `DecisionLogManager.log_event` and specialized log methods append local audit records. This is an audit side effect, not an authorization grant. It is not a substitute for a durable, tamper-evident, transactionally linked effect record. Audit logging must be treated as a required evidence output of the future fence; do not allow a log append to be interpreted as proof that a protected action was authorized or completed.
+
+## 5. Direct-caller and bypass coverage
+
+The current source establishes these facts:
+
+1. The repository protocols/classes are importable Python interfaces; their mutation methods are public methods on repository objects.
+2. The route guards are in `PARMAR/interface/futuristic_app.py`; the underlying memory, conversation and identity repository methods do not import or call the shared NO-GO function.
+3. ChatService denies the authenticated-memory and approved-continuation paths when those paths are invoked with the corresponding options.
+4. Session and approval stores implement local transactional state changes, but no common atomic transaction spans them and provider effects.
+5. Tests deliberately monkeypatch memory repository write methods to fail if the HTTP memory route reaches them under NO-GO. That verifies the guarded route does not call those methods; it does not prove direct calls are impossible.
+
+This inventory is based on source inspection at the audited ref. It does **not** claim exhaustive dynamic call-graph coverage of every test, CLI, import consumer, plugin, or future extension. A separate static call-site scan and runtime instrumentation pass remain required before declaring the caller inventory complete.
+
+## 6. Required shared-fence boundary (design constraints, not implementation approval)
+
+The implementation design must provide one serialization/commit boundary that binds, at minimum:
+
+- trusted account identity and current account status;
+- session ID, identity evidence and monotonic revocation/session generation;
+- active profile and resource ownership;
+- memory consent state for memory access/mutation;
+- approval token, decision ID, request fingerprint, approval binding and one-time execution claim;
+- operation/resource/action and idempotency/replay identity;
+- provider authorization and the exact provider/model allowed by the owner's free-tier/no-paid-fallback policy;
+- conversation/message persistence and response-release disposition;
+- durable audit evidence and recovery state.
+
+The boundary must make revocation-vs-effect ordering explicit. A stale authorization snapshot must not authorize a later write or dispatch. A crash or timeout after a provider dispatch attempt must remain indeterminate (for example, `UNKNOWN` / reconciliation required) and must not trigger automatic retry or silent provider fallback. Provider dispatch and output release remain separate guarded effects.
+
+No provider network call is permitted as part of this inventory work.
+
+## 7. Independent gates and no-go conditions
+
+Before implementation can be activated, obtain the required independent Security, Data Model, Operations, Privacy/Legal, Provider Compatibility and Release Authority reviews, plus the explicit action-register approvals applicable to the specific effect. The inventory does not grant or imply any approval.
+
+Until then:
+
+- `RuntimeNoGo` remains unconditional.
+- Do not enable authenticated provider chat or approved continuation.
+- Do not enable protected memory writes or profile/workspace writes.
+- Do not enable session profile selection through the UI.
+- Do not execute pending approvals or dispatch Gemini/provider requests.
+- Keep logout, revocation, emergency stop and safe read-only inspection available.
+
+## 8. Next verification work
+
+1. Run a repository-wide static call-site scan for all listed mutation methods and SQL write statements, including tests, scripts and non-HTTP entry points.
+2. Map every call site to an explicit trust boundary and classify it as production, development-only, test-only or migration-only.
+3. Inspect all approval-store execution transitions and crash windows, including the exact point at which the callback runs relative to the SQLite transaction.
+4. Produce a transaction/topology map for the separate SQLite stores and file-backed audit log; document durability, locking, process boundaries and backup/restore.
+5. Add negative tests proving direct protected calls cannot bypass the eventual shared fence. Keep the current unconditional NO-GO tests.
+6. Only after the above evidence and independent approvals, implement the fence behind a default-deny feature gate and run race/revocation/replay/crash-recovery tests.
+
+---
+
+**Audit rating — source inventory maturity: 7/10.** Core write surfaces and primary HTTP/service callers are mapped. Exhaustive static call-site coverage, approval crash-window review, storage-topology proof and independent specialist approvals remain outstanding.
