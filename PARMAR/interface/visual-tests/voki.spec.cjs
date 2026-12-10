@@ -319,6 +319,28 @@ async function installDeterministicSpeechMocks(page) {
   });
 }
 
+async function inspectTrioStage(page) {
+  return page.evaluate(() => {
+    const stage = document.querySelector('#section-voki .voki-presence-stage');
+    const presence = stage?.querySelector('[data-voki-presence]');
+    const avatar = presence?.querySelector('[data-voki-avatar-host]');
+    if (!stage || !presence || !avatar) return null;
+    const prior = presence.getAttribute('data-voki-trio');
+    presence.setAttribute('data-voki-trio', 'true');
+    const stageRect = stage.getBoundingClientRect();
+    const presenceRect = presence.getBoundingClientRect();
+    const avatarRect = avatar.getBoundingClientRect();
+    const result = {
+      stage: { width: stageRect.width, height: stageRect.height },
+      presence: { width: presenceRect.width, height: presenceRect.height },
+      avatar: { width: avatarRect.width, height: avatarRect.height },
+    };
+    if (prior === null) presence.removeAttribute('data-voki-trio');
+    else presence.setAttribute('data-voki-trio', prior);
+    return result;
+  });
+}
+
 async function waitForStableLayout(page) {
   await expect.poll(async () => page.evaluate(async () => {
     const selectors = ['.voki-presence-stage', '.voki-interface-form'];
@@ -458,6 +480,13 @@ for (const viewport of viewports) {
       const workspace = page.locator('#section-voki');
       await expect(workspace).toHaveClass(/active/);
       await expect(workspace.getByRole('heading', { name: 'VOKKI', exact: true })).toBeVisible();
+      const trioStage = await inspectTrioStage(page);
+      expect(trioStage, 'the trio stage host exists').not.toBeNull();
+      expect(trioStage.presence.width).toBeGreaterThanOrEqual(trioStage.stage.width - 1);
+      expect(trioStage.presence.height).toBeGreaterThanOrEqual(trioStage.stage.height - 1);
+      expect(trioStage.avatar.width).toBeGreaterThanOrEqual(trioStage.stage.width - 1);
+      expect(trioStage.avatar.height).toBeGreaterThanOrEqual(trioStage.stage.height - 1);
+      evidence.checks.trioStage = trioStage;
       const responsiveTransitions = [420, 421, 760, 761, 820, 821, 1024, 1025, 1280];
       evidence.checks.responsiveTransitions = [];
       for (const width of responsiveTransitions) {
@@ -465,6 +494,11 @@ for (const viewport of viewports) {
         await expect(workspace).toHaveClass(/active/);
         await waitForStableLayout(page);
         const transitionLayout = await inspectLayout(page);
+        const transitionTrioStage = await inspectTrioStage(page);
+        expect(transitionTrioStage?.avatar.width ?? 0, 'trio stage fills ' + width + 'px viewport')
+          .toBeGreaterThanOrEqual((transitionTrioStage?.stage.width ?? 0) - 1);
+        expect(transitionTrioStage?.avatar.height ?? 0, 'trio stage fills height at ' + width + 'px viewport')
+          .toBeGreaterThanOrEqual((transitionTrioStage?.stage.height ?? 0) - 1);
         const transitionEvidence = {
           width,
           composition: transitionLayout.referenceComposition,
