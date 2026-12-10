@@ -130,14 +130,14 @@ jobs:
               if missing_expressions:
                   failed.append(f"{character} has unmeasured/zero core expressions: {', '.join(missing_expressions)}")
           if failed:
-              print("\\n".join(failed), file=sys.stderr)
+              print("\n".join(failed), file=sys.stderr)
               raise SystemExit(1)
           PY
               then
                 echo "Measured facial geometry: PASS (14/14 speech visemes + 7/7 core expressions per character)"
               else
                 overall=1
-                echo "::warning::At least one speech viseme has missing, unmeasured or zero POSITION deformation."
+                echo "::warning::At least one required speech viseme or core expression has missing, unmeasured or zero POSITION deformation."
               fi
             else
               overall=1
