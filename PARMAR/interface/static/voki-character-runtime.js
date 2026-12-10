@@ -143,10 +143,11 @@
   }
 
   class CharacterSceneManager {
-    constructor(scene, spacing = 0.95) {
+    constructor(scene, spacing = 0.18) {
       if (!scene || typeof scene.add !== 'function' || typeof scene.remove !== 'function') {
         throw new TypeError('CharacterSceneManager requires a Three.js scene.');
       }
+      if (!Number.isFinite(spacing) || spacing < 0) throw new TypeError('CharacterSceneManager spacing must be non-negative.');
       this.scene = scene;
       this.spacing = spacing;
       this.characters = new Map();
@@ -199,11 +200,28 @@
 
     layout() {
       const records = [...this.characters.values()];
+      const widths = records.map(({ root }) => {
+        const width = root?.userData?.vokiLayoutWidth;
+        return Number.isFinite(width) && width > 0 ? width : this.spacing;
+      });
+      const totalWidth = widths.reduce((sum, width) => sum + width, 0)
+        + Math.max(0, records.length - 1) * this.spacing;
+      let cursor = -totalWidth / 2;
       records.forEach((record, index) => {
         if (record.root.position) {
-          record.root.position.x = record.baseX + (index - (records.length - 1) / 2) * this.spacing;
+          record.root.position.x = record.baseX + cursor + widths[index] / 2;
+          cursor += widths[index] + this.spacing;
         }
       });
+      return totalWidth;
+    }
+
+    layoutWidth() {
+      const records = [...this.characters.values()];
+      return records.reduce((sum, { root }) => {
+        const width = root?.userData?.vokiLayoutWidth;
+        return sum + (Number.isFinite(width) && width > 0 ? width : this.spacing);
+      }, 0) + Math.max(0, records.length - 1) * this.spacing;
     }
 
     applyVisibility() {
