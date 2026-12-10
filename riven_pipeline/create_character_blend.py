@@ -14,6 +14,49 @@ bpy.ops.import_scene.gltf(filepath=str(src))
 scene=bpy.context.scene
 objects=[o for o in scene.objects if o.type=="MESH"]
 if not objects: raise SystemExit("Imported GLB contains no mesh objects")
+
+# Refine imported PBR materials for a more natural digital-human preview.
+# Original GLB textures remain connected; this adds restrained skin response
+# rather than replacing the source albedo/roughness maps.
+material_profile = {"skin_materials": [], "eye_materials": [], "hair_materials": []}
+for material in bpy.data.materials:
+    if not material.use_nodes:
+        continue
+    principled = next((node for node in material.node_tree.nodes if node.type == "BSDF_PRINCIPLED"), None)
+    if principled is None:
+        continue
+    material_name = material.name.casefold()
+    inputs = principled.inputs
+    if "skin" in material_name and "detail" not in material_name:
+        material_profile["skin_materials"].append(material.name)
+        if "Roughness" in inputs: inputs["Roughness"].default_value = 0.48
+        if "Subsurface Weight" in inputs: inputs["Subsurface Weight"].default_value = 0.075
+        elif "Subsurface" in inputs: inputs["Subsurface"].default_value = 0.075
+        if "Subsurface Radius" in inputs: inputs["Subsurface Radius"].default_value = (1.0, 0.42, 0.22)
+        if "Specular IOR Level" in inputs: inputs["Specular IOR Level"].default_value = 0.28
+        # Fine, low-amplitude pore breakup; preserve the original skin color map.
+        nodes = material.node_tree.nodes
+        links = material.node_tree.links
+        noise = nodes.new("ShaderNodeTexNoise"); noise.name = "PARMAR_Skin_Microtexture"
+        noise.inputs["Scale"].default_value = 185.0
+        noise.inputs["Detail"].default_value = 2.0
+        noise.inputs["Roughness"].default_value = 0.68
+        bump = nodes.new("ShaderNodeBump"); bump.name = "PARMAR_Skin_Pore_Bump"
+        bump.inputs["Strength"].default_value = 0.065
+        bump.inputs["Distance"].default_value = 0.006
+        links.new(noise.outputs["Fac"], bump.inputs["Height"])
+        links.new(bump.outputs["Normal"], inputs["Normal"])
+    elif "eye" in material_name:
+        material_profile["eye_materials"].append(material.name)
+        if "Roughness" in inputs: inputs["Roughness"].default_value = 0.16
+        if "Coat Weight" in inputs: inputs["Coat Weight"].default_value = 0.28
+        if "Coat Roughness" in inputs: inputs["Coat Roughness"].default_value = 0.08
+    elif "hair" in material_name:
+        material_profile["hair_materials"].append(material.name)
+        if "Roughness" in inputs: inputs["Roughness"].default_value = 0.38
+        if "Anisotropic IOR Level" in inputs: inputs["Anisotropic IOR Level"].default_value = 0.22
+if not material_profile["skin_materials"]:
+    raise SystemExit("Photorealism preview requires an identifiable skin material")
 engine_ids={item.identifier for item in bpy.types.RenderSettings.bl_rna.properties["engine"].enum_items}; scene.render.engine="BLENDER_EEVEE_NEXT" if "BLENDER_EEVEE_NEXT" in engine_ids else "BLENDER_EEVEE"
 scene.render.resolution_x=2160; scene.render.resolution_y=3840; scene.render.resolution_percentage=100
 scene.render.image_settings.color_mode="RGBA"
@@ -59,6 +102,6 @@ cam.rotation_euler=(center-cam.location).to_track_quat("-Z","Y").to_euler()
 cam_data.ortho_scale=full_scale
 scene.render.resolution_x,scene.render.resolution_y=full_res
 scene.render.filepath=str(outdir/f"{name}_preview_blender.png")
-report={"character":name,"blend_file":str(outdir/f"{name}.blend"),"render_file":str(outdir/f"{name}_preview_blender.png"),"mesh_objects":len(objects),"armatures":sum(o.type=="ARMATURE" for o in scene.objects),"morph_meshes":sum(bool(getattr(o.data,"shape_keys",None)) for o in objects),"actions":len(bpy.data.actions),"blender_version":bpy.app.version_string,"full_body_resolution":[2160,3840],"face_closeup_resolution":[2160,2160],"resolution_class":"4K_vertical_full_body_plus_4K_square_face"}
+report={"character":name,"blend_file":str(outdir/f"{name}.blend"),"render_file":str(outdir/f"{name}_preview_blender.png"),"mesh_objects":len(objects),"armatures":sum(o.type=="ARMATURE" for o in scene.objects),"morph_meshes":sum(bool(getattr(o.data,"shape_keys",None)) for o in objects),"actions":len(bpy.data.actions),"blender_version":bpy.app.version_string,"full_body_resolution":[2160,3840],"face_closeup_resolution":[2160,2160],"resolution_class":"4K_vertical_full_body_plus_4K_square_face","material_profile":material_profile,"human_realism_review":"REQUIRED"}
 (outdir/f"{name}_blender_report.json").write_text(json.dumps(report,indent=2)+"\n")
 print(json.dumps(report,indent=2))
