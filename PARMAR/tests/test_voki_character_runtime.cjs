@@ -11,6 +11,7 @@ const {
   CharacterRegistry,
   CharacterSceneManager,
   ExpressionController,
+  LipSyncTimelineController,
   MorphTargetController,
   ResourceManager,
   VisemeController,
@@ -382,4 +383,49 @@ test('NYRA and ALTHEA manifests expose only the audited blink and gaze targets',
     assert.deepEqual(manifest.expressions, {});
     assert.deepEqual(manifest.visemes, {});
   }
+});
+
+
+test('audio-clock lip-sync applies timestamped visemes and supports seeks and silence', () => {
+  const names = ['PP', 'FF', 'aa'];
+  const mesh = {
+    morphTargetDictionary: Object.fromEntries(names.map((name, index) => [`viseme_${name}`, index])),
+    morphTargetInfluences: [0, 0, 0],
+  };
+  const viseme = new VisemeController({ traverse: (callback) => callback(mesh) },
+    Object.fromEntries(names.map((name) => [name, `viseme_${name}`])));
+  const timeline = new LipSyncTimelineController(viseme);
+  assert.equal(timeline.setTimeline([
+    { time: 0.42, viseme: 'aa', weight: 0.8 },
+    { time: 0.1, viseme: 'PP' },
+    { time: 0.25, viseme: 'FF', weight: 0.5 },
+  ]), 3);
+  assert.equal(timeline.update(0.05), null);
+  assert.deepEqual(mesh.morphTargetInfluences, [0, 0, 0]);
+  assert.equal(timeline.update(0.12), 'PP');
+  assert.deepEqual(mesh.morphTargetInfluences, [1, 0, 0]);
+  assert.equal(timeline.update(0.3), 'FF');
+  assert.deepEqual(mesh.morphTargetInfluences, [0, 0.5, 0]);
+  assert.equal(timeline.update(0.5), 'aa');
+  assert.deepEqual(mesh.morphTargetInfluences, [0, 0, 0.8]);
+  assert.equal(timeline.update(0.2), 'PP', 'audio seeks resolve against the supplied playback clock');
+  assert.deepEqual(mesh.morphTargetInfluences, [1, 0, 0]);
+  timeline.cancel();
+  assert.deepEqual(mesh.morphTargetInfluences, [0, 0, 0]);
+});
+
+test('audio-clock lip-sync rejects invalid timestamps, duplicate times and unavailable morphs', () => {
+  const mesh = {
+    morphTargetDictionary: { viseme_PP: 0 },
+    morphTargetInfluences: [0],
+  };
+  const viseme = new VisemeController({ traverse: (callback) => callback(mesh) }, { PP: 'viseme_PP' });
+  const timeline = new LipSyncTimelineController(viseme);
+  assert.throws(() => timeline.setTimeline([{ time: -1, viseme: 'PP' }]), /timestamp/);
+  assert.throws(() => timeline.setTimeline([{ time: 0, viseme: 'FF' }]), /unavailable viseme/);
+  assert.throws(() => timeline.setTimeline([
+    { time: 0.1, viseme: 'PP' }, { time: 0.1, viseme: 'PP' },
+  ]), /unique/);
+  assert.throws(() => timeline.update(Number.NaN), /playback time/);
+  assert.throws(() => timeline.setTimeline(Array(10001).fill({ time: 0, viseme: 'PP' })), /10000/);
 });
