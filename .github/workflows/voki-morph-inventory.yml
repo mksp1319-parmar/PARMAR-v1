@@ -44,7 +44,7 @@ jobs:
               )
           lines += ["", "Numeric POSITION-delta measurements only; anatomical correctness and visual quality still require human review."]
           with open("$GITHUB_STEP_SUMMARY", "a", encoding="utf-8") as summary:
-              summary.write("\\n".join(lines) + "\\n")
+              summary.write("\n".join(lines) + "\n")
           PY
       - name: Upload morph deformation audit
         uses: actions/upload-artifact@v4
