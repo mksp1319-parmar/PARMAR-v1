@@ -26,7 +26,7 @@ The ultra-premium redesign is not complete merely because it looks better. Every
 | F06 | Research remains opt-in and uses the existing request path. Failure restores the draft and no alternate provider is selected. | Existing research failure test. |
 | F07 | Offline state disables send and preserves the draft. | Existing offline test. |
 | F08 | Authenticated Chat stays denied and dispatches zero `/api/chat` requests while the fence is active. | Existing authenticated-denial test. |
-| F09 | Character count uses Unicode-aware code points and caps at exactly 4,000. | Existing 4,000-character test. |
+| F09 | Composer accepts at most 10,000 Unicode-aware words; browser input/paste/submit and backend independently enforce the same cap. | `chat-responsive.spec.cjs` 10,000-word browser test and `test_conversation_http.py` over-limit HTTP rejection test. |
 | F10 | VOKKI navigation opens the existing separate workspace and preserves canonical assets. | VOKKI and navigation suites. |
 | F11 | Attachments remain disabled and unconnected. | Disabled DOM control and no upload route. |
 | F12 | No model/provider selector, true streaming, stop/cancel, rich Markdown, edit/regenerate/delete/rename/archive, or memory control is falsely shown. | DOM and behavior review. |
@@ -81,7 +81,7 @@ The ultra-premium redesign is not complete merely because it looks better. Every
 | User message | Modest bubble; no oversized card; exact text preserving whitespace. |
 | Assistant message | Unboxed/plain-text by default; clear metadata; only Copy action. |
 | Composer | 16 px radius, 56 px textarea base desktop, 44 px compact tools, 48 px Send desktop. |
-| Character count | 4,000 limit is exact and near-limit state is legible. |
+| Prompt limit | 10,000-word cap is exact; no visible counter is rendered; client and backend reject/truncate according to their respective contracts. |
 | Status controls | Disabled controls remain discoverable and explain their missing capability. |
 
 ## 5. Accessibility acceptance
