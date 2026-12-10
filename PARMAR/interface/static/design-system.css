@@ -43,6 +43,42 @@
   --ease-settle: cubic-bezier(0.16, 1, 0.3, 1);
   --sidebar-width: 264px;
   --content-width: 1600px;
+  --parmar-obsidian: #050606;
+  --parmar-charcoal: #0b0d0e;
+  --parmar-graphite: #141719;
+  --parmar-midnight: #080a0c;
+  --parmar-silver: #d6d3cb;
+  --parmar-champagne: #d8c29d;
+  --parmar-copper: #b8895e;
+  --parmar-success: #a6c9b2;
+  --parmar-warning: #d7bd87;
+  --parmar-error: #d79797;
+  --parmar-information: #b8c9d6;
+  --parmar-neutral: #9b9d99;
+  --parmar-type-brand: 0.68rem;
+  --parmar-type-command: 1rem;
+  --parmar-type-page: clamp(2rem, 4vw, 4.8rem);
+  --parmar-type-section: clamp(1.25rem, 2.2vw, 2rem);
+  --parmar-type-body: 0.88rem;
+  --parmar-type-supporting: 0.76rem;
+  --parmar-type-metadata: 0.62rem;
+  --parmar-type-status: 0.58rem;
+  --parmar-type-micro: 0.52rem;
+  --parmar-space-8: 64px;
+  --parmar-space-9: 96px;
+  --parmar-radius-pill: 999px;
+  --parmar-radius-control: 12px;
+  --parmar-radius-surface: 18px;
+  --parmar-radius-stage: 28px;
+  --parmar-shadow-command: 0 22px 62px rgba(0, 0, 0, 0.62);
+  --parmar-shadow-stage: 0 34px 42px rgba(0, 0, 0, 0.82);
+  --parmar-z-command: 30;
+  --parmar-z-overlay: 60;
+  --parmar-control-size: 44px;
+  --parmar-command-width: 1040px;
+  --parmar-command-height: 92px;
+  --parmar-home-gutter: clamp(12px, 2vw, 24px);
+  --parmar-safe-bottom: env(safe-area-inset-bottom);
 }
 
 html {
