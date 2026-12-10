@@ -22,7 +22,16 @@ GROUP_TERMS = {
     "brows_forehead": ("brow", "forehead"),
     "cheeks_nose": ("cheek", "nose", "sneer"),
     "expression_other": ("smile", "frown", "anger", "sad", "happy", "surprise", "fear"),
+    "facial_customization": ("face_",),
 }
+
+FACIAL_CUSTOMIZATION_SUFFIXES = ("_decr", "_incr")
+
+
+def is_facial_customization_slider(name: str) -> bool:
+    """Identify face-shape adjustment sliders, not runtime expressions."""
+    lower = name.lower()
+    return lower.startswith("face_") and lower.endswith(FACIAL_CUSTOMIZATION_SUFFIXES)
 VISEMES = ("viseme_PP", "viseme_FF", "viseme_TH", "viseme_DD", "viseme_kk",
            "viseme_CH", "viseme_SS", "viseme_nn", "viseme_RR", "viseme_aa",
            "viseme_E", "viseme_I", "viseme_O", "viseme_U")
@@ -293,6 +302,8 @@ def inventory_character(character: str, path: Path, epsilon: float = 1e-8) -> di
     for group, terms in GROUP_TERMS.items():
         candidates = []
         for name in groups[group]:
+            if group != "facial_customization" and is_facial_customization_slider(name):
+                continue
             instances = [row for row in deformation_rows if row["name"] == name]
             measured_instances = [row for row in instances if row["measurement"] is not None]
             nonzero_instances = [row for row in measured_instances
