@@ -110,7 +110,8 @@ function auditCharacter(id, root = CHARACTER_ROOT) {
     .map(([key]) => key);
   const visemeMap = manifest.visemes || {};
   const visemeKeys = Object.keys(visemeMap);
-  const emptyVisemeKeys = REQUIRED_VISEMES.filter((key) => !Array.isArray(visemeMap[key]) || visemeMap[key].length === 0);
+  const emptyVisemeKeys = REQUIRED_VISEMES.filter((key) => Object.hasOwn(visemeMap, key)
+    && (!Array.isArray(visemeMap[key]) || visemeMap[key].length === 0));
   const mappedVisemeTargets = REQUIRED_VISEMES.flatMap((key) => Array.isArray(visemeMap[key]) ? visemeMap[key] : []);
   const expressions = {
     mappedExpressionCount: expressionEntries.length,
