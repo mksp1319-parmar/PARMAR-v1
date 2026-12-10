@@ -206,5 +206,44 @@ class MorphGeometryAuditTests(unittest.TestCase):
             MODULE.read_accessor(gltf, b"\0" * 8, 0)
 
 
+    def test_face_shape_sliders_are_not_runtime_expression_candidates(self):
+        binary = struct.pack("<9f", 0, 0, 0, 1, 0, 0, 0, 1, 0)
+        gltf = {
+            "asset": {"version": "2.0"},
+            "buffers": [{"byteLength": len(binary)}],
+            "bufferViews": [{"buffer": 0, "byteOffset": 0, "byteLength": len(binary)}],
+            "accessors": [{"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3"}],
+            "meshes": [{
+                "name": "Face",
+                "extras": {"targetNames": ["face_lips_decr", "face_eye_size_incr", "blink_left", "smile"]},
+                "primitives": [{
+                    "attributes": {"POSITION": 0},
+                    "targets": [{}, {}, {}, {}],
+                }],
+            }],
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "customization.glb"
+            path.write_bytes(make_glb(gltf, binary))
+            report = MODULE.inventory_character("ALTHEA", path)
+
+        groups = report["facial_morph_geometry_by_group"]
+        self.assertEqual(groups["facial_customization"]["named_candidate_count"], 2)
+        self.assertEqual(
+            {item["name"] for item in groups["facial_customization"]["candidates"]},
+            {"face_lips_decr", "face_eye_size_incr"},
+        )
+        runtime_names = {
+            item["name"]
+            for group, evidence in groups.items()
+            if group != "facial_customization"
+            for item in evidence["candidates"]
+        }
+        self.assertNotIn("face_lips_decr", runtime_names)
+        self.assertNotIn("face_eye_size_incr", runtime_names)
+        self.assertIn("blink_left", runtime_names)
+        self.assertIn("smile", runtime_names)
+
+
 if __name__ == "__main__":
     unittest.main()
