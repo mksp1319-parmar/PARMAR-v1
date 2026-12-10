@@ -138,6 +138,12 @@ class VOKKI3DRuntime {
       expressions: manifest.expressions,
       gaze: manifest.gaze,
     });
+    const morphAudit = {
+      expressions: expression.auditMappings(),
+      gaze: expression.auditMappings(),
+      visemes: new Characters.VisemeController(model, manifest.visemes).auditMappings(),
+    };
+    this.host.dataset[`character${id[0].toUpperCase()}${id.slice(1)}MorphAudit`] = JSON.stringify(morphAudit);
     const record = {
       manifest,
       gltf,
