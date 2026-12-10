@@ -190,8 +190,11 @@
       this.identity = resolveIdentity();
       this.root.dataset.avatarIdentity = this.identity.id;
       const activeCharacter = this.runtime3D?.primarySpeakerId;
-      this.root.dataset.avatarKind = activeCharacter ? `${activeCharacter}-3d` : 'loading';
-      this.root.dataset.avatarAppearance = activeCharacter ? `${activeCharacter}-3d` : 'loading';
+      this.root.dataset.avatarKind = activeCharacter ? 'trio-3d' : 'loading';
+      this.root.dataset.avatarAppearance = activeCharacter ? 'trio-3d' : 'loading';
+      if (activeCharacter) {
+        this.root.closest('[data-voki-presence]')?.setAttribute('data-voki-trio', 'true');
+      }
       return this.identity;
     }
 
