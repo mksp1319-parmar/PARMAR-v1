@@ -73,14 +73,23 @@ function namedEvidence(gltf) {
   }));
 }
 
-function hasHumanVisualReview(review) {
+function hasHumanVisualReview(review, evidenceRoot = process.cwd()) {
   if (!review || typeof review !== 'object' || Array.isArray(review)) return false;
   if (review.status !== 'PASS') return false;
   if (typeof review.reviewer !== 'string' || !review.reviewer.trim()) return false;
   if (typeof review.reviewedAt !== 'string' || !Number.isFinite(Date.parse(review.reviewedAt))) return false;
   if (typeof review.evidence !== 'string' || !review.evidence.startsWith('visual-review/')) return false;
-  if (review.evidence.includes('..') || review.evidence.includes('\\')) return false;
-  return true;
+  if (review.evidence.includes('..') || review.evidence.includes('\\\\') || path.isAbsolute(review.evidence)) return false;
+  if (!new Set(['.png', '.jpg', '.jpeg', '.webp']).has(path.extname(review.evidence).toLowerCase())) return false;
+  try {
+    const root = fs.realpathSync(evidenceRoot);
+    const resolved = fs.realpathSync(path.resolve(root, review.evidence));
+    const relative = path.relative(root, resolved);
+    if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) return false;
+    return fs.statSync(resolved).isFile();
+  } catch {
+    return false;
+  }
 }
 
 function auditCharacter(id, root = CHARACTER_ROOT) {
@@ -128,7 +137,7 @@ function auditCharacter(id, root = CHARACTER_ROOT) {
   }));
   const assets = namedEvidence(gltf);
   const assetEvidenceComplete = Object.values(assets).every((item) => item.matches.length > 0);
-  const visualReviewApproved = hasHumanVisualReview(manifest.visualReview);
+  const visualReviewApproved = hasHumanVisualReview(manifest.visualReview, process.cwd());
   const productionReady = visualReviewApproved
     && expressions.status === 'mapped_targets_verified'
     && visemes.status === 'all_14_speech_targets_verified'
