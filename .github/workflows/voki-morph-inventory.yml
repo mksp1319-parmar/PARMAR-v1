@@ -40,7 +40,7 @@ jobs:
                   f"| {character} | {item['mesh_count']} | {item['morph_target_name_count']} | "
                   f"{item['measured_target_instance_count']}/{item['morph_target_instance_count']} | "
                   f"{item['nonzero_deformation_instance_count']} | {item['zero_deformation_instance_count']} | "
-                  f"{item['unmeasured_target_instance_count']} | {len(item['speech_visemes_found'])}/15 |"
+                  f"{item['unmeasured_target_instance_count']} | {len(item['speech_visemes_found_by_name'])}/14 |"
               )
           lines += ["", "Numeric POSITION-delta measurements only; anatomical correctness and visual quality still require human review."]
           with open("$GITHUB_STEP_SUMMARY", "a", encoding="utf-8") as summary:
