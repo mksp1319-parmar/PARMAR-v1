@@ -85,6 +85,18 @@ test('scene manager supports solo selection, multi visibility, and a single prim
   assert.equal(scene.items.size, 2);
 });
 
+test('portrait framing derives safe bounds from both hands and the head across animation samples', () => {
+  const entry = fs.readFileSync(path.join(__dirname, '../interface/static/voki-3d-entry.js'), 'utf8');
+  assert.match(entry, /getObjectByName\('hand_l'\)/);
+  assert.match(entry, /getObjectByName\('hand_r'\)/);
+  assert.match(entry, /getObjectByName\('head'\)/);
+  assert.match(entry, /mixer\.setTime\(/);
+  assert.match(entry, /bottom: bottom - 0\.18/);
+  assert.match(entry, /top: top \+ 0\.20/);
+  assert.match(entry, /portraitBottom = Math\.min/);
+  assert.match(entry, /portraitTop = Math\.max/);
+});
+
 test('trio presence expands the 3D host to the stage instead of the legacy single-avatar slot', () => {
   const css = fs.readFileSync(path.join(__dirname, '../interface/static/styles.css'), 'utf8');
   assert.match(css, /\.voki-presence\[data-voki-trio="true"\]\s*\{[^}]*width:\s*100%/s);
