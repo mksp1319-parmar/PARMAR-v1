@@ -50,9 +50,11 @@ class VOKKI3DRuntime {
       this.renderer.outputColorSpace = THREE.SRGBColorSpace;
       this.renderer.setClearColor(0x000000, 0);
       this.scene = new THREE.Scene();
-      this.camera = new THREE.PerspectiveCamera(30, 1, 0.1, 100);
-      this.camera.position.set(0, 1.22, 4.9);
-      this.camera.lookAt(0, 1.17, 0);
+      this.camera = new THREE.OrthographicCamera(-1.2, 1.2, 0.71, -0.71, 0.1, 100);
+      this.camera.position.set(0, 1.70, 8);
+      this.camera.lookAt(0, 1.70, 0);
+      this.portraitAspect = 2.35;
+      this.portraitFrameHeight = 1.42;
       this.scene.add(new THREE.HemisphereLight(0xe8e2d8, 0x242326, 1.7));
       const key = new THREE.DirectionalLight(0xf1d1ad, 2.3);
       key.position.set(-2, 4, 4);
@@ -76,6 +78,8 @@ class VOKKI3DRuntime {
       });
 
       const defaultCharacter = catalog.defaultCharacter;
+      this.sceneManager.setMode('MULTI-CHARACTER');
+      await Promise.all(catalog.characterIds.map((id) => this.loadCharacter(id)));
       await this.selectCharacter(this.characterId || defaultCharacter);
       this.resizeObserver = new ResizeObserver(() => this.resize());
       this.resizeObserver.observe(this.host);
@@ -120,7 +124,7 @@ class VOKKI3DRuntime {
     }
     const defaultCharacter = catalog.defaultCharacter;
     this.registry.get(defaultCharacter);
-    return { defaultCharacter };
+    return { defaultCharacter, characterIds: catalog.characters.map(({ id }) => id) };
   }
 
   prepareCharacter({ id, manifest, gltf }) {
@@ -132,6 +136,9 @@ class VOKKI3DRuntime {
     const scale = 2.35 / Math.max(size.y, 0.1);
     model.scale.setScalar(scale);
     model.position.set(-center.x * scale, -bounds.min.y * scale, -center.z * scale);
+    model.userData.vokiLayoutWidth = Math.max(size.x * scale, 0.1);
+    const sceneRecord = this.sceneManager.characters.get(id);
+    if (sceneRecord) sceneRecord.baseX = model.position.x;
 
     const mixer = new THREE.AnimationMixer(model);
     const expression = new Characters.ExpressionController(model, {
@@ -170,16 +177,16 @@ class VOKKI3DRuntime {
 
   async selectCharacter(id) {
     const generation = ++this.selectionGeneration;
-    const previousId = this.primarySpeakerId;
     const instance = await this.loadCharacter(id);
     if (!instance || this.disposed || generation !== this.selectionGeneration) return false;
+    this.sceneManager.setMode('MULTI-CHARACTER');
     this.sceneManager.select(id);
     this.primarySpeakerId = id;
-    this.host.dataset.avatarKind = `${id}-3d`;
+    this.host.dataset.avatarKind = 'trio-3d';
     this.host.dataset.avatarCharacter = id;
-    this.host.dataset.avatarAppearance = `${id}-3d`;
+    this.host.dataset.avatarAppearance = 'trio-3d';
+    this.host.dataset.avatarPrimarySpeaker = id;
     this.updateCameraFraming();
-    if (previousId && previousId !== id) await this.unloadCharacter(previousId);
     return true;
   }
 
@@ -304,16 +311,33 @@ class VOKKI3DRuntime {
 
   updateCameraFraming() {
     if (!this.camera || !this.sceneManager) return;
-    const visibleCount = [...this.sceneManager.characters.values()]
-      .filter(({ root }) => root.visible).length;
-    this.camera.fov = visibleCount > 1 ? Math.min(55, 30 + visibleCount * 5) : 30;
+    const groupWidth = Math.max(this.sceneManager.layoutWidth(), 2.8);
+    this.portraitAspect = Math.max(2.35, groupWidth / 1.42);
+    this.portraitFrameHeight = Math.max(1.32, groupWidth / this.portraitAspect);
+    const halfWidth = groupWidth / 2 + 0.08;
+    const halfHeight = this.portraitFrameHeight / 2;
+    this.camera.left = -halfWidth;
+    this.camera.right = halfWidth;
+    this.camera.top = halfHeight;
+    this.camera.bottom = -halfHeight;
+    this.camera.position.set(0, 1.70, 8);
+    this.camera.lookAt(0, 1.70, 0);
     this.camera.updateProjectionMatrix();
   }
 
   resize() {
     if (!this.renderer || !this.host) return;
-    const width = Math.max(1, this.host.clientWidth);
-    const height = Math.max(1, this.host.clientHeight);
+    const hostWidth = Math.max(1, this.host.clientWidth);
+    const hostHeight = Math.max(1, this.host.clientHeight);
+    const aspect = Math.max(2.35, this.portraitAspect || 2.35);
+    const width = Math.max(1, Math.min(hostWidth, hostHeight * aspect));
+    const height = Math.max(1, width / aspect);
+    this.canvas.style.position = 'absolute';
+    this.canvas.style.left = '50%';
+    this.canvas.style.top = '50%';
+    this.canvas.style.width = `${width}px`;
+    this.canvas.style.height = `${height}px`;
+    this.canvas.style.transform = 'translate(-50%, -50%)';
     const pixelBudget = this.isSmallViewport ? 2_000_000 : 4_500_000;
     const pixelRatioLimit = Math.min(
       this.isSmallViewport ? 1.25 : 1.75,
@@ -322,7 +346,7 @@ class VOKKI3DRuntime {
     const pixelRatio = Math.max(0.75, Math.min(window.devicePixelRatio || 1, pixelRatioLimit));
     if (this.renderer.getPixelRatio() !== pixelRatio) this.renderer.setPixelRatio(pixelRatio);
     this.renderer.setSize(width, height, false);
-    this.camera.aspect = width / height;
+    this.camera.aspect = aspect;
     this.camera.updateProjectionMatrix();
   }
 
