@@ -27,8 +27,8 @@ jobs:
       - name: Capture generator schema and animation inventory
         run: |
           mkdir -p dist/metadata
-          npx --yes "ara3d@{ARA3D_VERSION}" schema character > dist/metadata/character-schema.json
-          npx --yes "ara3d@{ARA3D_VERSION}" animations > dist/metadata/available-animations.txt
+          npx --yes "ara3d@${ARA3D_VERSION}" schema character > dist/metadata/character-schema.json
+          npx --yes "ara3d@${ARA3D_VERSION}" animations > dist/metadata/available-animations.txt
       - name: Cache source human assets
         uses: actions/cache@v4
         with:
@@ -51,7 +51,7 @@ jobs:
             mkdir -p "dist/$id"
             upper="$(tr '[:lower:]' '[:upper:]' <<< "$id")"
             candidate="dist/$id/$upper.glb"
-            if ! npx --yes "ara3d@${ARA3D_VERSION}" export \
+            if ! npx --yes "ara3d@$${ARA3D_VERSION}" export \
               --params "riven_pipeline/photorealism/characters/$id.json" \
               --formats glb,fbx --detail high --animations idle,walk,run \
               --out "dist/$id"; then
