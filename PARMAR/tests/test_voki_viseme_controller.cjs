@@ -57,3 +57,40 @@ test('clear resets every available speech morph', () => {
   assert.ok(face.influences.every((weight) => weight === 0));
   assert.equal(controller.currentViseme, null);
 });
+
+test('viseme transitions cross-fade instead of snapping between mouth shapes', () => {
+  const face = makeFace();
+  const controller = new VOKKIVisemeController(face.root);
+  assert.equal(controller.set('PP', 1), true);
+  assert.equal(controller.transitionTo('FF', 1, 100), true);
+  assert.equal(controller.update(0.05), true);
+  assert.ok(Math.abs(face.influences[1] - 0.5) < 1e-9);
+  assert.ok(Math.abs(face.influences[2] - 0.5) < 1e-9);
+  controller.update(0.05);
+  assert.equal(face.influences[1], 0);
+  assert.equal(face.influences[2], 1);
+  assert.equal(controller.currentViseme, 'FF');
+});
+
+test('ARPABET phonemes map to timed viseme transitions', () => {
+  const face = makeFace();
+  const controller = new VOKKIVisemeController(face.root);
+  assert.equal(controller.setPhoneme('B', 1, 100), true);
+  controller.update(0.05);
+  assert.ok(Math.abs(face.influences[1] - 0.5) < 1e-9);
+  assert.equal(controller.setPhoneme('IY1', 1, 0), true);
+  assert.equal(face.influences[12], 1);
+  assert.equal(controller.setPhoneme('unknown', 1), false);
+});
+
+test('timed clear fades the current viseme to neutral', () => {
+  const face = makeFace();
+  const controller = new VOKKIVisemeController(face.root);
+  controller.set('aa', 1);
+  controller.clear(100);
+  controller.update(0.05);
+  assert.ok(Math.abs(face.influences[10] - 0.5) < 1e-9);
+  controller.update(0.05);
+  assert.equal(face.influences[10], 0);
+  assert.equal(controller.currentViseme, null);
+});
