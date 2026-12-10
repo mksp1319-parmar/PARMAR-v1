@@ -54,7 +54,7 @@ class VOKKI3DRuntime {
       this.camera.position.set(0, 1.70, 8);
       this.camera.lookAt(0, 1.70, 0);
       this.portraitAspect = 2.35;
-      this.portraitFrameHeight = 1.42;
+      this.portraitFrameHeight = 1.72;
       this.scene.add(new THREE.HemisphereLight(0xe8e2d8, 0x242326, 1.7));
       const key = new THREE.DirectionalLight(0xf1d1ad, 2.3);
       key.position.set(-2, 4, 4);
@@ -312,16 +312,16 @@ class VOKKI3DRuntime {
   updateCameraFraming() {
     if (!this.camera || !this.sceneManager) return;
     const groupWidth = Math.max(this.sceneManager.layoutWidth(), 2.8);
-    this.portraitAspect = Math.max(2.35, groupWidth / 1.42);
-    this.portraitFrameHeight = Math.max(1.32, groupWidth / this.portraitAspect);
+    this.portraitAspect = Math.max(2.35, (groupWidth + 0.16) / 1.72);
+    this.portraitFrameHeight = Math.max(1.32, (groupWidth + 0.16) / this.portraitAspect);
     const halfWidth = groupWidth / 2 + 0.08;
     const halfHeight = this.portraitFrameHeight / 2;
     this.camera.left = -halfWidth;
     this.camera.right = halfWidth;
     this.camera.top = halfHeight;
     this.camera.bottom = -halfHeight;
-    this.camera.position.set(0, 1.70, 8);
-    this.camera.lookAt(0, 1.70, 0);
+    this.camera.position.set(0, 1.51, 8);
+    this.camera.lookAt(0, 1.51, 0);
     this.camera.updateProjectionMatrix();
   }
 
@@ -332,6 +332,7 @@ class VOKKI3DRuntime {
     const aspect = Math.max(2.35, this.portraitAspect || 2.35);
     const width = Math.max(1, Math.min(hostWidth, hostHeight * aspect));
     const height = Math.max(1, width / aspect);
+    this.canvas.style.minHeight = '0';
     this.canvas.style.position = 'absolute';
     this.canvas.style.left = '50%';
     this.canvas.style.top = '50%';
