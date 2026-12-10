@@ -21,6 +21,8 @@ jobs:
         with:
           node-version: '24'
       - name: Run audit regression tests
+        id: audit_tests
+        continue-on-error: true
         run: node --test PARMAR/tests/test_voki_character_asset_audit.cjs
       - name: Run morph geometry regression tests
         id: morph_tests
@@ -56,7 +58,7 @@ jobs:
           if-no-files-found: error
           retention-days: 30
       - name: Fail the audit when any character is incomplete
-        if: always() && (steps.audit.outcome == 'failure' || steps.morph_tests.outcome == 'failure' || steps.morph_inventory.outcome == 'failure')
+        if: always() && (steps.audit_tests.outcome == 'failure' || steps.audit.outcome == 'failure' || steps.morph_tests.outcome == 'failure' || steps.morph_inventory.outcome == 'failure')
         run: |
           echo 'FAIL: A character capability gate or morph geometry test/inventory step failed. Available reports were retained as artifacts.'
           exit 1
