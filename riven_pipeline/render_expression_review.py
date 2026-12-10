@@ -6,6 +6,7 @@ This creates diagnostic PNGs only. It never edits or re-exports the source GLB.
 from __future__ import annotations
 import argparse
 import json
+import sys
 from pathlib import Path
 import bpy
 from mathutils import Vector
@@ -20,9 +21,8 @@ def args():
     parser.add_argument("--input", required=True, type=Path)
     parser.add_argument("--outdir", required=True, type=Path)
     parser.add_argument("--name", required=True)
-    return parser.parse_args(bpy.context.preferences is not None and
-                              __import__("sys").argv[__import__("sys").argv.index("--") + 1:]
-                              if "--" in __import__("sys").argv else [])
+    cli_args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    return parser.parse_args(cli_args)
 
 def main():
     a = args()
