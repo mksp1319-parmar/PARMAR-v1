@@ -73,6 +73,16 @@ function namedEvidence(gltf) {
   }));
 }
 
+function hasHumanVisualReview(review) {
+  if (!review || typeof review !== 'object' || Array.isArray(review)) return false;
+  if (review.status !== 'PASS') return false;
+  if (typeof review.reviewer !== 'string' || !review.reviewer.trim()) return false;
+  if (typeof review.reviewedAt !== 'string' || !Number.isFinite(Date.parse(review.reviewedAt))) return false;
+  if (typeof review.evidence !== 'string' || !review.evidence.startsWith('visual-review/')) return false;
+  if (review.evidence.includes('..') || review.evidence.includes('\\\\')) return false;
+  return true;
+}
+
 function auditCharacter(id, root = CHARACTER_ROOT) {
   const directory = path.join(root, id);
   const manifestPath = path.join(directory, 'manifest.json');
@@ -118,7 +128,9 @@ function auditCharacter(id, root = CHARACTER_ROOT) {
   }));
   const assets = namedEvidence(gltf);
   const assetEvidenceComplete = Object.values(assets).every((item) => item.matches.length > 0);
-  const productionReady = expressions.status === 'mapped_targets_verified'
+  const visualReviewApproved = hasHumanVisualReview(manifest.visualReview);
+  const productionReady = visualReviewApproved
+    && expressions.status === 'mapped_targets_verified'
     && visemes.status === 'all_14_speech_targets_verified'
     && animationMappings.length > 0
     && animationMappings.every((item) => item.present)
@@ -143,6 +155,12 @@ function auditCharacter(id, root = CHARACTER_ROOT) {
     expressions,
     visemes,
     namedAssetEvidence: assets,
+    visualReview: {
+      status: visualReviewApproved ? 'human_visual_review_pass_recorded' : 'not_approved',
+      evidence: manifest.visualReview?.evidence || null,
+      reviewer: manifest.visualReview?.reviewer || null,
+      reviewedAt: manifest.visualReview?.reviewedAt || null,
+    },
     productionReady,
     promotion: productionReady ? 'ELIGIBLE_FOR_HUMAN_VISUAL_QA' : 'BLOCKED_PENDING_MISSING_CAPABILITIES_AND_HUMAN_VISUAL_QA',
     limitations: [
@@ -179,4 +197,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { auditCharacter, flattenMorphNames, namedEvidence, parseGlbJson, REQUIRED_VISEMES };
+module.exports = { auditCharacter, flattenMorphNames, hasHumanVisualReview, namedEvidence, parseGlbJson, REQUIRED_VISEMES };
