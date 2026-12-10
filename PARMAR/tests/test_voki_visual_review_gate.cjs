@@ -15,7 +15,7 @@ test('production visual gate requires a real image file inside the review eviden
       status: 'PASS',
       reviewer: 'independent-human-reviewer',
       reviewedAt: '2026-12-10T12:00:00.000Z',
-    assert.equal(hasHumanVisualReview({ ...validReview, evidence: 'visual-review\\private.png' }, root), false);
+      evidence: 'visual-review/althea/face-closeup.png',
     };
 
     assert.equal(hasHumanVisualReview(validReview, root), true);
@@ -24,7 +24,7 @@ test('production visual gate requires a real image file inside the review eviden
     assert.equal(hasHumanVisualReview({ ...validReview, reviewedAt: 'not-a-date' }, root), false);
     assert.equal(hasHumanVisualReview({ ...validReview, evidence: '' }, root), false);
     assert.equal(hasHumanVisualReview({ ...validReview, evidence: 'visual-review/../private.png' }, root), false);
-    assert.equal(hasHumanVisualReview({ ...validReview, evidence: 'visual-review\\\\private.png' }, root), false);
+    assert.equal(hasHumanVisualReview({ ...validReview, evidence: 'visual-review\\private.png' }, root), false);
     assert.equal(hasHumanVisualReview({ ...validReview, evidence: 'visual-review/althea/missing.png' }, root), false);
     assert.equal(hasHumanVisualReview({ ...validReview, evidence: 'visual-review/althea/notes.txt' }, root), false);
     assert.equal(hasHumanVisualReview(null, root), false);
