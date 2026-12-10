@@ -7135,6 +7135,21 @@ body[data-voki-state="BLOCKED"] .presence-status {
   place-items: center;
 }
 
+/* The trio needs the full presence stage, not the legacy single-avatar slot. */
+.voki-presence[data-voki-trio="true"] {
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  aspect-ratio: auto;
+}
+
+.voki-presence[data-voki-trio="true"] .voki-avatar {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
 .voki-avatar-default-image[hidden] {
   display: none;
 }
