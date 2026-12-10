@@ -53,7 +53,7 @@ jobs:
       - name: Install Blender for candidate previews
         run: |
           sudo apt-get update
-          sudo apt-get install -y blender python3-numpy libegl1 libgl1 libxrender1 libxi6 libxfixes3 libxkbcommon0
+          sudo apt-get install -y blender python3-numpy python3-pil libegl1 libgl1 libxrender1 libxi6 libxfixes3 libxkbcommon0
           blender --version
           blender --background --python-exit-code 1 --python-expr "import numpy; print('Blender NumPy:', numpy.__version__)"
       - name: Generate, validate and preview each high-detail candidate
@@ -99,6 +99,23 @@ jobs:
               overall=1
             fi
             printf 'GENERATION=PASS\nEXPORT_FORMATS=GLB,FBX\nSTRUCTURAL_VALIDATION=%s\nBLENDER_PREVIEW=%s\nVISUAL_REVIEW=REQUIRED\nPHOTOREALISM_APPROVAL=NOT_GRANTED\n' "$validation" "$preview" > "dist/$id/STATUS.txt"
+            if [ "$preview" = "PASS" ]; then
+              if timeout 30m blender --background --python-exit-code 1 --python riven_pipeline/render_expression_review.py -- --input "$candidate" --outdir "dist/$id" --name "$upper" > "dist/$id/expression-review.log" 2>&1; then
+                if python3 tools/voki/build_expression_contact_sheet.py --directory "dist/$id" --name "$upper" > "dist/$id/contact-sheet.log" 2>&1; then
+                  echo "EXPRESSION_REVIEW_RENDERS=PASS" >> "dist/$id/STATUS.txt"
+                  echo "CONTACT_SHEET=PASS" >> "dist/$id/STATUS.txt"
+                else
+                  echo "CONTACT_SHEET=FAIL" >> "dist/$id/STATUS.txt"
+                  overall=1
+                fi
+              else
+                echo "EXPRESSION_REVIEW_RENDERS=FAIL" >> "dist/$id/STATUS.txt"
+                overall=1
+              fi
+            else
+              echo "EXPRESSION_REVIEW_RENDERS=SKIPPED_PREVIEW_FAILED" >> "dist/$id/STATUS.txt"
+              overall=1
+            fi
           done
           # Measure actual POSITION morph deltas in the freshly generated candidates.
           # A named viseme alone is not evidence that the mesh deforms.
