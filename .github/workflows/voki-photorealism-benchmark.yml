@@ -27,8 +27,8 @@ jobs:
       - name: Capture generator schema and animation inventory
         run: |
           mkdir -p dist/metadata
-          npx --yes "ara3d@\u0024{ARA3D_VERSION}" schema character > dist/metadata/character-schema.json
-          npx --yes "ara3d@\u0024{ARA3D_VERSION}" animations > dist/metadata/available-animations.txt
+          npx --yes "ara3d@{ARA3D_VERSION}" schema character > dist/metadata/character-schema.json
+          npx --yes "ara3d@{ARA3D_VERSION}" animations > dist/metadata/available-animations.txt
       - name: Cache source human assets
         uses: actions/cache@v4
         with:
