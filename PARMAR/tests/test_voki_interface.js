@@ -391,6 +391,29 @@ test('avatar initializes with the canonical reference identity and neutral unava
   assert.equal(defaultImage.hidden, false);
 });
 
+test('avatar facade forwards phoneme timing and viseme controls to the desktop 3D runtime', () => {
+  const root = new Element();
+  root.elements = { '[data-voki-default-image]': { hidden: true, src: null } };
+  const avatar = new VOKKIAvatarPresentation({ root });
+  const calls = [];
+  avatar.runtime3D = {
+    setPhoneme: (...args) => { calls.push(['phoneme', ...args]); return true; },
+    transitionViseme: (...args) => { calls.push(['transition', ...args]); return true; },
+    clearViseme: (...args) => { calls.push(['clear', ...args]); },
+    getSpeechVisemeAvailability: () => ({ complete: true, available: ['PP'] }),
+  };
+
+  assert.equal(avatar.setPhoneme('B', 0.8, 70), true);
+  assert.equal(avatar.transitionViseme('viseme_O', 0.6, 90), true);
+  assert.equal(avatar.clearViseme(100), true);
+  assert.deepEqual(avatar.getSpeechVisemeAvailability(), { complete: true, available: ['PP'] });
+  assert.deepEqual(calls, [
+    ['phoneme', 'B', 0.8, 70],
+    ['transition', 'viseme_O', 0.6, 90],
+    ['clear', 100],
+  ]);
+});
+
 test('alternate appearance adapters cannot replace the canonical portrait', () => {
   const root = new Element();
   const defaultImage = { hidden: true, src: null };
