@@ -85,6 +85,24 @@ test('scene manager supports solo selection, multi visibility, and a single prim
   assert.equal(scene.items.size, 2);
 });
 
+test('trio layout uses complete model bounds and speaker selection never hides the other characters', () => {
+  const scene = { items: new Set(), add(item) { this.items.add(item); }, remove(item) { this.items.delete(item); } };
+  const manager = new CharacterSceneManager(scene, 0.2);
+  const trio = [fakeRoot(), fakeRoot(), fakeRoot()];
+  trio.forEach((root, index) => { root.userData = { vokiLayoutWidth: [1.2, 1.5, 1.1][index] }; });
+  ['althea', 'nyra', 'riven'].forEach((id, index) => manager.add(id, trio[index]));
+  manager.setMode('MULTI-CHARACTER');
+  const bounds = trio.map((root) => ({
+    left: root.position.x - root.userData.vokiLayoutWidth / 2,
+    right: root.position.x + root.userData.vokiLayoutWidth / 2,
+  }));
+  assert.ok(bounds[0].right < bounds[1].left);
+  assert.ok(bounds[1].right < bounds[2].left);
+  assert.equal(manager.layoutWidth(), 4.2);
+  manager.select('nyra');
+  assert.deepEqual(trio.map((root) => root.visible), [true, true, true]);
+});
+
 test('unloading during an in-flight load disposes the late model and prevents scene insertion', async () => {
   const registry = new CharacterRegistry();
   registry.register(rivenManifest);
