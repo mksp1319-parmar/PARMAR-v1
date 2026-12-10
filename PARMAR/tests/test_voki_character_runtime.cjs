@@ -85,6 +85,15 @@ test('scene manager supports solo selection, multi visibility, and a single prim
   assert.equal(scene.items.size, 2);
 });
 
+test('trio presence expands the 3D host to the stage instead of the legacy single-avatar slot', () => {
+  const css = fs.readFileSync(path.join(__dirname, '../interface/static/styles.css'), 'utf8');
+  assert.match(css, /\.voki-presence\[data-voki-trio="true"\]\s*\{[^}]*width:\s*100%/s);
+  assert.match(css, /\.voki-presence\[data-voki-trio="true"\]\s+\.voki-avatar\s*\{[^}]*position:\s*absolute/s);
+  const entry = fs.readFileSync(path.join(__dirname, '../interface/static/voki-3d-entry.js'), 'utf8');
+  assert.match(entry, /setAttribute\('data-voki-trio', 'true'\)/);
+  assert.match(entry, /this\.host\.dataset\.avatarKind = 'trio-3d'/);
+});
+
 test('trio layout uses complete model bounds and speaker selection never hides the other characters', () => {
   const scene = { items: new Set(), add(item) { this.items.add(item); }, remove(item) { this.items.delete(item); } };
   const manager = new CharacterSceneManager(scene, 0.2);
