@@ -253,25 +253,7 @@ class VOKKI3DRuntime {
   setPhoneme(phoneme, intensity = 1, durationMs = 55) {
     if (this.disposed) return false;
     const item = this.characters.get(this.activeCharacter);
-    if (!item) return false;
-    const availability = item.visemes.getAvailability();
-    const viseme = item.visemes.constructor
-      ? item.visemes.setPhoneme(phoneme, intensity)
-      : false;
-    if (!viseme) {
-      const mapped = String(phoneme || '').trim().toUpperCase().replace(/[0-2]$/, '');
-      const aliases = {
-        SIL:'sil',SP:'sil',PAU:'sil',P:'PP',B:'PP',M:'PP',F:'FF',V:'FF',
-        TH:'TH',DH:'TH',T:'DD',D:'DD',K:'kk',G:'kk',NG:'kk',
-        CH:'CH',JH:'CH',SH:'CH',ZH:'CH',S:'SS',Z:'SS',N:'nn',L:'nn',
-        R:'RR',ER:'RR',AA:'aa',AE:'aa',AH:'aa',AO:'aa',AW:'aa',AY:'aa',
-        EH:'E',EY:'E',IH:'I',IY:'I',OW:'O',OY:'O',UH:'U',UW:'U',
-      };
-      const target = aliases[mapped];
-      if (!target || !availability.available.includes(target)) return false;
-      return item.visemes.transitionTo(target, intensity, durationMs);
-    }
-    return true;
+    return item?.visemes.setPhoneme(phoneme, intensity, durationMs) || false;
   }
 
   clearViseme(durationMs = 0) {
