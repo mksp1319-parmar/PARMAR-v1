@@ -46,7 +46,7 @@ def main():
     report={"character":name,"contact_sheet":str(output),"required_viseme_count":len(VISEMES),
             "missing_viseme_renders":missing,"status":"PASS" if not missing else "FAIL",
             "human_visual_review":"REQUIRED","audio_sync_approval":"NOT_GRANTED"}
-    (args.directory/f"{name}_viseme_contact_sheet_validation.json").write_text(json.dumps(report,indent=2)+"\\n",encoding="utf-8")
+    (args.directory/f"{name}_viseme_contact_sheet_validation.json").write_text(json.dumps(report,indent=2)+"\n",encoding="utf-8")
     print(json.dumps(report,indent=2))
     if missing: raise SystemExit(1)
 
