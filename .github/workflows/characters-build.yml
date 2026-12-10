@@ -68,7 +68,11 @@ jobs:
             test -s "$CHARACTER_OUTPUT_DIR/$CHARACTER.glb"
             test -s "$CHARACTER_OUTPUT_DIR/$CHARACTER.blend"
             test -s "$CHARACTER_OUTPUT_DIR/${CHARACTER}_preview_blender.png"
+            test -s "$CHARACTER_OUTPUT_DIR/visemes/viseme_PP.png"
+            test -s "$CHARACTER_OUTPUT_DIR/visemes/viseme_aa.png"
+            test -s "$CHARACTER_OUTPUT_DIR/visemes/viseme_O.png"
             python -c "import json,sys; r=json.load(open(sys.argv[1])); assert r['status']=='PASS',r['errors']; assert r['joint_count']>=40; assert r['animation_count']>=11; assert r['speech_viseme_complete'] and r['speech_viseme_morph_count']==15,r" "$CHARACTER_OUTPUT_DIR/${CHARACTER}_validation.json"
+            python -c "import json,sys; r=json.load(open(sys.argv[1])); assert r['speech_viseme_shape_count']==15 and r['viseme_preview_count']==15,r" "$CHARACTER_OUTPUT_DIR/${CHARACTER}_blender_report.json"
           done
       - name: Install verified character assets into desktop VOKKI
         run: |
