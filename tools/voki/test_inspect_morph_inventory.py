@@ -113,6 +113,12 @@ class MorphGeometryAuditTests(unittest.TestCase):
         self.assertAlmostEqual(measured["max_delta"], 16384 / 32767, places=7)
         self.assertLess(measured["max_delta"], 1.0)
 
+    def test_contract_uses_fourteen_speech_visemes_and_neutral_silence(self):
+        self.assertEqual(len(MODULE.VISEMES), 14)
+        self.assertNotIn('viseme_sil', MODULE.VISEMES)
+        result = MODULE.summarize_viseme_deformation(MODULE.VISEMES, [])
+        self.assertEqual(result['required_speech_viseme_count'], 14)
+        self.assertEqual(result['speech_visemes_missing'], list(MODULE.VISEMES))
     def test_viseme_requires_measured_nonzero_position_deformation(self):
         visemes = ("viseme_A", "viseme_B", "viseme_C", "viseme_D")
         rows = [
