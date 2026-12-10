@@ -141,7 +141,7 @@ The composer is the second visual anchor:
 - VOKKI control opens the existing separate workspace;
 - character count and keyboard hint in the quiet footer.
 
-The textarea placeholder is the only prompt label. A 4,000 Unicode-code-point limit remains exact. The composer does not show Stop, Attach, model, voice, or streaming controls unless they are actually implemented.
+The textarea placeholder is the only prompt label. The composer enforces a 10,000-word limit using Unicode letter/mark/number runs on browser input, paste, and submit; the server independently rejects requests above the same limit. Stop appears only while a cancellable generation is active. Tool/attachment and VOKKI voice controls retain their implemented or explicitly unavailable states; no model selector or token-streaming claim is shown.
 
 ## 4. Exact design tokens
 
