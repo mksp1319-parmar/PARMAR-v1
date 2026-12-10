@@ -2840,7 +2840,12 @@ body[data-home-motion="ready"] .home-hero-copy > [data-home-reveal]:nth-child(5)
 }
 
 @media (max-width: 920px) {
+  .main-panel {
+    overflow-x: hidden;
+  }
+
   .sidebar {
+    position: fixed;
     max-height: 100dvh;
     padding-top: max(18px, env(safe-area-inset-top));
     padding-bottom: max(18px, env(safe-area-inset-bottom));

@@ -648,16 +648,17 @@ test('VOKKI approval decisions stay scoped to VOKKI and use the approval backend
 test('Home workspace launches use section navigation and AETHER reports its unavailable runtime', () => {
   const html = fs.readFileSync(path.join(__dirname, '..', 'interface', 'static', 'index.html'), 'utf8');
   const app = fs.readFileSync(path.join(__dirname, '..', 'interface', 'static', 'app.js'), 'utf8');
-  assert.match(app, /\.home-action\[data-section\], \.home-action\[data-action\]/);
+  assert.match(app, /\.home-command-action\[data-section\], \.home-command-action\[data-action\]/);
   assert.match(html, /data-action="new-chat"/);
   assert.match(html, /data-action="research-chat"/);
-  assert.match(html, /data-section="core" data-nav-key="core" aria-label="Decision review" title="Decision review" data-home-focus="request"/);
+  assert.doesNotMatch(html, /data-section="core" data-nav-key="core" aria-label="Decision review"/);
   assert.match(html, /data-section="approvals" data-nav-key="approvals" data-home-focus="approval"/);
   assert.match(html, /data-section="simulator"/);
   assert.match(html, /data-section="safety"/);
   assert.match(html, /<button class="nav-item" data-section="voki"/);
   assert.match(html, /<button class="nav-item" data-section="chat"/);
-  assert.match(html, /<button class="nav-item" data-section="core"/);
+  assert.doesNotMatch(html, /<button class="nav-item" data-section="core"/);
+  assert.match(html, /id="section-core" aria-labelledby="core-title"/);
   assert.match(html, /data-section="aether" id="section-aether"/);
   assert.match(html, /No browser session is connected\.[\s\S]*?No websites have been opened or inspected\./);
   assert.match(app, /selectSection\('home'\);[\s\S]*?configureCrossTabAuthentication/);

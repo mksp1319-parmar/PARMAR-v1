@@ -35,6 +35,7 @@ const responseSafetyLabels = {
   NOT_CHECKED: 'Response was not checked and is not shown.',
 };
 let historyStorageUnavailable = false;
+let homeSpatialEngineCleanup = null;
 const foundationEditing = Object.create(null);
 const sensitiveMemoryPatterns = [
   /\b(?:password|passwd|pwd|passcode|secret|credential|api[\s_-]?key|access[\s_-]?token|refresh[\s_-]?token|auth(?:entication)?[\s_-]?token|client[\s_-]?secret)\b\s*(?:is|[:=])\s*\S+/i,
@@ -2323,9 +2324,11 @@ function syncWorkspaceAccessibility(activeSide = null) {
     const panel = panelElement(side);
     if (!panel) continue;
     const compact = isCompactPanelViewport(side);
-    const visible = compact
-      ? active && side === activeSide
-      : side === 'left' || ['opening', 'open'].includes(workspacePanels[side]);
+    const visible = active
+      ? side === activeSide
+      : compact
+        ? false
+        : side === 'left' || ['opening', 'open'].includes(workspacePanels[side]);
     panel.inert = !visible;
     panel.setAttribute('aria-hidden', String(!visible));
     if (compact && visible) {
@@ -6163,7 +6166,7 @@ function bindEvents() {
     void createAuthenticatedProfile(event);
   });
 
-  document.querySelectorAll('.nav-item, .sidebar-brand[data-section], .text-button[data-section], .text-button[data-action], .workspace-launch[data-section], .capability-button[data-section], .capability-button[data-action], .capability-menu [data-section], .composer-voki[data-section], .home-action[data-section], .home-action[data-action], .home-voki-action[data-section], .home-quick-grid [data-section], .home-quick-grid [data-action], .home-dashboard-card [data-section], .home-quote-card[data-section], .settings-workspace-link[data-section], .settings-workspace-link[data-action], .settings-integration-link[data-customize-category]').forEach((button) => {
+  document.querySelectorAll('.nav-item, .sidebar-brand[data-section], .text-button[data-section], .text-button[data-action], .workspace-launch[data-section], .capability-button[data-section], .capability-button[data-action], .capability-menu [data-section], .composer-voki[data-section], .home-command-action[data-section], .home-command-action[data-action], .home-dashboard-card [data-section], .home-quote-card[data-section], .settings-workspace-link[data-section], .settings-workspace-link[data-action], .settings-integration-link[data-customize-category]').forEach((button) => {
     button.addEventListener('click', () => navigateWorkspaceAction(button));
   });
   dom.settingsLogoutBtn?.addEventListener('click', () => dom.logoutBtn?.click());
@@ -6777,8 +6780,283 @@ function initializeHomeMotion() {
   for (const target of targets) observer.observe(target);
 }
 
-function initialize() {
+function homeWelcomeVisitState() {
+  try {
+    const seen = window.sessionStorage.getItem('parmar-home-welcome-v1') === 'seen';
+    return { seen, storageAvailable: true };
+  } catch (error) {
+    document.body.dataset.homeWelcomeStorage = 'unavailable';
+    return { seen: false, storageAvailable: false };
+  }
+}
+
+function startHomeWelcomeSequence(root, reducedMotion, onComplete) {
+  const welcome = root.querySelector('[data-home-welcome]');
+  if (!welcome) return () => {};
+  const visit = homeWelcomeVisitState();
+  const duration = reducedMotion ? 0 : visit.seen ? 950 : 3000;
+  let timer = null;
+  let complete = false;
+
+  const finish = () => {
+    if (complete) return;
+    complete = true;
+    if (timer !== null) window.clearTimeout(timer);
+    welcome.dataset.homeWelcomeState = 'complete';
+    welcome.setAttribute('aria-hidden', 'true');
+    document.body.dataset.homeWelcome = 'complete';
+    onComplete?.();
+    if (visit.storageAvailable) {
+      try {
+        window.sessionStorage.setItem('parmar-home-welcome-v1', 'seen');
+      } catch (error) {
+        document.body.dataset.homeWelcomeStorage = 'unavailable';
+      }
+    }
+  };
+
+  welcome.dataset.homeWelcomeState = 'active';
+  welcome.setAttribute('aria-hidden', 'false');
+  document.body.dataset.homeWelcome = 'active';
+  document.body.dataset.homeMotionMode = 'cinematic-burst';
+  timer = window.setTimeout(finish, duration);
+  return () => {
+    if (timer !== null) window.clearTimeout(timer);
+    finish();
+  };
+}
+
+function initializeHomeParticleField(root, reducedMotion) {
+  const canvas = root.querySelector('[data-home-particles]');
+  if (!canvas || reducedMotion) return () => {};
+  const context = canvas.getContext('2d');
+  if (!context) return () => {};
+
+  let frame = null;
+  let running = true;
+  let visible = true;
+  let width = 0;
+  let height = 0;
+  let particles = [];
+  const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+  const lowCapability = (navigator.hardwareConcurrency || 8) <= 4;
+  const count = lowCapability
+    ? 18
+    : window.matchMedia('(max-width: 760px)').matches
+      ? 26
+      : 58;
+
+  const resize = () => {
+    const bounds = canvas.getBoundingClientRect();
+    width = Math.max(1, Math.round(bounds.width));
+    height = Math.max(1, Math.round(bounds.height));
+    canvas.width = Math.round(width * dpr);
+    canvas.height = Math.round(height * dpr);
+    context.setTransform(dpr, 0, 0, dpr, 0, 0);
+    particles = Array.from({ length: count }, () => ({
+      x: Math.random() * width,
+      y: Math.random() * height,
+      dx: (Math.random() - 0.5) * 0.18,
+      dy: (Math.random() - 0.5) * 0.18,
+      size: 0.45 + Math.random() * 1.1,
+      alpha: 0.12 + Math.random() * 0.28,
+    }));
+  };
+
+  const render = () => {
+    if (!running || !visible || document.hidden) {
+      frame = null;
+      return;
+    }
+    context.clearRect(0, 0, width, height);
+    context.fillStyle = '#d8ad72';
+    for (const particle of particles) {
+      particle.x += particle.dx;
+      particle.y += particle.dy;
+      if (particle.x < -2) particle.x = width + 2;
+      if (particle.x > width + 2) particle.x = -2;
+      if (particle.y < -2) particle.y = height + 2;
+      if (particle.y > height + 2) particle.y = -2;
+      context.globalAlpha = particle.alpha;
+      context.beginPath();
+      context.arc(particle.x, particle.y, particle.size, 0, Math.PI * 2);
+      context.fill();
+    }
+    context.globalAlpha = 1;
+    frame = window.requestAnimationFrame(render);
+  };
+
+  const start = () => {
+    if (frame !== null || !visible || document.hidden) return;
+    frame = window.requestAnimationFrame(render);
+  };
+  const stop = () => {
+    if (frame !== null) window.cancelAnimationFrame(frame);
+    frame = null;
+  };
+  const onVisibility = () => {
+    if (document.hidden) stop();
+    else start();
+  };
+  const observer = 'IntersectionObserver' in window
+    ? new IntersectionObserver((entries) => {
+      visible = entries.some((entry) => entry.isIntersecting);
+      if (visible) start();
+      else stop();
+    }, { rootMargin: '120px' })
+    : null;
+
+  resize();
+  window.addEventListener('resize', resize);
+  document.addEventListener('visibilitychange', onVisibility);
+  observer?.observe(root);
+  start();
+
+  return () => {
+    running = false;
+    stop();
+    window.removeEventListener('resize', resize);
+    document.removeEventListener('visibilitychange', onVisibility);
+    observer?.disconnect();
+  };
+}
+
+function initializeHomeSpatialEngine() {
+  if (homeSpatialEngineCleanup) return;
+  const root = document.getElementById('section-home');
+  if (!root) {
+    initializeHomeMotion();
+    return;
+  }
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const cleanups = [];
+  const surface = root.querySelector('.home-spatial-world');
+  const words = [...root.querySelectorAll('[data-home-kinetic-word]')];
+  const nodes = [...root.querySelectorAll('.home-command-node')];
+  let pointerFrame = null;
+  let pointerRect = null;
+  let pointerTarget = { x: 0, y: 0 };
+  let scrollFrame = null;
+
+  const setMode = (mode) => {
+    document.body.dataset.homeMotionMode = mode;
+  };
+  const updatePointer = () => {
+    pointerFrame = null;
+    const nx = pointerTarget.x;
+    const ny = pointerTarget.y;
+    root.style.setProperty('--home-pointer-x', String(nx));
+    root.style.setProperty('--home-pointer-y', String(ny));
+    root.style.setProperty('--home-world-x', `${(nx * 18).toFixed(2)}px`);
+    root.style.setProperty('--home-world-y', `${(ny * 18).toFixed(2)}px`);
+    root.style.setProperty('--home-world-rx', `${(nx * -10).toFixed(2)}px`);
+    root.style.setProperty('--home-world-ry', `${(ny * -10).toFixed(2)}px`);
+    const logoX = (ny * -7).toFixed(2);
+    const logoY = (nx * 9).toFixed(2);
+    root.style.setProperty('--home-logo-x', `${logoX}deg`);
+    root.style.setProperty('--home-logo-y', `${logoY}deg`);
+    words.forEach((word, index) => {
+      const depth = (index % 3) + 1;
+      word.style.setProperty('--home-word-x', `${(nx * depth * 7).toFixed(2)}px`);
+      word.style.setProperty('--home-word-y', `${(ny * depth * 5).toFixed(2)}px`);
+      word.style.setProperty('--home-word-z', `${(depth * 8).toFixed(2)}px`);
+      word.style.setProperty('--home-word-rx', `${(ny * depth * 2).toFixed(2)}deg`);
+      word.style.setProperty('--home-word-ry', `${(nx * depth * 3).toFixed(2)}deg`);
+    });
+  };
+  const onPointerEnter = () => {
+    pointerRect = surface?.getBoundingClientRect() || null;
+  };
+  const onPointerMove = (event) => {
+    if (!pointerRect) pointerRect = surface?.getBoundingClientRect() || null;
+    if (!pointerRect) return;
+    pointerTarget = {
+      x: ((event.clientX - pointerRect.left) / pointerRect.width - 0.5) * 2,
+      y: ((event.clientY - pointerRect.top) / pointerRect.height - 0.5) * 2,
+    };
+    if (pointerFrame === null) pointerFrame = window.requestAnimationFrame(updatePointer);
+  };
+  const onPointerLeave = () => {
+    pointerTarget = { x: 0, y: 0 };
+    pointerRect = null;
+    if (pointerFrame === null) pointerFrame = window.requestAnimationFrame(updatePointer);
+  };
+  const onScroll = () => {
+    if (scrollFrame !== null) return;
+    scrollFrame = window.requestAnimationFrame(() => {
+      scrollFrame = null;
+      root.style.setProperty('--home-scroll-depth', String(Math.min(120, window.scrollY * 0.12)));
+      root.style.setProperty('--home-scroll-y', `${Math.min(14, window.scrollY * 0.012).toFixed(2)}px`);
+    });
+  };
+  const onFocusIn = (event) => {
+    if (event.target === document.getElementById('home-chat-input')) setMode('focus');
+  };
+  const onFocusOut = (event) => {
+    if (event.target === document.getElementById('home-chat-input')) setMode('active-spatial');
+  };
+  const onNodePointerMove = (event) => {
+    const node = event.currentTarget;
+    const bounds = node.getBoundingClientRect();
+    const x = ((event.clientX - bounds.left) / bounds.width - 0.5) * 12;
+    const y = ((event.clientY - bounds.top) / bounds.height - 0.5) * 12;
+    node.style.setProperty('--home-magnetic-x', `${x.toFixed(2)}px`);
+    node.style.setProperty('--home-magnetic-y', `${y.toFixed(2)}px`);
+  };
+  const onNodePointerLeave = (event) => {
+    event.currentTarget.style.setProperty('--home-magnetic-x', '0px');
+    event.currentTarget.style.setProperty('--home-magnetic-y', '0px');
+  };
+
   initializeHomeMotion();
+  cleanups.push(startHomeWelcomeSequence(root, reducedMotion, () => {
+    setMode(reducedMotion ? 'reduced-motion' : 'active-spatial');
+  }));
+  cleanups.push(initializeHomeParticleField(root, reducedMotion));
+  setMode(reducedMotion ? 'reduced-motion' : 'cinematic-burst');
+  surface?.addEventListener('pointerenter', onPointerEnter);
+  surface?.addEventListener('pointermove', onPointerMove);
+  surface?.addEventListener('pointerleave', onPointerLeave);
+  window.addEventListener('scroll', onScroll, { passive: true });
+  root.addEventListener('focusin', onFocusIn);
+  root.addEventListener('focusout', onFocusOut);
+  nodes.forEach((node) => {
+    node.addEventListener('pointermove', onNodePointerMove);
+    node.addEventListener('pointerleave', onNodePointerLeave);
+  });
+
+  const cleanup = () => {
+    cleanups.forEach((dispose) => dispose());
+    surface?.removeEventListener('pointerenter', onPointerEnter);
+    surface?.removeEventListener('pointermove', onPointerMove);
+    surface?.removeEventListener('pointerleave', onPointerLeave);
+    window.removeEventListener('scroll', onScroll);
+    root.removeEventListener('focusin', onFocusIn);
+    root.removeEventListener('focusout', onFocusOut);
+    nodes.forEach((node) => {
+      node.removeEventListener('pointermove', onNodePointerMove);
+      node.removeEventListener('pointerleave', onNodePointerLeave);
+    });
+    if (pointerFrame !== null) window.cancelAnimationFrame(pointerFrame);
+    if (scrollFrame !== null) window.cancelAnimationFrame(scrollFrame);
+  };
+
+  homeSpatialEngineCleanup = cleanup;
+  window.PARMARHomeSpatialEngine = {
+    setMode,
+    cleanup,
+    startWelcome: () => {
+      const stop = startHomeWelcomeSequence(root, false, () => setMode('active-spatial'));
+      cleanups.push(stop);
+      setMode('cinematic-burst');
+      return stop;
+    },
+  };
+  window.addEventListener('pagehide', cleanup, { once: true });
+}
+
+function initialize() {
+  initializeHomeSpatialEngine();
   state.currentSessionId = null;
   state.chatHistoryCompactViewport = isCompactChatHistoryViewport();
   setChatHistoryOpen(!state.chatHistoryCompactViewport);

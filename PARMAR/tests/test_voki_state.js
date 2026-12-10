@@ -201,7 +201,7 @@ test('Home and decision review remain separate destinations', () => {
   assert.ok(homeNav);
   assert.match(homeNav[0], /aria-label="Home"/);
   assert.match(homeNav[1], /<span>Home<\/span>/);
-  assert.match(html, /data-section="core" data-nav-key="core" aria-label="Decision review"/);
+  assert.doesNotMatch(html, /data-section="core" data-nav-key="core" aria-label="Decision review"/);
   assert.match(html, /id="section-core" aria-labelledby="core-title"/);
 
   const bindEvents = functionSource('bindEvents');
@@ -211,6 +211,8 @@ test('Home and decision review remain separate destinations', () => {
     dataset: { section: 'home', navKey: 'home' },
     active: false,
     classList: { toggle(_name, value) { navButton.active = value; } },
+    setAttribute() {},
+    removeAttribute() {},
   };
   const homeView = {
     dataset: { section: 'home' },

@@ -58,8 +58,8 @@ test('Home renders its local RIVEN character without a portrait across target vi
   await page.screenshot({ path: testInfo.outputPath('home-mobile-390.png') });
 
   const testedWidths = [
-    320, 360, 375, 390, 393, 412, 430,
-    600, 768, 800, 834, 1024, 1180,
+    320, 360, 375, 390, 393, 412, 420, 430, 480,
+    600, 768, 800, 834, 900, 1024, 1180,
     1280, 1366, 1440, 1536, 1600, 1920, 2560, 3440,
   ];
   for (const width of testedWidths) {
@@ -139,7 +139,7 @@ test('VOKKI renders and switches all three local 3D characters on mobile and des
   await expect(avatar.locator('[data-voki-3d-canvas]')).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('voki-mobile-althea-390.png') });
 
-  const testedWidths = [320, 360, 390, 430, 600, 768, 834, 1024, 1180, 1280, 1440, 1600, 1920, 2560, 3440];
+  const testedWidths = [320, 360, 390, 420, 480, 600, 768, 834, 900, 1024, 1180, 1280, 1440, 1600, 1920, 2560, 3440];
   for (const width of testedWidths) {
     await page.setViewportSize({ width, height: width <= 760 ? 844 : 1000 });
     const overflow = await page.locator('#section-voki').evaluate((section) => (

@@ -20,34 +20,36 @@ function functionSource(name) {
 
 function homeSection() {
   const section = html.match(
-    /<section class="section-view active home-command-center home-experience" data-section="home"[\s\S]*?(?=<section class="section-view" data-section="voki")/,
+    /<section class="section-view active home-5000" data-section="home"[\s\S]*?(?=<section class="section-view" data-section="voki")/,
   );
   assert.ok(section, 'Expected the Home section to precede the dedicated VOKKI section.');
   return section[0];
 }
 
-test('Home uses a spatial editorial architecture while Core and VOKKI remain separate', () => {
+test('Home uses a 5000 AD spatial architecture while Core and VOKKI remain separate', () => {
   const home = homeSection();
-  assert.match(home, /class="section-view active home-command-center home-experience"/);
-  assert.match(home, /class="home-masthead"/);
-  assert.match(home, /class="home-world"/);
-  assert.match(home, /A SPACE FOR BETTER DECISIONS/);
-  assert.match(home, /Think clearly\.<br \/><em>Move with intention\.<\/em>/);
+  assert.match(home, /class="section-view active home-5000"/);
+  assert.match(home, /class="home-5000-masthead"/);
+  assert.match(home, /class="home-spatial-world"/);
+  assert.match(home, /SPATIAL INTELLIGENCE ENVIRONMENT/);
+  assert.match(home, /Intelligence<\/span><br \/>\s*<span[^>]+>in<\/span>\s*<span[^>]+>motion\.<\/span>/);
   assert.match(home, /id="home-readiness-state"/);
   assert.match(home, /id="home-date"/);
   assert.match(home, /id="home-clock"/);
   assert.match(home, /id="home-continue-list"/);
   assert.match(home, /id="home-activity-title">Recent activity/);
   assert.match(home, /id="home-memory-highlights"/);
-  assert.match(home, /class="home-quick-grid"/);
+  assert.match(home, /class="home-command-constellation"/);
   assert.match(home, /class="home-chat-composer"/);
-  assert.match(home, /Needs your attention/);
+  assert.match(home, /A governed review is waiting/);
   for (const action of ['Ask Anything', 'Research Chat', 'AETHER', 'Memory', 'Talk to VOKKI', 'Scenario Room', 'Approvals', 'Settings']) {
     assert.match(home, new RegExp(`>${action}<`));
   }
   assert.equal((home.match(/data-action="research-chat"/g) || []).length, 1);
-  assert.match(home, /data-section="voki"><span class="home-route-number"/);
-  assert.doesNotMatch(home, /class="home-dashboard|class="home-quote-card|Weather<br \/>not connected/);
+  assert.match(home, /data-section="voki"><i>03<\/i>/);
+  assert.match(home, /data-section="marketplace"><i>09<\/i>/);
+  assert.equal((home.match(/class="home-command-node home-command-action"/g) || []).length, 10);
+  assert.doesNotMatch(home, /class="home-dashboard|class="home-quote-card|class="home-command-stage|class="home-command-spine|Weather<br \/>not connected/);
   assert.match(home, /id="home-recent-conversations"/);
   assert.match(home, /id="home-recent-research"/);
   assert.match(home, /id="home-recent-simulations"/);
@@ -62,8 +64,12 @@ test('Home uses a spatial editorial architecture while Core and VOKKI remain sep
   assert.match(home, /data-voki-3d-canvas aria-label="VOKKI real-time 3D character"/);
   assert.doesNotMatch(home, /<img[^>]+(?:Vokki|voki)/i);
   assert.doesNotMatch(home, /data-voki-interface|parmar-core/);
+  assert.equal((home.match(/class="home-welcome-line"/g) || []).length, 2);
+  assert.equal((home.match(/class="home-welcome-word"/g) || []).length, 6);
+  assert.equal((home.match(/class="home-kinetic-word"/g) || []).length, 3);
+  assert.match(home, /parmar-emblem-transparent\.png/);
 
-  assert.match(html, /data-section="core" data-nav-key="core" aria-label="Decision review"/);
+  assert.doesNotMatch(html, /data-section="core" data-nav-key="core" aria-label="Decision review"/);
   assert.match(html, /id="section-core" aria-labelledby="core-title"/);
   assert.match(html, /id="section-voki" aria-labelledby="voki-interface-title"/);
   assert.doesNotMatch(html, /data-voki-default-image|src="\/static\/assets\/voki\/Vokki-screen\.png"/);
@@ -92,6 +98,30 @@ test('Home search and composer use loaded data and the existing PARMAR chat flow
   assert.match(sendHomeChatMessage, /submitChatMessage\(\)/);
   assert.match(renderMemoryHighlights, /state\.memories/);
   assert.match(functionSource('bindEvents'), /dom\.homeChatComposer\?\.addEventListener\('submit', sendHomeChatMessage\)/);
+});
+
+test('Home uses an animation-ready transparent derivative without changing official logo hashes', () => {
+  const original = fs.readFileSync(path.join(staticDir, 'assets', 'parmar-emblem.png'));
+  const derivative = fs.readFileSync(path.join(staticDir, 'assets', 'parmar-emblem-transparent.png'));
+  const sha256 = (bytes) => crypto.createHash('sha256').update(bytes).digest('hex');
+  assert.equal(sha256(original), 'd2327d8b5853a4c9dd5e43b8a776c3f91a962276b37cd1c8e136cab7db81c98d');
+  assert.equal(sha256(derivative), 'de37e555b0f9111f36431ec2d2c6e43ba63eaa4341ae5bbab22eff12dc3b1d67');
+  assert.equal(derivative.readUInt8(25), 6);
+  assert.equal(derivative.readUInt32BE(16), 552);
+  assert.equal(derivative.readUInt32BE(20), 548);
+});
+
+test('Home spatial engine uses a bounded welcome, device-aware particles and clean lifecycle', () => {
+  assert.match(appSource, /function initializeHomeSpatialEngine\(\)/);
+  assert.match(appSource, /parmar-home-welcome-v1/);
+  assert.match(appSource, /const duration = reducedMotion \? 0 : visit\.seen \? 950 : 3000/);
+  assert.match(appSource, /homeWelcomeState = 'active'/);
+  assert.match(appSource, /homeWelcomeState = 'complete'/);
+  assert.match(appSource, /hardwareConcurrency/);
+  assert.match(appSource, /IntersectionObserver/);
+  assert.match(appSource, /cancelAnimationFrame/);
+  assert.match(appSource, /removeEventListener\('pointermove'/);
+  assert.match(appSource, /window\.addEventListener\('pagehide', cleanup/);
 });
 
 test('The classic glass hamburger meets its size and line contract and toggles navigation', () => {
@@ -264,11 +294,11 @@ test('proactive VOKKI events originate from accepted chat results, not scenario 
 });
 
 test('Home motion is reduced with the user preference and follows real review state', () => {
-  assert.match(styles, /\.home-voki-presence\[data-lifecycle-state="THINKING"\] \.home-voki-halo-inner/);
-  assert.match(styles, /\.home-voki-presence\[data-lifecycle-state="WAITING_FOR_HUMAN"\] \.home-voki-halo/);
+  assert.match(homeStyles, /\.home-stage-avatar\[data-lifecycle-state="THINKING"\] \.home-avatar-orbit-two/);
+  assert.match(homeStyles, /\.home-stage-avatar\[data-lifecycle-state="WAITING_FOR_HUMAN"\] \.home-avatar-orbit/);
   assert.match(
-    styles,
-    /@media \(prefers-reduced-motion: reduce\)[\s\S]*?\.home-voki-presence\[data-lifecycle-state="RISK_CHECK"\] \.home-voki-halo-inner\s*\{\s*animation:\s*none;/,
+    homeStyles,
+    /@media \(prefers-reduced-motion: reduce\)[\s\S]*?\.home-stage-avatar\[data-lifecycle-state="RISK_CHECK"\] \.home-avatar-orbit-two\s*\{\s*animation:\s*none;/,
   );
   assert.match(html, /id="settings-reduced-motion"/);
 });
@@ -301,7 +331,7 @@ test('Home and dedicated VOKKI render local 3D characters without a static portr
   assert.deepEqual(provenance.crop, { x: 125, y: 83, width: 1097, height: 615 });
   assert.equal(provenance.opaque, true);
   assert.equal((html.match(/data-voki-3d-canvas/g) || []).length, 2);
-  const homeAvatar = html.match(/<div class="home-voki-presence"[\s\S]*?<\/div>/)?.[0];
+  const homeAvatar = html.match(/<div class="home-stage-avatar"[\s\S]*?<\/div>/)?.[0];
   const workspaceAvatar = html.match(/<div class="voki-avatar"[\s\S]*?<\/div>/)?.[0];
   assert.match(homeAvatar || '', /data-voki-3d-canvas/);
   assert.match(workspaceAvatar || '', /data-voki-3d-canvas/);
@@ -310,7 +340,7 @@ test('Home and dedicated VOKKI render local 3D characters without a static portr
   const homeComposer = html.match(/<form class="home-chat-composer"[\s\S]*?<\/form>/)?.[0];
   assert.ok(homeComposer);
   assert.doesNotMatch(homeComposer, /<img\b/);
-  assert.match(designStyles, /\.home-voki-3d-canvas,\s*\.voki-avatar-3d-canvas/);
+  assert.match(homeStyles, /\.home-avatar-canvas\s*\{/);
   assert.match(premiumStyles, /\.voki-avatar\s*\{\s*width:\s*min\(100%, 620px\);/);
   assert.match(premiumStyles, /body\[data-active-section="voki"\] \.voki-avatar\s*\{\s*width:\s*100%;/);
   assert.match(appInitialize, /state\.homeVokiAvatar = new window\.PARMARVOKKIAvatar\.VOKKIAvatarPresentation/);
@@ -337,7 +367,7 @@ test('PARMAR logo variants are available at their responsive app entry points', 
   assert.match(html, /class="sidebar-brand-wordmark" src="\/static\/assets\/parmar-wordmark\.png"/);
   assert.match(html, /class="mobile-brand-emblem" src="\/static\/assets\/parmar-emblem\.png"/);
   assert.match(html, /class="mobile-brand-wordmark" src="\/static\/assets\/parmar-wordmark\.png"/);
-  assert.equal((html.match(/src="\/static\/assets\/parmar-wordmark\.png"/g) || []).length, 2);
+  assert.equal((html.match(/src="\/static\/assets\/parmar-wordmark\.png"/g) || []).length, 3);
   assert.doesNotMatch(html, /chat-brand-logo/);
   assert.doesNotMatch(html.match(/<a class="brand-block sidebar-brand"[\s\S]*?<\/a>/)?.[0] || '', /parmar-logo\.png/);
   assert.match(premiumStyles, /\.sidebar-brand-lockup\s*\{[^}]*display:\s*inline-flex;[^}]*align-items:\s*center;/s);
