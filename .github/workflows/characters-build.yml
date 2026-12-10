@@ -91,6 +91,7 @@ jobs:
           EOF
           done
       - name: Upload NYRA and ALTHEA deliverables
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: PARMAR_VOKKI_NYRA_ALTHEA
