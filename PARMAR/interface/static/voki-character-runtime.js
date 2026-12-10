@@ -330,9 +330,11 @@
       this.values = new Map();
     }
 
-    auditMappings() {
+    auditMappings(keys = Object.keys(this.mappings)) {
       const report = {};
-      for (const [key, configured] of Object.entries(this.mappings)) {
+      for (const key of keys) {
+        const configured = this.mappings[key];
+        if (configured === undefined) continue;
         const names = Array.isArray(configured) ? configured : [configured];
         const available = names.filter((name) => this.meshes.some(
           (mesh) => mesh.morphTargetDictionary[name] !== undefined,
