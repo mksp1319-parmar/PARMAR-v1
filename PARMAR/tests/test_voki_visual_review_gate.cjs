@@ -15,7 +15,7 @@ test('production visual gate requires a real image file inside the review eviden
       status: 'PASS',
       reviewer: 'independent-human-reviewer',
       reviewedAt: '2026-12-10T12:00:00.000Z',
-      evidence: 'visual-review/althea/face-closeup.png',
+    assert.equal(hasHumanVisualReview({ ...validReview, evidence: 'visual-review\private.png' }, root), false);
     };
 
     assert.equal(hasHumanVisualReview(validReview, root), true);
