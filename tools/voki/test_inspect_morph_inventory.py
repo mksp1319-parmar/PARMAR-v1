@@ -113,6 +113,31 @@ class MorphGeometryAuditTests(unittest.TestCase):
         self.assertAlmostEqual(measured["max_delta"], 16384 / 32767, places=7)
         self.assertLess(measured["max_delta"], 1.0)
 
+    def test_viseme_requires_measured_nonzero_position_deformation(self):
+        visemes = ("viseme_A", "viseme_B", "viseme_C", "viseme_D")
+        rows = [
+            {"name": "viseme_A", "measurement": {"has_nonzero_deformation": True}},
+            {"name": "viseme_B", "measurement": {"has_nonzero_deformation": False}},
+            {"name": "viseme_C", "measurement": None},
+        ]
+        result = MODULE.summarize_viseme_deformation(visemes, rows)
+        self.assertEqual(result["speech_visemes_verified_nonzero"], ["viseme_A"])
+        self.assertEqual(result["speech_visemes_zero_deformation"], ["viseme_B"])
+        self.assertEqual(result["speech_visemes_unmeasured"], ["viseme_C"])
+        self.assertEqual(result["speech_visemes_missing"], ["viseme_D"])
+        self.assertFalse(result["complete_15_viseme_set"])
+        self.assertEqual(result["verified_speech_viseme_count"], 1)
+
+    def test_duplicate_viseme_instances_pass_only_if_one_has_real_deformation(self):
+        visemes = ("viseme_A",)
+        rows = [
+            {"name": "viseme_A", "measurement": {"has_nonzero_deformation": False}},
+            {"name": "viseme_A", "measurement": {"has_nonzero_deformation": True}},
+        ]
+        result = MODULE.summarize_viseme_deformation(visemes, rows)
+        self.assertEqual(result["speech_visemes_verified_nonzero"], ["viseme_A"])
+        self.assertTrue(result["complete_15_viseme_set"])
+
     def test_rejects_out_of_bounds_accessor(self):
         gltf = {
             "bufferViews": [{"buffer": 0, "byteOffset": 0, "byteLength": 4}],
