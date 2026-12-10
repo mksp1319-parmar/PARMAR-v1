@@ -109,17 +109,32 @@ jobs:
           from pathlib import Path
           report = json.loads(Path("dist/candidate_morph_inventory.json").read_text())
           failed = []
+          required_expressions = {
+              "browInnerUp", "eyeBlinkLeft", "eyeBlinkRight", "jawOpen",
+              "mouthFrown", "mouthPucker", "mouthSmile",
+          }
           for character, data in report["characters"].items():
               count = data["verified_speech_viseme_count"]
-              print(f"{character}: measured nonzero speech visemes {count}/14")
+              groups = data["facial_morph_geometry_by_group"]
+              measured_expressions = {
+                  item["name"]
+                  for group in groups.values()
+                  for item in group["candidates"]
+                  if item["geometry_verified"]
+              }
+              expression_pass = required_expressions.intersection(measured_expressions)
+              print(f"{character}: measured nonzero speech visemes {count}/14; core expressions {len(expression_pass)}/7")
               if count != 14:
                   failed.append(f"{character} has {count}/14 measured nonzero speech visemes")
+              missing_expressions = sorted(required_expressions - expression_pass)
+              if missing_expressions:
+                  failed.append(f"{character} has unmeasured/zero core expressions: {', '.join(missing_expressions)}")
           if failed:
               print("\\n".join(failed), file=sys.stderr)
               raise SystemExit(1)
           PY
               then
-                echo "Measured facial speech geometry: PASS (14/14 per character)"
+                echo "Measured facial geometry: PASS (14/14 speech visemes + 7/7 core expressions per character)"
               else
                 overall=1
                 echo "::warning::At least one speech viseme has missing, unmeasured or zero POSITION deformation."
