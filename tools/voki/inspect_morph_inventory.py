@@ -126,6 +126,8 @@ def read_accessor(gltf: dict[str, Any], binary: bytes, accessor_index: int) -> l
     sparse = accessor.get("sparse")
     if sparse:
         sparse_count = int(sparse.get("count", 0))
+        if sparse_count < 0 or sparse_count > count:
+            raise ValueError("Sparse accessor count must be between zero and accessor count")
         indices_info = sparse["indices"]
         values_info = sparse["values"]
         index_type = indices_info["componentType"]
@@ -139,10 +141,19 @@ def read_accessor(gltf: dict[str, Any], binary: bytes, accessor_index: int) -> l
             if views[vi].get("buffer", 0) != 0:
                 raise ValueError("Only embedded GLB sparse buffers are supported")
         index_view = views[indices_info["bufferView"]]
-        index_offset = int(index_view.get("byteOffset", 0)) + int(indices_info.get("byteOffset", 0))
-        index_fmt, index_size = COMPONENTS[index_type]
+        index_size = COMPONENTS[index_type][1]
+        index_relative = int(indices_info.get("byteOffset", 0))
+        index_view_length = int(index_view["byteLength"])
+        if index_relative < 0 or index_relative + sparse_count * index_size > index_view_length:
+            raise ValueError("Sparse indices exceed their bufferView")
+        index_offset = int(index_view.get("byteOffset", 0)) + index_relative
+        index_fmt = COMPONENTS[index_type][0]
         value_view = views[values_info["bufferView"]]
-        value_offset = int(value_view.get("byteOffset", 0)) + int(values_info.get("byteOffset", 0))
+        value_relative = int(values_info.get("byteOffset", 0))
+        value_view_length = int(value_view["byteLength"])
+        if value_relative < 0 or value_relative + sparse_count * packed_size > value_view_length:
+            raise ValueError("Sparse values exceed their bufferView")
+        value_offset = int(value_view.get("byteOffset", 0)) + value_relative
         for sparse_index in range(sparse_count):
             target_index = int(struct.unpack_from("<" + index_fmt, binary, index_offset + sparse_index * index_size)[0])
             if not 0 <= target_index < count:
