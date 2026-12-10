@@ -98,6 +98,8 @@ test('portrait framing derives safe bounds from both hands and the head across a
   assert.match(entry, /getObjectByName\('hand_r'\)/);
   assert.match(entry, /getObjectByName\('head'\)/);
   assert.match(entry, /mixer\.setTime\(/);
+  assert.match(entry, /morphTargetInfluences: object\.morphTargetInfluences/);
+  assert.match(entry, /state\.object\.morphTargetInfluences\[index\] = value/);
   assert.match(entry, /bottom: bottom - 0\.18/);
   assert.match(entry, /top: top \+ 0\.20/);
   assert.match(entry, /horizontalRadius: horizontalRadius \+ 0\.10/);
