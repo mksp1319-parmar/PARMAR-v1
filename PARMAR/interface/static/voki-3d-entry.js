@@ -224,6 +224,8 @@ class VOKKI3DRuntime {
     const scale = 2.35 / Math.max(size.y, 0.1);
     model.scale.setScalar(scale);
     model.position.set(-center.x * scale, -bounds.min.y * scale, -center.z * scale);
+    const portraitBounds = measurePortraitBounds(THREE, model, gltf.animations);
+    this.host.dataset[`character${id[0].toUpperCase()}${id.slice(1)}PortraitBounds`] = JSON.stringify(portraitBounds);
     model.userData.vokiLayoutWidth = Math.max(
       size.x * scale,
       portraitBounds.horizontalRadius * 2,
@@ -231,9 +233,6 @@ class VOKKI3DRuntime {
     );
     const sceneRecord = this.sceneManager.characters.get(id);
     if (sceneRecord) sceneRecord.baseX = model.position.x;
-
-    const portraitBounds = measurePortraitBounds(THREE, model, gltf.animations);
-    this.host.dataset[`character${id[0].toUpperCase()}${id.slice(1)}PortraitBounds`] = JSON.stringify(portraitBounds);
     const mixer = new THREE.AnimationMixer(model);
     const expression = new Characters.ExpressionController(model, {
       expressions: manifest.expressions,
