@@ -51,7 +51,7 @@ jobs:
             mkdir -p "dist/$id"
             upper="$(tr '[:lower:]' '[:upper:]' <<< "$id")"
             candidate="dist/$id/$upper.glb"
-            if ! npx --yes "ara3d@$${ARA3D_VERSION}" export \
+            if ! npx --yes "ara3d@${ARA3D_VERSION}" export \
               --params "riven_pipeline/photorealism/characters/$id.json" \
               --formats glb,fbx --detail high --animations idle,walk,run \
               --out "dist/$id"; then
