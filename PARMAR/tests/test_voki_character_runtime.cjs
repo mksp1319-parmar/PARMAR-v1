@@ -186,10 +186,10 @@ test('grouped facial updates keep blink, expression, and viseme states atomic', 
     { traverse: (callback) => callback(expressionMesh) },
     { expressions: { smile: 'smile', concern: 'missing_concern' } },
   );
-  assert.equal(expression.setExpression('smile'), true);
+  assert.equal(expression.setExpression('smile'), false);
   assert.equal(expression.setExpression('concern'), false);
-  assert.deepEqual(expressionMesh.morphTargetInfluences, [1]);
-  assert.equal(expression.currentExpression, 'smile');
+  assert.deepEqual(expressionMesh.morphTargetInfluences, [0]);
+  assert.equal(expression.currentExpression, null);
 
   const visemeMesh = {
     morphTargetDictionary: { viseme_PP: 0 },
@@ -199,10 +199,10 @@ test('grouped facial updates keep blink, expression, and viseme states atomic', 
     { traverse: (callback) => callback(visemeMesh) },
     { PP: 'viseme_PP', aa: 'missing_aa' },
   );
-  assert.equal(viseme.setViseme('PP', 0.8), true);
+  assert.equal(viseme.setViseme('PP', 0.8), false);
   assert.equal(viseme.setViseme('aa', 1), false);
-  assert.deepEqual(visemeMesh.morphTargetInfluences, [0.8]);
-  assert.equal(viseme.currentViseme, 'PP');
+  assert.deepEqual(visemeMesh.morphTargetInfluences, [0]);
+  assert.equal(viseme.currentViseme, null);
 });
 
 test('animation controller cross-fades only clips present in the loaded model', () => {

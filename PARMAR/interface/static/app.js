@@ -2323,9 +2323,11 @@ function syncWorkspaceAccessibility(activeSide = null) {
     const panel = panelElement(side);
     if (!panel) continue;
     const compact = isCompactPanelViewport(side);
-    const visible = compact
-      ? active && side === activeSide
-      : side === 'left' || ['opening', 'open'].includes(workspacePanels[side]);
+    // A compact drawer is modal: every other workspace panel must be inert,
+    // including the desktop-width sidebar when Discovery is open at 921–1100px.
+    const visible = active
+      ? side === activeSide
+      : !compact && (side === 'left' || ['opening', 'open'].includes(workspacePanels[side]));
     panel.inert = !visible;
     panel.setAttribute('aria-hidden', String(!visible));
     if (compact && visible) {

@@ -201,7 +201,8 @@ test('Home and decision review remain separate destinations', () => {
   assert.ok(homeNav);
   assert.match(homeNav[0], /aria-label="Home"/);
   assert.match(homeNav[1], /<span>Home<\/span>/);
-  assert.match(html, /data-section="core" data-nav-key="core" aria-label="Decision review"/);
+  assert.match(html, /id="section-core" aria-labelledby="core-title"/);
+  assert.doesNotMatch(html, /<button class="nav-item[^"]*" data-section="core"[^>]*aria-label="Decision review"/);
   assert.match(html, /id="section-core" aria-labelledby="core-title"/);
 
   const bindEvents = functionSource('bindEvents');

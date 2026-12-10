@@ -63,7 +63,8 @@ test('Home uses a spatial editorial architecture while Core and VOKKI remain sep
   assert.doesNotMatch(home, /<img[^>]+(?:Vokki|voki)/i);
   assert.doesNotMatch(home, /data-voki-interface|parmar-core/);
 
-  assert.match(html, /data-section="core" data-nav-key="core" aria-label="Decision review"/);
+  assert.match(html, /id="section-core" aria-labelledby="core-title"/);
+  assert.doesNotMatch(html, /<button class="nav-item[^"]*" data-section="core"/);
   assert.match(html, /id="section-core" aria-labelledby="core-title"/);
   assert.match(html, /id="section-voki" aria-labelledby="voki-interface-title"/);
   assert.doesNotMatch(html, /data-voki-default-image|src="\/static\/assets\/voki\/Vokki-screen\.png"/);
