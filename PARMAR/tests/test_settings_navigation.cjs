@@ -105,7 +105,7 @@ test('primary navigation follows the approved order and logout stays separated',
   assert.match(primaryNav, /id="logout-btn"[^>]*data-primary-navigation="logout"[^>]*aria-label="Logout"[^>]*title="Logout"[^>]*hidden/);
   assert.match(app, /dom\.logoutBtn\?\.addEventListener\('click', logoutAuthenticatedSession\)/);
   assert.match(app, /if \(active\) button\.setAttribute\('aria-current', 'page'\)/);
-  assert.match(app, /: side === 'left' \|\| \['opening', 'open'\]\.includes\(workspacePanels\[side\]\)/);
+  assert.match(app, /: !compact && \(side === 'left' \|\| \['opening', 'open'\]\.includes\(workspacePanels\[side\]\)\)/);
 });
 
 test('Settings categories map to dedicated detail-page panels accessibly', () => {
