@@ -36,6 +36,24 @@ scene.world.color=(0.025,0.025,0.03)
 scene.render.filepath=str(outdir/f"{name}_preview_blender.png")
 bpy.ops.wm.save_as_mainfile(filepath=str(outdir/f"{name}.blend"))
 bpy.ops.render.render(write_still=True)
+
+# Render a dedicated face close-up for human-likeness review. This is a
+# diagnostic render, not a photorealism approval or a change to the GLB.
+full_res=(scene.render.resolution_x, scene.render.resolution_y)
+full_scale=cam_data.ortho_scale
+head_target=center+Vector((0,0,height*0.43))
+cam.location=head_target+Vector((height*0.04,-height*0.72,height*0.04))
+cam.rotation_euler=(head_target-cam.location).to_track_quat("-Z","Y").to_euler()
+cam_data.ortho_scale=height*0.27
+scene.render.resolution_x=1200; scene.render.resolution_y=1200
+scene.render.filepath=str(outdir/f"{name}_face_closeup.png")
+bpy.ops.render.render(write_still=True)
+# Restore the full-body camera/render settings before saving the editable scene.
+cam.location=center+Vector((height*0.12,-height*2.4,height*0.07))
+cam.rotation_euler=(center-cam.location).to_track_quat("-Z","Y").to_euler()
+cam_data.ortho_scale=full_scale
+scene.render.resolution_x,scene.render.resolution_y=full_res
+scene.render.filepath=str(outdir/f"{name}_preview_blender.png")
 report={"character":name,"blend_file":str(outdir/f"{name}.blend"),"render_file":str(outdir/f"{name}_preview_blender.png"),"mesh_objects":len(objects),"armatures":sum(o.type=="ARMATURE" for o in scene.objects),"morph_meshes":sum(bool(getattr(o.data,"shape_keys",None)) for o in objects),"actions":len(bpy.data.actions),"blender_version":bpy.app.version_string}
 (outdir/f"{name}_blender_report.json").write_text(json.dumps(report,indent=2)+"\n")
 print(json.dumps(report,indent=2))
