@@ -100,7 +100,7 @@ def main():
       "status":"PASS" if len(rendered)==len(VISEMES) else "FAIL",
       "review_note":"Diagnostic stills only; audio-synchronised human review remains required."
     }
-    (args.outdir/f"{name}_viseme_review.json").write_text(json.dumps(report,indent=2)+"\\n",encoding="utf-8")
+    (args.outdir/f"{name}_viseme_review.json").write_text(json.dumps(report,indent=2)+"\n",encoding="utf-8")
     print(json.dumps(report,indent=2))
     if report["status"]!="PASS":
         raise SystemExit(1)
