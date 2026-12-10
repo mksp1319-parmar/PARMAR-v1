@@ -83,20 +83,35 @@ function auditCharacter(id, root = CHARACTER_ROOT) {
   const morphSet = new Set(morphTargets);
   const clips = (gltf.animations || []).map((clip) => clip.name).filter(Boolean);
   const joints = (gltf.skins || []).reduce((sum, skin) => sum + (skin.joints || []).length, 0);
-  const expressionTargets = Object.values(manifest.expressions || {}).flat();
-  const visemeKeys = Object.keys(manifest.visemes || {});
+  const expressionMap = manifest.expressions || {};
+  const expressionEntries = Object.entries(expressionMap);
+  const expressionTargets = expressionEntries.flatMap(([, targets]) => Array.isArray(targets) ? targets : []);
+  const invalidExpressionKeys = expressionEntries
+    .filter(([, targets]) => !Array.isArray(targets) || targets.length === 0)
+    .map(([key]) => key);
+  const visemeMap = manifest.visemes || {};
+  const visemeKeys = Object.keys(visemeMap);
+  const emptyVisemeKeys = REQUIRED_VISEMES.filter((key) => !Array.isArray(visemeMap[key]) || visemeMap[key].length === 0);
+  const mappedVisemeTargets = REQUIRED_VISEMES.flatMap((key) => Array.isArray(visemeMap[key]) ? visemeMap[key] : []);
   const expressions = {
-    mappedExpressionCount: Object.keys(manifest.expressions || {}).length,
+    mappedExpressionCount: expressionEntries.length,
+    invalidExpressionKeys,
     missingMorphTargets: expressionTargets.filter((name) => !morphSet.has(name)),
-    status: expressionTargets.length && expressionTargets.every((name) => morphSet.has(name)) ? 'mapped_targets_verified' : 'not_production_verified',
+    status: expressionEntries.length > 0 && invalidExpressionKeys.length === 0
+      && expressionTargets.length > 0 && expressionTargets.every((name) => morphSet.has(name))
+      ? 'mapped_targets_verified' : 'not_production_verified',
   };
   const visemes = {
     mappedCount: visemeKeys.length,
-    missingCanonicalKeys: REQUIRED_VISEMES.filter((key) => !Object.hasOwn(manifest.visemes || {}, key)),
-    missingMorphTargets: Object.values(manifest.visemes || {}).flat().filter((name) => !morphSet.has(name)),
-    status: REQUIRED_VISEMES.every((key) => Object.hasOwn(manifest.visemes || {}, key))
-      && Object.values(manifest.visemes || {}).flat().every((name) => morphSet.has(name))
-      ? 'all_15_targets_verified' : 'incomplete_or_unverified',
+    missingCanonicalKeys: REQUIRED_VISEMES.filter((key) => !Object.hasOwn(visemeMap, key)),
+    emptyVisemeKeys,
+    missingMorphTargets: mappedVisemeTargets.filter((name) => !morphSet.has(name)),
+    silenceState: 'neutral_zero_weight_state_no_separate_morph_required',
+    status: REQUIRED_VISEMES.every((key) => Object.hasOwn(visemeMap, key))
+      && emptyVisemeKeys.length === 0
+      && mappedVisemeTargets.length > 0
+      && mappedVisemeTargets.every((name) => morphSet.has(name))
+      ? 'all_14_speech_targets_verified' : 'incomplete_or_unverified',
   };
   const animationMappings = Object.entries(manifest.animations || {}).map(([role, clip]) => ({
     role, clip, present: clips.includes(clip),
