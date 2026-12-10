@@ -24,17 +24,31 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 20
-      - name: Capture generator schema and animation inventory
-        run: |
-          mkdir -p dist/metadata
-          npx --yes "ara3d@${ARA3D_VERSION}" schema character > dist/metadata/character-schema.json
-          npx --yes "ara3d@${ARA3D_VERSION}" animations > dist/metadata/available-animations.txt
-          npx --yes "ara3d@${ARA3D_VERSION}" export --help > dist/metadata/export-help.txt 2>&1
       - name: Cache source human assets
         uses: actions/cache@v4
         with:
           path: .ara3d-cache
           key: parmar-ara3d-assets-${{ env.ARA3D_VERSION }}
+      - name: Capture generator schema and animation inventory
+        continue-on-error: true
+        shell: bash
+        run: |
+          mkdir -p dist/metadata
+          set +e
+          npx --yes "ara3d@${ARA3D_VERSION}" schema character > dist/metadata/character-schema.log 2>&1
+          echo "$?" > dist/metadata/character-schema.exit
+          npx --yes "ara3d@${ARA3D_VERSION}" animations > dist/metadata/available-animations.log 2>&1
+          echo "$?" > dist/metadata/available-animations.exit
+          npx --yes "ara3d@${ARA3D_VERSION}" export --help > dist/metadata/export-help.log 2>&1
+          echo "$?" > dist/metadata/export-help.exit
+          for command in character-schema available-animations export-help; do
+            code="$(cat "dist/metadata/$command.exit")"
+            if [ "$code" = "0" ]; then
+              echo "$command: PASS"
+            else
+              echo "::warning::$command metadata command exited $code; see retained log."
+            fi
+          done
       - name: Install Blender for candidate previews
         run: |
           sudo apt-get update
