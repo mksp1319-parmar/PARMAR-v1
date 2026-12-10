@@ -144,6 +144,29 @@ class MorphGeometryAuditTests(unittest.TestCase):
         self.assertEqual(result["speech_visemes_verified_nonzero"], ["viseme_A"])
         self.assertTrue(result["complete_15_viseme_set"])
 
+    def test_rejects_sparse_indices_outside_buffer_view(self):
+        gltf = {
+            'bufferViews': [{'buffer': 0, 'byteOffset': 0, 'byteLength': 0},
+                            {'buffer': 0, 'byteOffset': 4, 'byteLength': 12}],
+            'accessors': [{'componentType': 5126, 'count': 1, 'type': 'VEC3',
+                           'sparse': {'count': 1,
+                                      'indices': {'bufferView': 0, 'componentType': 5121},
+                                      'values': {'bufferView': 1}}}],
+        }
+        with self.assertRaisesRegex(ValueError, 'Sparse indices exceed their bufferView'):
+            MODULE.read_accessor(gltf, b'\\0' * 16, 0)
+
+    def test_rejects_sparse_values_outside_buffer_view(self):
+        gltf = {
+            'bufferViews': [{'buffer': 0, 'byteOffset': 0, 'byteLength': 1},
+                            {'buffer': 0, 'byteOffset': 4, 'byteLength': 8}],
+            'accessors': [{'componentType': 5126, 'count': 1, 'type': 'VEC3',
+                           'sparse': {'count': 1,
+                                      'indices': {'bufferView': 0, 'componentType': 5121},
+                                      'values': {'bufferView': 1}}}],
+        }
+        with self.assertRaisesRegex(ValueError, 'Sparse values exceed their bufferView'):
+            MODULE.read_accessor(gltf, b'\\0' * 16, 0)
     def test_rejects_out_of_bounds_accessor(self):
         gltf = {
             "bufferViews": [{"buffer": 0, "byteOffset": 0, "byteLength": 4}],
