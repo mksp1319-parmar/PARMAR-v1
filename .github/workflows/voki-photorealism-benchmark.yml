@@ -29,6 +29,7 @@ jobs:
           mkdir -p dist/metadata
           npx --yes "ara3d@${ARA3D_VERSION}" schema character > dist/metadata/character-schema.json
           npx --yes "ara3d@${ARA3D_VERSION}" animations > dist/metadata/available-animations.txt
+          npx --yes "ara3d@${ARA3D_VERSION}" export --help > dist/metadata/export-help.txt 2>&1
       - name: Cache source human assets
         uses: actions/cache@v4
         with:
@@ -76,7 +77,7 @@ jobs:
             else
               preview_cmd=(blender --background --python-exit-code 1 --python riven_pipeline/create_character_blend.py -- --input "$candidate" --outdir "dist/$id" --name "$upper")
             fi
-            if "${preview_cmd[@]}"; then
+            if timeout 15m "${preview_cmd[@]}" > "dist/$id/blender-preview.log" 2>&1; then
               preview=PASS
             else
               preview=FAIL
