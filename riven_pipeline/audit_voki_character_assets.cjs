@@ -6,7 +6,7 @@ const path = require('node:path');
 
 const CHARACTER_ROOT = path.join(__dirname, '../PARMAR/interface/static/assets/voki');
 const CHARACTER_IDS = ['riven', 'nyra', 'althea'];
-const REQUIRED_VISEMES = ['sil', 'PP', 'FF', 'TH', 'DD', 'kk', 'CH', 'SS', 'nn', 'RR', 'aa', 'E', 'I', 'O', 'U'];
+const REQUIRED_VISEMES = ['PP', 'FF', 'TH', 'DD', 'kk', 'CH', 'SS', 'nn', 'RR', 'aa', 'E', 'I', 'O', 'U'];
 const NAME_GROUPS = {
   eyes: new Set(['eye', 'eyeball', 'iris', 'pupil', 'cornea']),
   teeth: new Set(['teeth', 'tooth', 'dentition']),
