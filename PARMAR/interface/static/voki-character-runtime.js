@@ -509,6 +509,81 @@
     }
   }
 
+  class LipSyncTimelineController {
+    constructor(visemeController) {
+      if (!visemeController || typeof visemeController.setViseme !== 'function'
+        || typeof visemeController.clear !== 'function') {
+        throw new TypeError('LipSyncTimelineController requires a viseme controller.');
+      }
+      this.visemeController = visemeController;
+      this.cues = [];
+      this.lastAudioTime = null;
+    }
+
+    setTimeline(cues) {
+      if (!Array.isArray(cues) || cues.length > 10000) {
+        throw new TypeError('Lip-sync cues must be an array of at most 10000 entries.');
+      }
+      const normalized = cues.map((cue, index) => {
+        const time = Number(cue?.time);
+        const viseme = cue?.viseme;
+        const weight = cue?.weight === undefined ? 1 : Number(cue.weight);
+        if (!Number.isFinite(time) || time < 0) {
+          throw new TypeError(`Lip-sync cue ${index} has an invalid audio timestamp.`);
+        }
+        if (typeof viseme !== 'string' || !this.visemeController.visemeKeys.has(viseme)) {
+          throw new TypeError(`Lip-sync cue ${index} references an unavailable viseme.`);
+        }
+        if (!Number.isFinite(weight) || weight < 0 || weight > 1) {
+          throw new TypeError(`Lip-sync cue ${index} has an invalid weight.`);
+        }
+        return Object.freeze({ time, viseme, weight });
+      }).sort((a, b) => a.time - b.time);
+      for (let index = 1; index < normalized.length; index += 1) {
+        if (normalized[index].time === normalized[index - 1].time) {
+          throw new TypeError('Lip-sync cue timestamps must be unique.');
+        }
+      }
+      this.cues = normalized;
+      this.lastAudioTime = null;
+      this.visemeController.clear();
+      return this.cues.length;
+    }
+
+    update(audioTimeSeconds) {
+      const time = Number(audioTimeSeconds);
+      if (!Number.isFinite(time) || time < 0) {
+        throw new TypeError('Audio playback time must be a non-negative finite number.');
+      }
+      this.lastAudioTime = time;
+      let low = 0;
+      let high = this.cues.length - 1;
+      let active = -1;
+      while (low <= high) {
+        const middle = (low + high) >> 1;
+        if (this.cues[middle].time <= time) {
+          active = middle;
+          low = middle + 1;
+        } else {
+          high = middle - 1;
+        }
+      }
+      if (active < 0) {
+        this.visemeController.clear();
+        return null;
+      }
+      const cue = this.cues[active];
+      this.visemeController.setViseme(cue.viseme, cue.weight);
+      return cue.viseme;
+    }
+
+    cancel() {
+      this.cues = [];
+      this.lastAudioTime = null;
+      this.visemeController.clear();
+    }
+  }
+
   class VisemeController extends MorphTargetController {
     constructor(root, mappings = {}) {
       super(root, mappings);
