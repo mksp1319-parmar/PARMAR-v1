@@ -25,6 +25,11 @@ scene.view_settings.look="Medium High Contrast"
 scene.view_settings.exposure=-0.5
 scene.view_settings.gamma=1.0
 scene.render.image_settings.file_format="PNG"
+scene.render.image_settings.color_depth="8"
+scene.render.film_transparent=False
+if hasattr(scene, "eevee") and hasattr(scene.eevee, "taa_render_samples"):
+    scene.eevee.taa_render_samples=128
+scene.render.image_settings.compression=15
 coords=[o.matrix_world @ Vector(corner) for o in objects for corner in o.bound_box]
 mins=Vector((min(v[i] for v in coords) for i in range(3))); maxs=Vector((max(v[i] for v in coords) for i in range(3)))
 center=(mins+maxs)*0.5; height=max(maxs.z-mins.z,1.0)
