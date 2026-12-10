@@ -149,7 +149,9 @@ class VOKKI3DRuntime {
       expression,
       blink: new Characters.BlinkController({ expression }),
       viseme: new Characters.VisemeController(model, manifest.visemes),
+      lipSync: null,
     };
+    record.lipSync = new Characters.LipSyncTimelineController(record.viseme);
     this.records.set(id, record);
     record.animation.play('idle', 0);
     this.sceneManager.layout();
@@ -200,7 +202,27 @@ class VOKKI3DRuntime {
   }
 
   clearViseme() {
-    this.primaryRecord()?.viseme.clear();
+    const record = this.primaryRecord();
+    record?.lipSync.cancel();
+    record?.viseme.clear();
+  }
+
+  setLipSyncTimeline(cues) {
+    const record = this.primaryRecord();
+    if (!record) return false;
+    return record.lipSync.setTimeline(cues);
+  }
+
+  syncLipSync(audioTimeSeconds) {
+    const record = this.primaryRecord();
+    return record ? record.lipSync.update(audioTimeSeconds) : null;
+  }
+
+  cancelLipSync() {
+    const record = this.primaryRecord();
+    if (!record) return false;
+    record.lipSync.cancel();
+    return true;
   }
 
   playAnimation(name, fadeSeconds) {
@@ -215,6 +237,7 @@ class VOKKI3DRuntime {
     const record = this.records.get(id);
     record?.animation.dispose();
     record?.blink.dispose();
+    record?.lipSync.cancel();
     const unloaded = await this.lifecycle.unload(id);
     this.records.delete(id);
     if (this.primarySpeakerId === id) {
