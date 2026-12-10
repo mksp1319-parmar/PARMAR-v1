@@ -71,6 +71,24 @@
       return this.runtime3D?.setActiveCharacter(name) || false;
     }
 
+    setPhoneme(phoneme, intensity = 1, durationMs = 55) {
+      return this.runtime3D?.setPhoneme(phoneme, intensity, durationMs) || false;
+    }
+
+    transitionViseme(name, intensity = 1, durationMs = 80) {
+      return this.runtime3D?.transitionViseme(name, intensity, durationMs) || false;
+    }
+
+    clearViseme(durationMs = 0) {
+      if (!this.runtime3D) return false;
+      this.runtime3D.clearViseme(durationMs);
+      return true;
+    }
+
+    getSpeechVisemeAvailability() {
+      return this.runtime3D?.getSpeechVisemeAvailability() || null;
+    }
+
     setIdentity() {
       this.identity = resolveIdentity();
       this.root.dataset.avatarIdentity = this.identity.id;
