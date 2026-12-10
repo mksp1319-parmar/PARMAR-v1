@@ -184,6 +184,7 @@ class VOKKI3DRuntime {
     this.primarySpeakerId = id;
     this.host.dataset.avatarKind = 'trio-3d';
     this.host.dataset.avatarCharacter = id;
+    this.host.closest('[data-voki-presence]')?.setAttribute('data-voki-trio', 'true');
     this.host.dataset.avatarAppearance = 'trio-3d';
     this.host.dataset.avatarPrimarySpeaker = id;
     this.updateCameraFraming();
@@ -199,6 +200,7 @@ class VOKKI3DRuntime {
   setPrimarySpeaker(id) {
     this.sceneManager.setPrimarySpeaker(id);
     this.primarySpeakerId = id;
+    this.host.dataset.avatarPrimarySpeaker = id || '';
     return id;
   }
 
@@ -286,9 +288,11 @@ class VOKKI3DRuntime {
     this.host = host;
     this.canvas.hidden = false;
     this.host.dataset.avatar3dStatus = 'ready';
-    this.host.dataset.avatarKind = `${this.primarySpeakerId}-3d`;
+    this.host.dataset.avatarKind = 'trio-3d';
     this.host.dataset.avatarCharacter = this.primarySpeakerId;
-    this.host.dataset.avatarAppearance = `${this.primarySpeakerId}-3d`;
+    this.host.dataset.avatarAppearance = 'trio-3d';
+    this.host.dataset.avatarPrimarySpeaker = this.primarySpeakerId || '';
+    this.host.closest('[data-voki-presence]')?.setAttribute('data-voki-trio', 'true');
     this.resizeObserver?.observe(this.host);
     this.resume();
     return true;
@@ -313,8 +317,8 @@ class VOKKI3DRuntime {
     if (!this.camera || !this.sceneManager) return;
     const groupWidth = Math.max(this.sceneManager.layoutWidth(), 2.8);
     this.portraitFrameHeight = 1.72;
-    this.portraitAspect = Math.max(1.72, (groupWidth + 0.16) / this.portraitFrameHeight);
-    const halfWidth = groupWidth / 2 + 0.08;
+    this.portraitAspect = Math.max(2.35, (groupWidth + 0.16) / this.portraitFrameHeight);
+    const halfWidth = this.portraitAspect * this.portraitFrameHeight / 2;
     const halfHeight = this.portraitFrameHeight / 2;
     this.camera.left = -halfWidth;
     this.camera.right = halfWidth;
