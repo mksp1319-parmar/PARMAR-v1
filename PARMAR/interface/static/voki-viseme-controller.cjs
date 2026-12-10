@@ -99,9 +99,9 @@ class VOKKIVisemeController {
     return true;
   }
 
-  setPhoneme(phoneme, intensity = 1) {
+  setPhoneme(phoneme, intensity = 1, durationMs = 55) {
     const viseme = normalizePhoneme(phoneme);
-    return viseme ? this.set(viseme, intensity) : false;
+    return viseme ? this.transitionTo(viseme, intensity, durationMs) : false;
   }
 
   transitionTo(name, intensity = 1, durationMs = 80) {
