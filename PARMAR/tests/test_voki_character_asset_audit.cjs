@@ -62,6 +62,7 @@ test('character audit never promotes manifests with empty expression or viseme m
     assert.equal(result.visemes.status, 'incomplete_or_unverified');
     assert.equal(result.visemes.missingCanonicalKeys.length, 14);
     assert.equal(result.visemes.silenceState, 'neutral_zero_weight_state_no_separate_morph_required');
+    assert.equal(result.visemes.emptyVisemeKeys.length, 0);
     assert.equal(result.promotion, 'BLOCKED_PENDING_MISSING_CAPABILITIES_AND_HUMAN_VISUAL_QA');
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
