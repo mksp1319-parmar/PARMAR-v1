@@ -2,7 +2,7 @@ name: PARMAR VOKKI - Photorealistic Human Benchmark
 on:
   workflow_dispatch:
   push:
-    branches: [parmar/vokki-riven-3d]
+    branches: [parmar/vokki-riven-3d, parmar/vokki-face-morph-audit]
     paths:
       - 'riven_pipeline/photorealism/**'
       - '.github/workflows/voki-photorealism-benchmark.yml'
@@ -11,7 +11,7 @@ permissions:
 jobs:
   benchmark:
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 120
     env:
       ARA3D_VERSION: 0.9.0
       ARA3D_CACHE: ${{ github.workspace }}/.ara3d-cache
@@ -33,36 +33,72 @@ jobs:
           sudo apt-get install -y blender python3-numpy libegl1 libgl1 libxrender1 libxi6 libxfixes3 libxkbcommon0
           blender --version
           blender --background --python-exit-code 1 --python-expr "import numpy; print('Blender NumPy:', numpy.__version__)"
-      - name: Generate high-detail RIVEN, NYRA and ALTHEA candidates
+      - name: Generate, validate and preview each high-detail candidate
+        id: candidates
+        shell: bash
         run: |
-          set -euo pipefail
+          set -uo pipefail
+          mkdir -p dist
+          overall=0
           for id in riven nyra althea; do
             mkdir -p "dist/$id"
-            npx --yes "ara3d@${ARA3D_VERSION}" export \
+            upper="$(tr '[:lower:]' '[:upper:]' <<< "$id")"
+            candidate="dist/$id/$upper.glb"
+            if ! npx --yes "ara3d@${ARA3D_VERSION}" export \
               --params "riven_pipeline/photorealism/characters/$id.json" \
               --formats glb --detail high --animations idle,walk,run \
-              --out "dist/$id"
-            upper="$(tr '[:lower:]' '[:upper:]' <<< "$id")"
-            python3 riven_pipeline/photorealism/validate_candidate.py \
-              "dist/$id/$upper.glb" --out "dist/$id/validation.json"
-          done
-      - name: Render Blender inspection previews
-        run: |
-          set -euo pipefail
-          for id in riven nyra althea; do
-            upper="$(tr '[:lower:]' '[:upper:]' <<< "$id")"
-            if [ "$id" = "riven" ]; then
-              blender --background --python-exit-code 1 --python riven_pipeline/create_blend.py -- \
-                --input "dist/$id/$upper.glb" --outdir "dist/$id"
-            else
-              blender --background --python-exit-code 1 --python riven_pipeline/create_character_blend.py -- \
-                --input "dist/$id/$upper.glb" --outdir "dist/$id" --name "$upper"
+              --out "dist/$id"; then
+              printf 'GENERATION_FAILED\n' > "dist/$id/STATUS.txt"
+              overall=1
+              continue
             fi
+            if [ ! -s "$candidate" ]; then
+              printf 'MISSING_GLB\n' > "dist/$id/STATUS.txt"
+              overall=1
+              continue
+            fi
+            if python3 riven_pipeline/photorealism/validate_candidate.py \
+              "$candidate" --out "dist/$id/validation.json"; then
+              validation=PASS
+            else
+              validation=FAIL
+              overall=1
+            fi
+            if [ "$id" = "riven" ]; then
+              preview_cmd=(blender --background --python-exit-code 1 --python riven_pipeline/create_blend.py -- --input "$candidate" --outdir "dist/$id")
+            else
+              preview_cmd=(blender --background --python-exit-code 1 --python riven_pipeline/create_character_blend.py -- --input "$candidate" --outdir "dist/$id" --name "$upper")
+            fi
+            if "${preview_cmd[@]}"; then
+              preview=PASS
+            else
+              preview=FAIL
+              overall=1
+            fi
+            printf 'GENERATION=PASS\nVALIDATION=%s\nBLENDER_PREVIEW=%s\n' "$validation" "$preview" > "dist/$id/STATUS.txt"
           done
-      - name: Upload benchmark candidates and previews
+          printf '%s\n' "$overall" > dist/benchmark_exit_code.txt
+          if [ "$overall" -eq 0 ]; then
+            echo "All three high-detail candidates passed structural validation and preview generation."
+          else
+            echo "::warning::One or more candidates failed. Partial artifacts and per-character reports are retained for diagnosis."
+          fi
+      - name: Upload benchmark candidates, reports and previews
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: PARMAR_VOKKI_PHOTOREALISM_CANDIDATES
           path: dist/
-          if-no-files-found: error
+          if-no-files-found: warn
           retention-days: 30
+      - name: Enforce benchmark result after preserving artifacts
+        if: always()
+        run: |
+          if [ ! -s dist/benchmark_exit_code.txt ]; then
+            echo "::error::Benchmark did not produce a completion status."
+            exit 1
+          fi
+          if [ "$(cat dist/benchmark_exit_code.txt)" != "0" ]; then
+            echo "::error::At least one candidate failed generation, validation or preview."
+            exit 1
+          fi
