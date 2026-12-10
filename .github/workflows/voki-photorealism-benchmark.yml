@@ -7,6 +7,7 @@ on:
       - 'riven_pipeline/photorealism/**'
       - 'riven_pipeline/create_blend.py'
       - 'riven_pipeline/create_character_blend.py'
+      - 'tools/voki/inspect_morph_inventory.py'
       - '.github/workflows/voki-photorealism-benchmark.yml'
 permissions:
   contents: read
@@ -99,6 +100,38 @@ jobs:
             fi
             printf 'GENERATION=PASS\nEXPORT_FORMATS=GLB,FBX\nSTRUCTURAL_VALIDATION=%s\nBLENDER_PREVIEW=%s\nVISUAL_REVIEW=REQUIRED\nPHOTOREALISM_APPROVAL=NOT_GRANTED\n' "$validation" "$preview" > "dist/$id/STATUS.txt"
           done
+          # Measure actual POSITION morph deltas in the freshly generated candidates.
+          # A named viseme alone is not evidence that the mesh deforms.
+          if [ -s dist/riven/RIVEN.glb ] && [ -s dist/nyra/NYRA.glb ] && [ -s dist/althea/ALTHEA.glb ]; then
+            if python3 tools/voki/inspect_morph_inventory.py --assets-root dist --out dist/candidate_morph_inventory.json > dist/candidate_morph_inventory.log 2>&1; then
+              if python3 - <<'PY'
+          import json, sys
+          from pathlib import Path
+          report = json.loads(Path("dist/candidate_morph_inventory.json").read_text())
+          failed = []
+          for character, data in report["characters"].items():
+              count = data["verified_speech_viseme_count"]
+              print(f"{character}: measured nonzero speech visemes {count}/14")
+              if count != 14:
+                  failed.append(f"{character} has {count}/14 measured nonzero speech visemes")
+          if failed:
+              print("\\n".join(failed), file=sys.stderr)
+              raise SystemExit(1)
+          PY
+              then
+                echo "Measured facial speech geometry: PASS (14/14 per character)"
+              else
+                overall=1
+                echo "::warning::At least one speech viseme has missing, unmeasured or zero POSITION deformation."
+              fi
+            else
+              overall=1
+              echo "::warning::Candidate morph geometry audit failed; see dist/candidate_morph_inventory.log."
+            fi
+          else
+            overall=1
+            echo "::warning::Cannot run three-character morph audit because one or more candidate GLBs are missing."
+          fi
           printf '%s\n' "$overall" > dist/benchmark_exit_code.txt
           echo "exit_code=$overall" >> "$GITHUB_OUTPUT"
           if [ "$overall" -eq 0 ]; then
