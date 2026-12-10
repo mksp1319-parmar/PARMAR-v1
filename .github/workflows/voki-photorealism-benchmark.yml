@@ -100,6 +100,7 @@ jobs:
             printf 'GENERATION=PASS\nEXPORT_FORMATS=GLB,FBX\nSTRUCTURAL_VALIDATION=%s\nBLENDER_PREVIEW=%s\nVISUAL_REVIEW=REQUIRED\nPHOTOREALISM_APPROVAL=NOT_GRANTED\n' "$validation" "$preview" > "dist/$id/STATUS.txt"
           done
           printf '%s\n' "$overall" > dist/benchmark_exit_code.txt
+          echo "exit_code=$overall" >> "$GITHUB_OUTPUT"
           if [ "$overall" -eq 0 ]; then
             echo "All three candidates passed structural validation and preview generation. Face close-ups are diagnostic; human visual review is still required before photorealism approval."
           else
@@ -116,11 +117,8 @@ jobs:
       - name: Enforce benchmark result after preserving artifacts
         if: always()
         run: |
-          if [ ! -s dist/benchmark_exit_code.txt ]; then
-            echo "::error::Benchmark did not produce a completion status."
-            exit 1
-          fi
-          if [ "$(cat dist/benchmark_exit_code.txt)" != "0" ]; then
-            echo "::error::At least one candidate failed generation, validation or preview."
+          if [ "${{ steps.candidates.outputs.exit_code }}" != "0" ]; then
+            echo "::error::At least one candidate failed generation, validation or preview; see retained per-character reports."
+            if [ -s dist/benchmark_exit_code.txt ]; then cat dist/benchmark_exit_code.txt; fi
             exit 1
           fi
