@@ -20,6 +20,9 @@ function measurePortraitBounds(THREE, model, clips) {
       position: object.position.clone(),
       quaternion: object.quaternion.clone(),
       scale: object.scale.clone(),
+      morphTargetInfluences: object.morphTargetInfluences
+        ? [...object.morphTargetInfluences]
+        : null,
     });
   });
   const restore = () => {
@@ -27,6 +30,11 @@ function measurePortraitBounds(THREE, model, clips) {
       state.object.position.copy(state.position);
       state.object.quaternion.copy(state.quaternion);
       state.object.scale.copy(state.scale);
+      if (state.morphTargetInfluences && state.object.morphTargetInfluences) {
+        state.morphTargetInfluences.forEach((value, index) => {
+          state.object.morphTargetInfluences[index] = value;
+        });
+      }
     }
     model.updateWorldMatrix(true, true);
   };
