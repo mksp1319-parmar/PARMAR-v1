@@ -211,6 +211,9 @@ test('Home and decision review remain separate destinations', () => {
   const navButton = {
     dataset: { section: 'home', navKey: 'home' },
     active: false,
+    attributes: {},
+    setAttribute(name, value) { navButton.attributes[name] = value; },
+    removeAttribute(name) { delete navButton.attributes[name]; },
     classList: { toggle(_name, value) { navButton.active = value; } },
   };
   const homeView = {
