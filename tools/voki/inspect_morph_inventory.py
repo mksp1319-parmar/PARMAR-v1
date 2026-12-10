@@ -176,6 +176,37 @@ def measure_position_delta(gltf: dict[str, Any], binary: bytes, position_accesso
     }
 
 
+
+def summarize_viseme_deformation(visemes: tuple[str, ...],
+                                 deformation_rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """Require measured non-zero POSITION deformation for every named speech viseme."""
+    by_name: dict[str, list[dict[str, Any]]] = {}
+    for row in deformation_rows:
+        by_name.setdefault(row["name"], []).append(row)
+    verified, missing, unmeasured, zero = [], [], [], []
+    for viseme in visemes:
+        rows = by_name.get(viseme, [])
+        if not rows:
+            missing.append(viseme)
+            continue
+        measured = [row["measurement"] for row in rows if row.get("measurement") is not None]
+        if any(item["has_nonzero_deformation"] for item in measured):
+            verified.append(viseme)
+        elif not measured:
+            unmeasured.append(viseme)
+        else:
+            zero.append(viseme)
+    return {
+        "speech_visemes_verified_nonzero": verified,
+        "speech_visemes_missing": missing,
+        "speech_visemes_unmeasured": unmeasured,
+        "speech_visemes_zero_deformation": zero,
+        "verified_speech_viseme_count": len(verified),
+        "required_speech_viseme_count": len(visemes),
+        "complete_15_viseme_set": len(verified) == len(visemes),
+    }
+
+
 def inventory_character(character: str, path: Path, epsilon: float = 1e-8) -> dict[str, Any]:
     gltf, binary = parse_glb(path)
     meshes = gltf.get("meshes", [])
@@ -245,6 +276,7 @@ def inventory_character(character: str, path: Path, epsilon: float = 1e-8) -> di
         groups[group] = sorted(name for name, lower in lower_names.items()
                                if any(term in lower for term in terms))
     found_visemes = sorted(set(all_names).intersection(VISEMES))
+    viseme_evidence = summarize_viseme_deformation(VISEMES, deformation_rows)
     measurable = [row["measurement"] for row in deformation_rows if row["measurement"] is not None]
     nonzero = [row for row in deformation_rows
                if row["measurement"] and row["measurement"]["has_nonzero_deformation"]]
@@ -269,9 +301,8 @@ def inventory_character(character: str, path: Path, epsilon: float = 1e-8) -> di
         "morph_targets_by_mesh": mesh_rows,
         "morph_deformation_measurements": deformation_rows,
         "facial_morph_candidates_by_group": groups,
-        "speech_visemes_found": found_visemes,
-        "speech_visemes_missing": sorted(set(VISEMES) - set(found_visemes)),
-        "complete_15_viseme_set": len(found_visemes) == len(VISEMES),
+        "speech_visemes_found_by_name": found_visemes,
+        **viseme_evidence,
         "note": ("Numeric POSITION-delta measurements only. They do not prove the intended anatomy, "
                  "direction, facial quality, or speech synchronization; visual review remains required."),
     }
@@ -306,7 +337,10 @@ def main() -> None:
                   f"- Nonzero POSITION deformations: {report['nonzero_deformation_instance_count']}",
                   f"- Zero POSITION deformations: {report['zero_deformation_instance_count']}",
                   f"- Unmeasured targets: {report['unmeasured_target_instance_count']}",
-                  f"- Speech visemes found by name: {len(report['speech_visemes_found'])}/15", ""]
+                  f"- Speech visemes verified with nonzero POSITION deformation: {report['verified_speech_viseme_count']}/15",
+                  f"- Missing visemes: {', '.join(report['speech_visemes_missing']) or 'none'}",
+                  f"- Unmeasured visemes: {', '.join(report['speech_visemes_unmeasured']) or 'none'}",
+                  f"- Zero-deformation visemes: {', '.join(report['speech_visemes_zero_deformation']) or 'none'}", ""]
         for row in report["morph_deformation_measurements"]:
             measure = row["measurement"]
             if measure is None:
