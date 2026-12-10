@@ -215,7 +215,7 @@ def summarize_viseme_deformation(visemes: tuple[str, ...],
         "verified_speech_viseme_count": len(verified),
         "required_speech_viseme_count": len(visemes),
         "silence_behavior": "neutral face with all viseme weights zero; no separate morph required",
-        "complete_15_viseme_set": len(verified) == len(visemes),
+        "complete_14_speech_viseme_set": len(verified) == len(visemes),
     }
 
 
