@@ -33,6 +33,8 @@ jobs:
           path: dist/voki-audit/VOKKI_CHARACTER_CAPABILITY_AUDIT.json
           if-no-files-found: error
           retention-days: 30
-      - name: Enforce non-promotion for incomplete character assets
+      - name: Fail the audit when any character is incomplete
         if: steps.audit.outcome == 'failure'
-        run: echo 'One or more characters remain blocked from production promotion; see the uploaded audit report.'
+        run: |
+          echo 'FAIL: One or more characters are incomplete. The audit report was retained as an artifact.'
+          exit 1
