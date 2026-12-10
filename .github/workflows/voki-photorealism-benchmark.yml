@@ -9,6 +9,7 @@ on:
       - 'riven_pipeline/create_character_blend.py'
       - 'riven_pipeline/render_expression_review.py'
       - 'tools/voki/build_expression_contact_sheet.py'
+      - 'tools/voki/test_expression_contact_sheet.py'
       - 'tools/voki/inspect_morph_inventory.py'
       - '.github/workflows/voki-photorealism-benchmark.yml'
 permissions:
@@ -58,6 +59,8 @@ jobs:
           sudo apt-get install -y blender python3-numpy python3-pil libegl1 libgl1 libxrender1 libxi6 libxfixes3 libxkbcommon0
           blender --version
           blender --background --python-exit-code 1 --python-expr "import numpy; print('Blender NumPy:', numpy.__version__)"
+          python3 -m py_compile riven_pipeline/render_expression_review.py tools/voki/build_expression_contact_sheet.py tools/voki/test_expression_contact_sheet.py
+          python3 tools/voki/test_expression_contact_sheet.py
       - name: Generate, validate and preview each high-detail candidate
         id: candidates
         shell: bash
