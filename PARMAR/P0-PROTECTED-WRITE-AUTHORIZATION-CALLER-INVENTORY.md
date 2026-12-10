@@ -111,6 +111,8 @@ The store checks token hashes, owner/session binding, decision/request binding, 
 
 The HTTP approval path performs current-context checks and delegates approved continuation to ChatService. ChatService's `respond_approved` and approved branch of `respond` call `require_atomic_authorization_fence(APPROVED_CHAT_CONTINUATION)`, which unconditionally denies before provider continuation. Keep this denial in place until a shared fence and independent approvals exist.
 
+**Observed crash/exception window:** the SQLite `execute_approved_effect` method first calls `claim_execution_effect`, then checks authorization, invokes the supplied callback, and only after the callback returns calls `_complete_execution`. The callback is not enclosed in the same SQLite transaction as the claim/completion writes. If the callback raises (including the current `RuntimeNoGo` denial from approved ChatService continuation), the completion call is skipped; the approval can remain in `EXECUTING` with its execution claim. This is fail-closed against a second claim, but it is not a complete recovery protocol. Treat such records as indeterminate/reconciliation-required; never reset them to retryable or replay the callback automatically.
+
 ### 4.6 Audit / decision log — `PARMAR/audit/decision_logs.py`
 
 The file-backed `DecisionLogManager.log_event` and specialized log methods append local audit records. This is an audit side effect, not an authorization grant. It is not a substitute for a durable, tamper-evident, transactionally linked effect record. Audit logging must be treated as a required evidence output of the future fence; do not allow a log append to be interpreted as proof that a protected action was authorized or completed.
@@ -162,7 +164,7 @@ Until then:
 
 1. Run a repository-wide static call-site scan for all listed mutation methods and SQL write statements, including tests, scripts and non-HTTP entry points.
 2. Map every call site to an explicit trust boundary and classify it as production, development-only, test-only or migration-only.
-3. Inspect all approval-store execution transitions and crash windows, including the exact point at which the callback runs relative to the SQLite transaction.
+3. Extend the approval crash-window review to both in-memory and SQLite stores, including callback exceptions, process termination after claim/before dispatch, dispatch timeout, successful provider return/before completion commit, and response persistence/release. Define explicit terminal UNKNOWN/reconciliation states; never automatically replay an indeterminate callback.
 4. Produce a transaction/topology map for the separate SQLite stores and file-backed audit log; document durability, locking, process boundaries and backup/restore.
 5. Add negative tests proving direct protected calls cannot bypass the eventual shared fence. Keep the current unconditional NO-GO tests.
 6. Only after the above evidence and independent approvals, implement the fence behind a default-deny feature gate and run race/revocation/replay/crash-recovery tests.
