@@ -4,6 +4,81 @@ import * as Characters from './voki-character-runtime.js';
 
 const CATALOG_URL = '/static/assets/voki/characters.json';
 
+function measurePortraitBounds(THREE, model, clips) {
+  const leftHand = model.getObjectByName('hand_l');
+  const rightHand = model.getObjectByName('hand_r');
+  const head = model.getObjectByName('head');
+  if (!leftHand || !rightHand || !head) {
+    return { top: 2.42, bottom: 0.52, verified: false, samples: 0 };
+  }
+
+  const transforms = [];
+  model.traverse((object) => {
+    transforms.push({
+      object,
+      position: object.position.clone(),
+      quaternion: object.quaternion.clone(),
+      scale: object.scale.clone(),
+    });
+  });
+  const restore = () => {
+    for (const state of transforms) {
+      state.object.position.copy(state.position);
+      state.object.quaternion.copy(state.quaternion);
+      state.object.scale.copy(state.scale);
+    }
+    model.updateWorldMatrix(true, true);
+  };
+  const mixer = new THREE.AnimationMixer(model);
+  const left = new THREE.Vector3();
+  const right = new THREE.Vector3();
+  const headPosition = new THREE.Vector3();
+  let bottom = Number.POSITIVE_INFINITY;
+  let top = Number.NEGATIVE_INFINITY;
+  let samples = 0;
+
+  try {
+    for (const clip of clips || []) {
+      if (!Number.isFinite(clip.duration) || clip.duration <= 0) continue;
+      restore();
+      mixer.stopAllAction();
+      const action = mixer.clipAction(clip);
+      action.play();
+      const sampleCount = Math.max(2, Math.min(48, Math.ceil(clip.duration * 12)));
+      for (let index = 0; index <= sampleCount; index += 1) {
+        mixer.setTime((clip.duration * index) / sampleCount);
+        model.updateWorldMatrix(true, true);
+        leftHand.getWorldPosition(left);
+        rightHand.getWorldPosition(right);
+        head.getWorldPosition(headPosition);
+        bottom = Math.min(bottom, left.y, right.y);
+        top = Math.max(top, headPosition.y);
+        samples += 1;
+      }
+    }
+  } finally {
+    mixer.stopAllAction();
+    restore();
+    mixer.uncacheRoot(model);
+  }
+
+  if (!Number.isFinite(bottom) || !Number.isFinite(top)) {
+    model.updateWorldMatrix(true, true);
+    leftHand.getWorldPosition(left);
+    rightHand.getWorldPosition(right);
+    head.getWorldPosition(headPosition);
+    bottom = Math.min(left.y, right.y);
+    top = headPosition.y;
+    samples = 1;
+  }
+  return {
+    top: top + 0.20,
+    bottom: bottom - 0.18,
+    verified: true,
+    samples,
+  };
+}
+
 class VOKKI3DRuntime {
   constructor({ host, canvas, characterId = null }) {
     this.host = host;
@@ -140,6 +215,8 @@ class VOKKI3DRuntime {
     const sceneRecord = this.sceneManager.characters.get(id);
     if (sceneRecord) sceneRecord.baseX = model.position.x;
 
+    const portraitBounds = measurePortraitBounds(THREE, model, gltf.animations);
+    this.host.dataset[`character${id[0].toUpperCase()}${id.slice(1)}PortraitBounds`] = JSON.stringify(portraitBounds);
     const mixer = new THREE.AnimationMixer(model);
     const expression = new Characters.ExpressionController(model, {
       expressions: manifest.expressions,
@@ -163,6 +240,7 @@ class VOKKI3DRuntime {
       blink: new Characters.BlinkController({ expression }),
       viseme: new Characters.VisemeController(model, manifest.visemes),
       lipSync: null,
+      portraitBounds,
     };
     record.lipSync = new Characters.LipSyncTimelineController(record.viseme);
     this.records.set(id, record);
@@ -316,7 +394,15 @@ class VOKKI3DRuntime {
   updateCameraFraming() {
     if (!this.camera || !this.sceneManager) return;
     const groupWidth = Math.max(this.sceneManager.layoutWidth(), 2.8);
-    this.portraitFrameHeight = 1.72;
+    const portraitBounds = [...this.records.values()].map(({ portraitBounds: bounds }) => bounds).filter(Boolean);
+    const portraitBottom = portraitBounds.length
+      ? Math.min(...portraitBounds.map(({ bottom }) => bottom))
+      : 0.65;
+    const portraitTop = portraitBounds.length
+      ? Math.max(...portraitBounds.map(({ top }) => top))
+      : 2.37;
+    this.portraitFrameHeight = Math.max(1.45, portraitTop - portraitBottom);
+    this.portraitCenterY = (portraitTop + portraitBottom) / 2;
     this.portraitAspect = Math.max(2.35, (groupWidth + 0.16) / this.portraitFrameHeight);
     const halfWidth = this.portraitAspect * this.portraitFrameHeight / 2;
     const halfHeight = this.portraitFrameHeight / 2;
@@ -324,8 +410,8 @@ class VOKKI3DRuntime {
     this.camera.right = halfWidth;
     this.camera.top = halfHeight;
     this.camera.bottom = -halfHeight;
-    this.camera.position.set(0, 1.51, 8);
-    this.camera.lookAt(0, 1.51, 0);
+    this.camera.position.set(0, this.portraitCenterY, 8);
+    this.camera.lookAt(0, this.portraitCenterY, 0);
     this.camera.updateProjectionMatrix();
   }
 
