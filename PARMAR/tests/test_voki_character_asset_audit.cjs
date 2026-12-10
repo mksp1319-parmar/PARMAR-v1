@@ -106,3 +106,59 @@ test('named anatomy evidence is explicitly classified as requiring human visual 
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('character audit rejects incomplete arrays and unknown mapped morphs', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'voki-audit-mappings-'));
+  try {
+    const dir = path.join(root, 'sample');
+    fs.mkdirSync(dir);
+    const visemes = Object.fromEntries(REQUIRED_VISEMES.map((key, index) => [key, [`viseme_${index}`]]));
+    const expressions = { happy: ['smile'] };
+    const manifest = {
+      name: 'SAMPLE',
+      asset: '/static/assets/voki/sample/SAMPLE.glb',
+      animations: { idle: 'idle' },
+      expressions,
+      visemes,
+    };
+    const morphNames = ['smile', ...Object.values(visemes).flat()];
+    fs.writeFileSync(path.join(dir, 'SAMPLE.glb'), makeGlb({
+      asset: { version: '2.0' },
+      nodes: [
+        { name: 'EyeLeft' }, { name: 'HairCap' }, { name: 'TeethUpper' },
+        { name: 'TongueMesh' }, { name: 'FaceMesh' },
+      ],
+      meshes: [{ name: 'FaceMesh', extras: { targetNames: morphNames }, primitives: [{ attributes: {}, targets: [] }] }],
+      materials: [{ name: 'SkinMaterial' }],
+      animations: [{ name: 'idle' }],
+      skins: [{ joints: [0, 1] }],
+    }));
+    fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify(manifest));
+
+    let result = auditCharacter('sample', root);
+    assert.equal(result.productionReady, true);
+    assert.equal(result.visemes.status, 'all_14_speech_targets_verified');
+    assert.equal(result.visemes.emptyVisemeKeys.length, 0);
+
+    manifest.visemes.PP = [];
+    fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify(manifest));
+    result = auditCharacter('sample', root);
+    assert.equal(result.productionReady, false);
+    assert.deepEqual(result.visemes.emptyVisemeKeys, ['PP']);
+
+    manifest.visemes.PP = ['morph_that_does_not_exist'];
+    fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify(manifest));
+    result = auditCharacter('sample', root);
+    assert.equal(result.productionReady, false);
+    assert.deepEqual(result.visemes.missingMorphTargets, ['morph_that_does_not_exist']);
+
+    manifest.visemes.PP = ['viseme_0'];
+    manifest.expressions.happy = [];
+    fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify(manifest));
+    result = auditCharacter('sample', root);
+    assert.equal(result.productionReady, false);
+    assert.deepEqual(result.expressions.invalidExpressionKeys, ['happy']);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
