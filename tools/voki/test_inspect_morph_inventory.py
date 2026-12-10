@@ -113,6 +113,36 @@ class MorphGeometryAuditTests(unittest.TestCase):
         self.assertAlmostEqual(measured["max_delta"], 16384 / 32767, places=7)
         self.assertLess(measured["max_delta"], 1.0)
 
+    def test_facial_candidate_group_separates_names_from_measured_geometry(self):
+        binary = struct.pack("<9f", 0, 0, 0, 1, 0, 0, 0, 1, 0)
+        binary += struct.pack("<9f", 0, 0, 0, 0.1, 0, 0, 0, 0, 0)
+        gltf = {
+            "asset": {"version": "2.0"},
+            "buffers": [{"byteLength": len(binary)}],
+            "bufferViews": [
+                {"buffer": 0, "byteOffset": 0, "byteLength": 36},
+                {"buffer": 0, "byteOffset": 36, "byteLength": 36},
+            ],
+            "accessors": [
+                {"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3"},
+                {"bufferView": 1, "componentType": 5126, "count": 3, "type": "VEC3"},
+            ],
+            "meshes": [{"name": "Face", "extras": {"targetNames": ["smile", "frown"]},
+                        "primitives": [{"attributes": {"POSITION": 0},
+                                        "targets": [{"POSITION": 1}, {}]}]}],
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "tiny.glb"
+            path.write_bytes(make_glb(gltf, binary))
+            report = MODULE.inventory_character("ALTHEA", path)
+        group = report["facial_morph_geometry_by_group"]["expression_other"]
+        self.assertEqual(group["named_candidate_count"], 2)
+        candidates = {item["name"]: item for item in group["candidates"]}
+        self.assertTrue(candidates["smile"]["geometry_verified"])
+        self.assertEqual(candidates["smile"]["nonzero_instance_count"], 1)
+        self.assertFalse(candidates["frown"]["geometry_verified"])
+        self.assertEqual(candidates["frown"]["measured_instance_count"], 0)
+
     def test_contract_uses_fourteen_speech_visemes_and_neutral_silence(self):
         self.assertEqual(len(MODULE.VISEMES), 14)
         self.assertNotIn('viseme_sil', MODULE.VISEMES)
