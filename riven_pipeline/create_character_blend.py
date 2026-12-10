@@ -34,8 +34,43 @@ for light_name,loc,power,size in [("Key",(-height,-height,height*1.5),220,height
  d=bpy.data.lights.new(light_name,"AREA"); d.energy=power; d.shape="DISK"; d.size=size; o=bpy.data.objects.new(light_name,d); scene.collection.objects.link(o); o.location=center+Vector(loc); o.rotation_euler=(center-o.location).to_track_quat("-Z","Y").to_euler()
 scene.world.color=(0.025,0.025,0.03)
 scene.render.filepath=str(outdir/f"{name}_preview_blender.png")
-bpy.ops.wm.save_as_mainfile(filepath=str(outdir/f"{name}.blend"))
 bpy.ops.render.render(write_still=True)
-report={"character":name,"blend_file":str(outdir/f"{name}.blend"),"render_file":str(outdir/f"{name}_preview_blender.png"),"mesh_objects":len(objects),"armatures":sum(o.type=="ARMATURE" for o in scene.objects),"morph_meshes":sum(bool(getattr(o.data,"shape_keys",None)) for o in objects),"actions":len(bpy.data.actions),"blender_version":bpy.app.version_string}
+
+# Render every authored speech-viseme as a close-up acceptance artifact.
+viseme_names=["viseme_sil","viseme_PP","viseme_FF","viseme_TH","viseme_DD","viseme_kk","viseme_CH","viseme_SS","viseme_nn","viseme_RR","viseme_aa","viseme_E","viseme_I","viseme_O","viseme_U"]
+body=next((o for o in objects if o.name.lower()=="body"),None)
+if body is None or body.data.shape_keys is None:
+    raise SystemExit("Speech-viseme preview requires a Body mesh with shape keys")
+key_blocks=body.data.shape_keys.key_blocks
+missing_visemes=[viseme for viseme in viseme_names if viseme not in key_blocks]
+if missing_visemes:
+    raise SystemExit(f"Missing imported speech-viseme shape keys: {missing_visemes}")
+viseme_dir=outdir/"visemes"
+viseme_dir.mkdir(parents=True,exist_ok=True)
+original_resolution=(scene.render.resolution_x,scene.render.resolution_y)
+original_ortho=cam_data.ortho_scale
+original_location=cam.location.copy()
+original_rotation=cam.rotation_euler.copy()
+face_focus=center+Vector((0,0,height*0.34))
+cam.location=face_focus+Vector((height*0.12,-height*2.4,height*0.07))
+cam.rotation_euler=(face_focus-cam.location).to_track_quat("-Z","Y").to_euler()
+cam_data.ortho_scale=height*0.30
+scene.render.resolution_x=640
+scene.render.resolution_y=640
+for viseme in viseme_names:
+    for candidate in viseme_names:
+        key_blocks[candidate].value=0.0
+    key_blocks[viseme].value=1.0
+    scene.render.filepath=str(viseme_dir/f"{viseme}.png")
+    bpy.ops.render.render(write_still=True)
+for viseme in viseme_names:
+    key_blocks[viseme].value=0.0
+scene.render.resolution_x,scene.render.resolution_y=original_resolution
+cam_data.ortho_scale=original_ortho
+cam.location=original_location
+cam.rotation_euler=original_rotation
+scene.render.filepath=str(outdir/f"{name}_preview_blender.png")
+bpy.ops.wm.save_as_mainfile(filepath=str(outdir/f"{name}.blend"))
+report={"character":name,"blend_file":str(outdir/f"{name}.blend"),"render_file":str(outdir/f"{name}_preview_blender.png"),"mesh_objects":len(objects),"armatures":sum(o.type=="ARMATURE" for o in scene.objects),"morph_meshes":sum(bool(getattr(o.data,"shape_keys",None)) for o in objects),"actions":len(bpy.data.actions),"speech_viseme_shape_count":len(viseme_names),"viseme_preview_count":len(list(viseme_dir.glob("*.png"))),"blender_version":bpy.app.version_string}
 (outdir/f"{name}_blender_report.json").write_text(json.dumps(report,indent=2)+"\n")
 print(json.dumps(report,indent=2))
