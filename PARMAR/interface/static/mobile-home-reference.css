@@ -1,0 +1,52 @@
+/* PARMAR mobile Home reference reconstruction. Home-scoped; dedicated VOKKI UI untouched. */
+@media (max-width:760px){
+ body[data-active-section="home"] .topbar{min-height:58px;padding-inline:12px;background:linear-gradient(180deg,rgba(7,8,8,.96),rgba(7,8,8,.76));border-bottom:1px solid rgba(201,155,109,.18);backdrop-filter:blur(16px)}
+ #section-home.home-5000,#section-home.home-5000 .home-infinite{min-height:100svh}
+ #section-home.home-5000 .home-infinite{padding:0 12px calc(184px + env(safe-area-inset-bottom));overflow:hidden;background:radial-gradient(ellipse at 50% 38%,rgba(185,130,77,.18),transparent 42%),radial-gradient(ellipse at 50% 100%,rgba(179,120,67,.15),transparent 50%),linear-gradient(180deg,#050606 0%,#090a0a 56%,#030404 100%)}
+ #section-home.home-5000 .home-presence{min-height:calc(100svh - 58px);height:calc(100svh - 58px);overflow:hidden}
+ #section-home.home-5000 .home-reference-architecture{inset:0 -18px 7%;opacity:.95}
+ #section-home.home-5000 .home-architecture-arch{top:2%;width:118vw;aspect-ratio:.95;border-color:rgba(207,170,124,.22);box-shadow:0 0 0 14px rgba(210,190,164,.025),0 0 0 34px rgba(210,190,164,.018),inset 0 20px 38px rgba(210,190,164,.035)}
+ #section-home.home-5000 .home-architecture-horizon{top:67%;left:-10%;right:-10%;box-shadow:0 0 34px rgba(201,155,109,.2)}
+ #section-home.home-5000 .home-architecture-floor{left:-30%;right:-30%;bottom:-26%;height:44%;border-color:rgba(201,155,109,.2);background:repeating-radial-gradient(ellipse at center,transparent 0 28px,rgba(201,155,109,.07) 29px 30px,transparent 31px 58px)}
+ #section-home.home-5000 .home-reference-copy{top:2.2%;width:92%;gap:5px}
+ #section-home.home-5000 .home-reference-kicker{font-size:8px;letter-spacing:.2em}
+ #section-home.home-5000 .home-reference-subtitle{font-size:9px}
+ #section-home.home-5000 .home-core-stage{top:12%;left:50%;width:min(82vw,350px);transform:translateX(-50%)}
+ #section-home.home-5000 .home-knot-object{width:94%}
+ #section-home.home-5000 .home-core-halo{inset:9%;box-shadow:0 0 76px rgba(188,139,91,.19),inset 0 0 40px rgba(214,211,203,.07)}
+ #section-home.home-5000 .home-intelligence-field{display:grid;top:53%;left:8px;width:104px;gap:6px;justify-items:center}
+ #section-home.home-5000 .home-orb-shell{width:78px;box-shadow:inset 0 0 24px rgba(205,166,119,.2),0 0 36px rgba(175,124,75,.18)}
+ #section-home.home-5000 .home-intelligence-caption span{font-size:7px;letter-spacing:.12em}
+ #section-home.home-5000 .home-intelligence-caption small{display:none}
+ #section-home.home-5000 .home-stage-avatar{left:auto;right:5px;bottom:26%;width:82px;max-height:132px}
+ #section-home.home-5000 .home-reference-status{display:grid;left:8px;right:8px;bottom:17%;width:auto;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+ #section-home.home-5000 .home-reference-status-item{grid-template-columns:24px minmax(0,1fr);min-height:46px;gap:6px;padding:6px;border-radius:10px;background:rgba(7,9,9,.82)}
+ #section-home.home-5000 .home-status-emblem{width:23px;height:23px;font-size:13px}
+ #section-home.home-5000 .home-reference-status-item strong{font-size:7px;letter-spacing:.07em}
+ #section-home.home-5000 .home-reference-status-item small,#section-home.home-5000 .home-status-arrow{display:none}
+ #section-home.home-5000 .home-reference-dock{display:grid;position:fixed;z-index:calc(var(--parmar-z-command) + 2);left:10px;right:10px;bottom:calc(10px + env(safe-area-inset-bottom));grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;padding:7px;transform:none;border:1px solid rgba(211,190,160,.24);border-radius:15px;background:linear-gradient(180deg,rgba(23,24,23,.94),rgba(5,7,7,.97));box-shadow:0 12px 38px rgba(0,0,0,.5),inset 0 1px rgba(255,255,255,.06);backdrop-filter:blur(18px)}
+ #section-home.home-5000 .home-reference-dock button{min-width:0;min-height:55px;gap:4px;padding:5px 2px;border:1px solid rgba(201,155,109,.12);border-radius:10px;background:rgba(255,255,255,.018)}
+ #section-home.home-5000 .home-reference-dock button>span{font-size:20px}
+ #section-home.home-5000 .home-reference-dock button small{font-size:7px;letter-spacing:.08em}
+ #section-home.home-5000 .home-command-surface{position:fixed;z-index:calc(var(--parmar-z-command) + 1);top:auto;right:10px;bottom:calc(82px + env(safe-area-inset-bottom));left:10px;width:auto;max-width:none;margin:0;padding:10px;transform:none;border-radius:14px;background:linear-gradient(145deg,rgba(24,25,24,.97),rgba(5,7,7,.98));box-shadow:0 14px 40px rgba(0,0,0,.5),0 0 28px rgba(174,126,79,.09)}
+ #section-home.home-5000 .home-command-surface::before{display:block;margin-bottom:6px;font-size:14px;line-height:1.35}
+ #section-home.home-5000 .home-command-row{grid-template-columns:36px minmax(0,1fr) 36px 36px;gap:6px}
+ #section-home.home-5000 .home-command-plus,#section-home.home-5000 .home-command-voice,#section-home.home-5000 .home-command-send{width:36px;height:36px;border-radius:50%}
+ #section-home.home-5000 .home-command-surface textarea{min-height:36px;max-height:72px;padding:8px 3px;font-size:12px}
+ #section-home.home-5000 .home-command-footer{display:none}
+}
+@media(max-width:380px){
+ #section-home.home-5000 .home-core-stage{top:13%;width:min(80vw,310px)}
+ #section-home.home-5000 .home-intelligence-field{top:51%;width:88px}
+ #section-home.home-5000 .home-orb-shell{width:66px}
+ #section-home.home-5000 .home-stage-avatar{width:70px}
+ #section-home.home-5000 .home-reference-status{bottom:18%}
+ #section-home.home-5000 .home-reference-dock button{min-height:50px}
+}
+@media(max-height:720px) and (max-width:760px){
+ #section-home.home-5000 .home-core-stage{top:9%;width:min(70vw,285px)}
+ #section-home.home-5000 .home-intelligence-field{top:48%}
+ #section-home.home-5000 .home-reference-status{bottom:18%}
+ #section-home.home-5000 .home-command-surface{bottom:calc(76px + env(safe-area-inset-bottom))}
+}
+@media(prefers-reduced-motion:reduce){#section-home.home-5000 .home-reference-dock button{transition:none}}
