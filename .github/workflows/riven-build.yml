@@ -7,7 +7,7 @@ on:
       - 'riven_pipeline/**'
       - '.github/workflows/riven-build.yml'
 permissions:
-  contents: write
+  contents: read
 jobs:
   build-riven:
     runs-on: ubuntu-24.04
@@ -15,6 +15,8 @@ jobs:
     steps:
       - name: Checkout PARMAR
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Checkout pinned CharacterCreator source
         uses: actions/checkout@v4
         with:
@@ -53,8 +55,10 @@ jobs:
           CHARACTERCREATOR_DIR: ${{ github.workspace }}/upstream/CharacterCreator
           RIVEN_OUTPUT_DIR: ${{ github.workspace }}/dist
         run: node riven_pipeline/build_riven.mjs
-      - name: Validate GLB structure
-        run: python riven_pipeline/validate_riven_glb.py dist/RIVEN.glb --out dist/RIVEN_validation.json
+      - name: Author speech viseme morph targets
+        run: python riven_pipeline/author_speech_visemes.py dist/RIVEN.glb
+      - name: Validate GLB structure and speech visemes
+        run: python riven_pipeline/validate_riven_glb.py dist/RIVEN.glb --out dist/RIVEN_validation.json --require-speech-visemes
       - name: Create Blender project and render preview
         run: LIBGL_ALWAYS_SOFTWARE=1 PYTHONPATH=/tmp/blender-python-deps blender --background --python riven_pipeline/create_blend.py -- --input dist/RIVEN.glb --outdir dist
       - name: Validate Blender deliverables
@@ -75,23 +79,15 @@ jobs:
             "source": "CharacterCreator generated CC0 output assets",
             "integration": "PARMAR VOKKI desktop Three.js runtime",
             "mobile": "Existing mobile VOKKI presentation remains unchanged",
-            "speech_visemes": "Not yet implemented",
+            "speech_visemes": "15 localized mouth morph targets generated and structurally validated; phoneme timing is driven by PARMAR VOKKI runtime",
             "verification": "GLB structural validation runs in this workflow"
           }
           EOF
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add PARMAR/interface/static/assets/voki/riven/RIVEN.glb PARMAR/interface/static/assets/voki/riven/manifest.json
-          if ! git diff --cached --quiet; then
-            git commit -m "Add verified RIVEN GLB to VOKKI assets"
-            git fetch origin parmar/vokki-riven-3d
-            git rebase FETCH_HEAD
-            git push origin HEAD:parmar/vokki-riven-3d
-          fi
       - name: Upload RIVEN deliverables
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: PARMAR_VOKKI_RIVEN
           path: dist/
-          if-no-files-found: error
+          if-no-files-found: warn
           retention-days: 30
