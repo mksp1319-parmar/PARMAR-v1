@@ -617,6 +617,7 @@
     CharacterRegistry,
     CharacterSceneManager,
     ExpressionController,
+    LipSyncTimelineController,
     MorphTargetController,
     ResourceManager,
     VisemeController,
