@@ -5,6 +5,8 @@ on:
     branches: [parmar/vokki-riven-3d, parmar/vokki-face-morph-audit]
     paths:
       - 'riven_pipeline/photorealism/**'
+      - 'riven_pipeline/create_blend.py'
+      - 'riven_pipeline/create_character_blend.py'
       - '.github/workflows/voki-photorealism-benchmark.yml'
 permissions:
   contents: read
@@ -75,11 +77,11 @@ jobs:
               preview=FAIL
               overall=1
             fi
-            printf 'GENERATION=PASS\nVALIDATION=%s\nBLENDER_PREVIEW=%s\n' "$validation" "$preview" > "dist/$id/STATUS.txt"
+            printf 'GENERATION=PASS\nSTRUCTURAL_VALIDATION=%s\nBLENDER_PREVIEW=%s\nVISUAL_REVIEW=REQUIRED\nPHOTOREALISM_APPROVAL=NOT_GRANTED\n' "$validation" "$preview" > "dist/$id/STATUS.txt"
           done
           printf '%s\n' "$overall" > dist/benchmark_exit_code.txt
           if [ "$overall" -eq 0 ]; then
-            echo "All three high-detail candidates passed structural validation and preview generation."
+            echo "All three candidates passed structural validation and preview generation. Face close-ups are diagnostic; human visual review is still required before photorealism approval."
           else
             echo "::warning::One or more candidates failed. Partial artifacts and per-character reports are retained for diagnosis."
           fi
