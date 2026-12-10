@@ -79,7 +79,7 @@ function hasHumanVisualReview(review) {
   if (typeof review.reviewer !== 'string' || !review.reviewer.trim()) return false;
   if (typeof review.reviewedAt !== 'string' || !Number.isFinite(Date.parse(review.reviewedAt))) return false;
   if (typeof review.evidence !== 'string' || !review.evidence.startsWith('visual-review/')) return false;
-  if (review.evidence.includes('..') || review.evidence.includes('\\\\')) return false;
+  if (review.evidence.includes('..') || review.evidence.includes('\\')) return false;
   return true;
 }
 
