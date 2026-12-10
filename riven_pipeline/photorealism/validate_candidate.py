@@ -25,7 +25,7 @@ def read_glb(path: Path):
 
 def image_dimensions(blob: bytes):
     # PNG dimensions are stored in the IHDR header; other formats remain explicitly unknown.
-    if len(blob)>=24 and blob[:8]==b"\\x89PNG\\r\\n\\x1a\\n" and blob[12:16]==b"IHDR":
+    if len(blob)>=24 and blob[:8]==b"\x89PNG\r\n\x1a\n" and blob[12:16]==b"IHDR":
         return {"format":"png","width":int.from_bytes(blob[16:20],"big"),"height":int.from_bytes(blob[20:24],"big")}
     return {"format":"unknown","width":None,"height":None}
 
