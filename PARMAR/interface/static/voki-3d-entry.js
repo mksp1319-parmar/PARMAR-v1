@@ -312,8 +312,8 @@ class VOKKI3DRuntime {
   updateCameraFraming() {
     if (!this.camera || !this.sceneManager) return;
     const groupWidth = Math.max(this.sceneManager.layoutWidth(), 2.8);
-    this.portraitAspect = Math.max(2.35, (groupWidth + 0.16) / 1.72);
-    this.portraitFrameHeight = Math.max(1.32, (groupWidth + 0.16) / this.portraitAspect);
+    this.portraitFrameHeight = 1.72;
+    this.portraitAspect = Math.max(1.72, (groupWidth + 0.16) / this.portraitFrameHeight);
     const halfWidth = groupWidth / 2 + 0.08;
     const halfHeight = this.portraitFrameHeight / 2;
     this.camera.left = -halfWidth;
