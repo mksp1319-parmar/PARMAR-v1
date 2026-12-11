@@ -123,6 +123,7 @@ test('VOKKI renders and switches all three local 3D characters on mobile and des
   await expect(avatar).toHaveAttribute('data-voki-camera-profile', 'riven');
   await expect(avatar).toHaveAttribute('data-voki-camera-fov', '30');
   expect(Number(await avatar.getAttribute('data-voki-camera-distance'))).toBeGreaterThan(0);
+  expect(Number(await avatar.getAttribute('data-voki-camera-bounds-height'))).toBeGreaterThan(0);
   await expect(avatar.locator('[data-voki-3d-canvas]')).toBeVisible();
   await expect(page.locator('#section-voki .voki-presence-stage')).toBeVisible();
   await expect(page.locator('[data-voki-character-controls]')).toBeVisible();
@@ -143,6 +144,8 @@ test('VOKKI renders and switches all three local 3D characters on mobile and des
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(avatar).toHaveAttribute('data-voki-camera-profile', 'mobile-legacy');
   await expect(avatar).toHaveAttribute('data-voki-camera-fov', '30');
+  await expect(avatar).toHaveAttribute('data-voki-camera-distance', '4.90');
+  await expect(avatar).toHaveAttribute('data-voki-camera-bounds-height', '');
   await expect(avatar.locator('[data-voki-3d-canvas]')).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('voki-mobile-althea-390.png') });
 
