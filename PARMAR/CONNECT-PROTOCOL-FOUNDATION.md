@@ -143,8 +143,9 @@ OAuth 2.1 authorization server:
   randomness and verify it on callback.
 - PKCE verifier comparison uses SHA-256 and constant-time comparison.
 
-This is validation/configuration groundwork only. It does not issue or persist
-authorization codes, access tokens, or refresh tokens; it does not implement
+At CONNECT-23, this was validation/configuration groundwork only. CONNECT-24
+adds a separate transactional authorization-code storage primitive, described
+below. Neither stage issues access or refresh tokens; this foundation does not implement
 OAuth endpoints, discovery metadata, JWKS, signing-key management, token
 revocation, refresh rotation, or client authentication. It does not mount a
 route in the host application or activate CONNECT. No token-signing algorithm
