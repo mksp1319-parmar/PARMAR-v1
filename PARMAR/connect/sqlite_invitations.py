@@ -540,7 +540,7 @@ class SQLiteInvitationRegistry(InvitationRegistry):
 
     @staticmethod
     def _oauth_secret_digest(value: str) -> str:
-        return hashlib.sha256(value.encode("ascii")).hexdigest()
+        return hashlib.sha256(value.encode("utf-8")).hexdigest()
 
     def exchange_authorization_code(
         self,
