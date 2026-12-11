@@ -84,7 +84,7 @@ def test_request_rejects_excessive_depth_and_size():
         nested = {"value": nested}
     with pytest.raises(ProtocolValidationError, match="nested"):
         validate_request(valid_request(payload=nested))
-    with pytest.raises(ProtocolValidationError, match="maximum envelope"):
+    with pytest.raises(ProtocolValidationError, match="oversized string"):
         validate_request(valid_request(payload={"text": "x" * 70_000}))
 
 
