@@ -17,7 +17,12 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Iterable
 
-from .oauth import OAuthAuthorizationRequest, verify_pkce_s256
+from .oauth import (
+    OAuthAuthorizationRequest,
+    OAuthClientRegistry,
+    validate_authorization_request,
+    verify_pkce_s256,
+)
 from .invitations import (
     ConnectionRequest,
     CreatedInvitation,
@@ -370,6 +375,7 @@ class SQLiteInvitationRegistry(InvitationRegistry):
         owner_id: str,
         request_id: str,
         authorization_request: OAuthAuthorizationRequest,
+        clients: OAuthClientRegistry,
         ttl_seconds: int = 120,
         now: datetime | None = None,
     ) -> str:
@@ -378,6 +384,20 @@ class SQLiteInvitationRegistry(InvitationRegistry):
         key = self._identity(request_id, "request_id")
         if type(authorization_request) is not OAuthAuthorizationRequest:
             raise AuthorizationCodeError("A validated OAuth authorization request is required.")
+        if type(clients) is not OAuthClientRegistry:
+            raise AuthorizationCodeError("A trusted static OAuth client registry is required.")
+        try:
+            validated = validate_authorization_request({
+                "response_type": "code",
+                "client_id": authorization_request.client_id,
+                "redirect_uri": authorization_request.redirect_uri,
+                "scope": " ".join(sorted(authorization_request.scopes)),
+                "state": authorization_request.state,
+                "code_challenge": authorization_request.code_challenge,
+                "code_challenge_method": authorization_request.code_challenge_method,
+            }, clients=clients)
+        except (TypeError, ValueError) as exc:
+            raise AuthorizationCodeError("OAuth authorization request is invalid.") from exc
         if type(ttl_seconds) is not int or not 30 <= ttl_seconds <= 300:
             raise AuthorizationCodeError("Authorization code lifetime must be 30–300 seconds.")
         current = self._now(now)
@@ -399,7 +419,7 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                 if (
                     request["client_id"] != authorization_request.client_id
                     or not authorization_request.scopes
-                    or not authorization_request.scopes.issubset(approved)
+                    or not validated.scopes.issubset(approved)
                 ):
                     raise AuthorizationCodeError("Authorization request exceeds the approved client grant.")
                 db.execute(
@@ -410,9 +430,9 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'issued')""",
                     (
                         code_id, key, owner, authorization_request.client_id,
-                        authorization_request.redirect_uri, digest,
-                        authorization_request.code_challenge,
-                        json.dumps(sorted(authorization_request.scopes)),
+                        validated.redirect_uri, digest,
+                        validated.code_challenge,
+                        json.dumps(sorted(validated.scopes)),
                         current.isoformat(), expires.isoformat(),
                     ),
                 )
