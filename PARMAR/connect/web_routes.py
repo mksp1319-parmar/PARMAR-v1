@@ -1,19 +1,17 @@
-"""Authenticated owner-facing HTTP routes for PARMAR CONNECT.
+"""Owner routes and a fail-closed client redemption handler contract for CONNECT.
 
-Client redemption is intentionally absent until a verifiable client identity
-mechanism is available. These handlers never accept owner identity from JSON.
+The host does not dispatch client redemption until verified authentication is
+configured. Owner identity is never accepted from JSON.
 """
 from __future__ import annotations
 
 import json
 import re
 from typing import Callable
-from uuid import UUID
 
 from PARMAR.connect.client_auth import VerifiedClientIdentity
 from PARMAR.connect.invitation_links import build_invitation_url
 from PARMAR.connect.invitations import (
-    CreatedInvitation,
     InvitationAlreadyUsed,
     InvitationError,
     InvitationExpired,
@@ -101,7 +99,7 @@ def handle_connect_post(
         if not isinstance(invitation_id, str) or not _ID_RE.fullmatch(invitation_id):
             request.send_error(400, "Invitation identifier is invalid")
             return True
-        if not isinstance(invitation_token, str) or not 32 <= len(invitation_token) <= 256:
+        if not isinstance(invitation_token, str) or not re.fullmatch(r"[A-Za-z0-9_-]{32,256}", invitation_token):
             request.send_error(400, "Invitation secret is invalid")
             return True
         if not isinstance(scopes, list) or not scopes or any(not isinstance(item, str) for item in scopes):
@@ -112,7 +110,7 @@ def handle_connect_post(
             return True
         headers = getattr(request, "headers", None)
         authorization = headers.get("Authorization", "") if headers is not None else ""
-        match = re.fullmatch(r"Bearer ([A-Za-z0-9._~+/-]+=*)", authorization) if isinstance(authorization, str) else None
+        match = re.fullmatch(r"Bearer ([A-Za-z0-9._~+/-]+=*)", authorization) if isinstance(authorization, str) and len(authorization) <= 4096 else None
         if match is None:
             request.send_error(401, "A verified client bearer credential is required")
             return True
