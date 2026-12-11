@@ -1510,3 +1510,59 @@ body[data-active-section="home"] .topbar .global-search {
     filter: saturate(.72) contrast(1.04) drop-shadow(0 0 14px rgba(119, 157, 166, .13));
   }
 }
+
+
+/* Independent orbital motion around the Home Earth. Decorative only:
+   no telemetry, controls, or external runtime dependencies. */
+#section-home.home-5000 .home-planet-orbit-one {
+  border-color: rgba(205, 215, 215, .28);
+  box-shadow:
+    0 0 9px rgba(191, 211, 216, .09),
+    inset 0 0 8px rgba(191, 211, 216, .035);
+  animation: home-earth-orbit-one 84s linear infinite;
+}
+#section-home.home-5000 .home-planet-orbit-two {
+  border-color: rgba(184, 137, 94, .2);
+  box-shadow: 0 0 12px rgba(184, 137, 94, .07);
+  animation: home-earth-orbit-two 112s linear infinite;
+}
+#section-home.home-5000 .home-planet-orbit-one::after,
+#section-home.home-5000 .home-planet-orbit-two::after {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: 5px;
+  height: 5px;
+  content: "";
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+}
+#section-home.home-5000 .home-planet-orbit-one::after {
+  background: #b9c9cb;
+  box-shadow: 0 0 7px rgba(190, 218, 222, .55);
+}
+#section-home.home-5000 .home-planet-orbit-two::after {
+  background: #b58b68;
+  box-shadow: 0 0 8px rgba(184, 137, 94, .5);
+}
+@keyframes home-earth-orbit-one {
+  from { transform: rotateX(72deg) rotateZ(-18deg); }
+  to { transform: rotateX(72deg) rotateZ(342deg); }
+}
+@keyframes home-earth-orbit-two {
+  from { transform: rotateX(67deg) rotateZ(24deg); }
+  to { transform: rotateX(67deg) rotateZ(-336deg); }
+}
+@media (max-width: 760px) {
+  #section-home.home-5000 .home-planet-orbit-one::after,
+  #section-home.home-5000 .home-planet-orbit-two::after {
+    width: 4px;
+    height: 4px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #section-home.home-5000 .home-planet-orbit-one,
+  #section-home.home-5000 .home-planet-orbit-two {
+    animation: none;
+  }
+}
