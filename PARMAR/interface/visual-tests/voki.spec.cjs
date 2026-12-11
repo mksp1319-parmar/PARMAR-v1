@@ -757,7 +757,9 @@ test('desktop 3D characters load and switch without changing the mobile presenta
   }
 
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(page.locator('#section-voki [data-voki-character-controls]')).toBeHidden();
+  await page.reload();
+  await page.getByRole('button', { name: /Talk to VOKKI/ }).first().click();
   await expect(page.locator('#section-voki .voki-avatar-default-image')).toBeVisible();
   await expect(page.locator('#section-voki [data-voki-3d-canvas]')).toBeHidden();
+  await expect(page.locator('#section-voki [data-voki-character-controls]')).toBeHidden();
 });
