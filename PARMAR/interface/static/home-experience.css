@@ -968,7 +968,7 @@ body[data-active-section="home"] .topbar .global-search {
   backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
 }
 #section-home.home-5000 .home-command-surface::before {
-  content: "WHAT SHALL WE CREATE?\\A One command. Endless possibilities."; display: block; margin: 0 0 18px;
+  content: "WHAT SHALL WE CREATE?\A One command. Endless possibilities."; display: block; margin: 0 0 18px;
   white-space: pre-line; color: #e5ded2; font-family: var(--parmar-font-display, inherit); font-size: clamp(17px, 1.45vw, 22px);
   font-weight: 400; letter-spacing: .025em; line-height: 1.55;
 }
@@ -1082,4 +1082,11 @@ body[data-active-section="home"] .topbar .global-search {
 }
 @media (prefers-reduced-motion: reduce) {
   #section-home.home-5000 .home-reference-dock button { transition: none; }
+}
+
+/* Mobile Home reference polish: keep oversight cards below the Knot on standard-height phones. */
+@media (max-width:760px) and (min-height:721px) {
+  #section-home.home-5000 .home-reference-status {
+    bottom: calc(118px + env(safe-area-inset-bottom));
+  }
 }
