@@ -40,7 +40,7 @@ def write_fixture(path: Path) -> None:
     }
     json_chunk = json.dumps(document, separators=(",", ":")).encode()
     json_chunk += b" " * ((4 - len(json_chunk) % 4) % 4)
-    binary += b"\\0" * ((4 - len(binary) % 4) % 4)
+    binary += b"\0" * ((4 - len(binary) % 4) % 4)
     total = 12 + 8 + len(json_chunk) + 8 + len(binary)
     with path.open("wb") as stream:
         stream.write(struct.pack("<III", 0x46546C67, 2, total))
