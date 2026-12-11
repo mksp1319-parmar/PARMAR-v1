@@ -2787,6 +2787,7 @@ function selectSection(sectionName, navKey = sectionName) {
     memory: 'Memory',
     customize: 'Customize',
     marketplace: 'Marketplace',
+    connect: 'Connect',
     system: 'System Status',
     settings: 'Settings',
   };
