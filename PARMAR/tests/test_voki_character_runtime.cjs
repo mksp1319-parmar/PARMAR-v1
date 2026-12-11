@@ -137,6 +137,48 @@ test('morph controllers drive only mapped face, gaze, and viseme targets', () =>
   assert.equal(mesh.morphTargetInfluences[4], 0);
 });
 
+test('automatic blink smoothly closes and reopens both eyelids', () => {
+  const targets = ['look_left', 'look_right', 'blink_left', 'blink_right'];
+  const mesh = {
+    morphTargetDictionary: Object.fromEntries(targets.map((target, index) => [target, index])),
+    morphTargetInfluences: targets.map(() => 0),
+  };
+  const model = { traverse: (callback) => callback(mesh) };
+  const expression = new ExpressionController(model, {
+    gaze: {
+      left: 'look_left',
+      right: 'look_right',
+      blink: ['blink_left', 'blink_right'],
+    },
+  });
+
+  expression.update(2.8);
+  expression.update(0.08);
+  assert.ok(Math.abs(mesh.morphTargetInfluences[2] - 1) < 1e-9);
+  assert.ok(Math.abs(mesh.morphTargetInfluences[3] - 1) < 1e-9);
+  expression.update(0.08);
+  assert.equal(mesh.morphTargetInfluences[2], 0);
+  assert.equal(mesh.morphTargetInfluences[3], 0);
+});
+
+test('gaze direction changes clear the previous direction and support center reset', () => {
+  const targets = ['look_left', 'look_right'];
+  const mesh = {
+    morphTargetDictionary: Object.fromEntries(targets.map((target, index) => [target, index])),
+    morphTargetInfluences: targets.map(() => 0),
+  };
+  const expression = new ExpressionController(
+    { traverse: (callback) => callback(mesh) },
+    { gaze: { left: 'look_left', right: 'look_right' } },
+  );
+  assert.equal(expression.setGaze('left'), true);
+  assert.deepEqual(mesh.morphTargetInfluences, [1, 0]);
+  assert.equal(expression.setGaze('right'), true);
+  assert.deepEqual(mesh.morphTargetInfluences, [0, 1]);
+  assert.equal(expression.setGaze('center'), true);
+  assert.deepEqual(mesh.morphTargetInfluences, [0, 0]);
+});
+
 test('animation controller cross-fades only clips present in the loaded model', () => {
   const played = [];
   const mixer = {
@@ -205,6 +247,29 @@ test('RIVEN manifest matches existing GLB clips and gaze morphs without claiming
     assert.deepEqual(validatedManifest.visemes, {});
     const validation = JSON.parse(fs.readFileSync(path.join(root, id, 'validation.json'), 'utf8'));
     assert.equal(validation.status, 'PASS');
+    assert.deepEqual(Object.keys(validatedManifest.gaze).sort(), [
+      'blink', 'blinkLeft', 'blinkRight', 'down', 'left', 'right', 'up',
+    ]);
+    const characterGlb = fs.readFileSync(path.join(root, id, `${id.toUpperCase()}.glb`));
+    let characterDocument;
+    let characterOffset = 12;
+    while (characterOffset < characterGlb.length) {
+      const length = characterGlb.readUInt32LE(characterOffset);
+      const type = characterGlb.readUInt32LE(characterOffset + 4);
+      characterOffset += 8;
+      if (type === 0x4e4f534a) {
+        characterDocument = JSON.parse(characterGlb.toString('utf8', characterOffset, characterOffset + length).trim());
+        break;
+      }
+      characterOffset += length;
+    }
+    assert.ok(characterDocument, `${id} GLB has a JSON chunk`);
+    const characterMorphs = new Set(characterDocument.meshes.flatMap((mesh) => mesh.extras?.targetNames || []));
+    for (const morphNames of Object.values(validatedManifest.gaze)) {
+      for (const morphName of Array.isArray(morphNames) ? morphNames : [morphNames]) {
+        assert.ok(characterMorphs.has(morphName), `${id} gaze mapping resolves to ${morphName}`);
+      }
+    }
     for (const clipName of Object.values(characterManifest.animations)) {
       assert.ok(validation.animation_names.includes(clipName), `${id} animation maps to existing clip ${clipName}`);
     }
