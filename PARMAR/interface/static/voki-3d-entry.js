@@ -296,6 +296,8 @@ class VOKKI3DRuntime {
       this.host.dataset.vokiCameraProfile = 'mobile-legacy';
       this.host.dataset.vokiCameraFov = '30';
       this.host.dataset.vokiCameraDistance = '4.90';
+      this.host.dataset.vokiCameraBoundsHeight = '';
+      this.host.dataset.vokiCameraTargetY = '1.17';
       this.camera.updateProjectionMatrix();
       this.applyCameraGoal(immediate);
       return;
@@ -350,6 +352,8 @@ class VOKKI3DRuntime {
     this.host.dataset.vokiCameraProfile = characterId;
     this.host.dataset.vokiCameraFov = String(fov);
     this.host.dataset.vokiCameraDistance = distance.toFixed(2);
+    this.host.dataset.vokiCameraBoundsHeight = size.y.toFixed(2);
+    this.host.dataset.vokiCameraTargetY = target.y.toFixed(2);
     this.camera.updateProjectionMatrix();
     this.applyCameraGoal(immediate);
   }
