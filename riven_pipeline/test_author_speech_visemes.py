@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from riven_pipeline.author_speech_visemes import VISEMES, read_glb, main as author_main
+from riven_pipeline.author_speech_visemes import VISEMES, accessor_vec3, read_glb, main as author_main
 
 
 def write_fixture(path: Path) -> None:
@@ -69,7 +69,8 @@ class SpeechVisemeAuthoringTests(unittest.TestCase):
             source = Path(directory) / "input.glb"
             output = Path(directory) / "output.glb"
             write_fixture(source)
-            document = self.run_author(source, output)
+            self.run_author(source, output)
+            document, binary, _chunks = read_glb(output)
             body = document["meshes"][0]
             targets = body["primitives"][0]["targets"]
             names = body["extras"]["targetNames"]
@@ -83,6 +84,8 @@ class SpeechVisemeAuthoringTests(unittest.TestCase):
                 self.assertEqual(accessor["type"], "VEC3")
                 self.assertEqual(accessor["count"], 4)
                 self.assertIn(name, VISEMES)
+                delta = accessor_vec3(document, binary, target["POSITION"])
+                self.assertTrue(any(any(abs(component) > 1e-9 for component in vertex) for vertex in delta), name)
             raw = output.read_bytes()
             self.assertEqual(struct.unpack_from("<I", raw, 8)[0], len(raw))
 
