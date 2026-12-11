@@ -361,6 +361,30 @@
       this.expressionKeys = new Set(Object.keys(expressions));
       this.gazeKeys = new Set(Object.keys(gaze));
       this.currentExpression = null;
+      this.blinkCountdown = 2.8;
+      this.blinkElapsed = null;
+      this.blinkDuration = 0.16;
+      this.blinkCycle = 0;
+    }
+
+    update(deltaSeconds) {
+      if (!this.gazeKeys.has('blink')) return;
+      const delta = Math.max(0, Number(deltaSeconds) || 0);
+      if (this.blinkElapsed === null) {
+        this.blinkCountdown -= delta;
+        if (this.blinkCountdown > 0) return;
+        this.blinkElapsed = Math.max(0, -this.blinkCountdown);
+      } else {
+        this.blinkElapsed += delta;
+      }
+      const progress = Math.min(1, this.blinkElapsed / this.blinkDuration);
+      this.set('blink', Math.sin(Math.PI * progress));
+      if (progress >= 1) {
+        this.set('blink', 0);
+        this.blinkElapsed = null;
+        this.blinkCycle += 1;
+        this.blinkCountdown = 3.2 + ((this.blinkCycle % 3) * 0.45);
+      }
     }
 
     setExpression(name, intensity = 1) {
@@ -376,8 +400,20 @@
     }
 
     setGaze(direction, intensity = 1) {
+      if (direction === 'center' || direction === 'neutral') {
+        for (const key of this.gazeKeys) {
+          if (!key.startsWith('blink')) this.set(key, 0);
+        }
+        return true;
+      }
       const key = this.gazeKeys.has(direction) ? direction : `look_${direction}`;
-      return this.gazeKeys.has(key) && this.set(key, intensity);
+      if (!this.gazeKeys.has(key)) return false;
+      if (!key.startsWith('blink')) {
+        for (const gazeKey of this.gazeKeys) {
+          if (!gazeKey.startsWith('blink') && gazeKey !== key) this.set(gazeKey, 0);
+        }
+      }
+      return this.set(key, intensity);
     }
   }
 
