@@ -750,6 +750,7 @@ test('desktop 3D characters load and switch without changing the mobile presenta
   await expect(host).toHaveAttribute('data-eye-tracking', 'cursor-gaze-active');
   await expect(host).toHaveAttribute('data-natural-blink', 'active');
   await expect(host).toHaveAttribute('data-character-animation', 'available');
+  await expect(host).toHaveAttribute('data-character-framing', 'stomach-up');
 
   for (const name of ['RIVEN', 'NYRA', 'ALTHEA']) {
     const option = controls.locator(`[data-voki-character="${name}"]`);
@@ -758,6 +759,12 @@ test('desktop 3D characters load and switch without changing the mobile presenta
     await expect(option).toHaveAttribute('aria-pressed', 'true');
     await expect(host).toHaveAttribute('data-active-character', name);
     await expect(controls.locator('[aria-pressed="true"]')).toHaveCount(1);
+    const screenshot = testInfo.outputPath(`desktop-3d-${name.toLowerCase()}-stomach-up.png`);
+    await page.screenshot({ path: screenshot });
+    await testInfo.attach(`desktop-3d-${name.toLowerCase()}-stomach-up`, {
+      path: screenshot,
+      contentType: 'image/png',
+    });
   }
 
   await page.setViewportSize({ width: 390, height: 844 });
