@@ -952,11 +952,12 @@
       }
     }
 
-    handleSpeechState({ state, boundary, message }) {
+    handleSpeechState({ state, boundary, message, text = '' }) {
       const speechState = ['IDLE', 'QUEUED', 'SPEAKING', 'PAUSED', 'ENDED', 'ERROR', 'CANCELLED'].includes(state)
         ? state
         : 'ERROR';
       this.root.dataset.speechState = speechState;
+      this.avatar?.setSpeechState(speechState, boundary, text);
       if (this.presence) this.presence.dataset.speechState = speechState;
       if (Number.isInteger(boundary) && boundary >= 0) {
         this.root.dataset.speechBoundary = String(boundary);
