@@ -1889,3 +1889,35 @@ test('VOKKI rapid repeated submit is single-flight and stale conversation switch
   assert.equal(instance.requestPending, false);
   releases = releases;
 });
+
+test('3D avatar bridge maps speech boundaries and lifecycle states into supported runtime calls', () => {
+  const calls = [];
+  const avatar = Object.create(VOKKIAvatarPresentation.prototype);
+  avatar.root = {
+    dataset: {},
+    setAttribute(name, value) { this.attributes ||= {}; this.attributes[name] = value; },
+  };
+  avatar.runtime3D = {
+    playAnimation(intent) { calls.push(['animation', intent]); return { played: true }; },
+    setPhoneme(phoneme, intensity, duration) { calls.push(['phoneme', phoneme, intensity, duration]); return true; },
+    clearViseme(duration) { calls.push(['clear-viseme', duration]); },
+    setLifecycleState(state) { calls.push(['lifecycle', state]); },
+  };
+
+  assert.equal(avatar.setSpeechState('SPEAKING', 0, 'Please review this.'), true);
+  assert.deepEqual(calls.slice(0, 2), [
+    ['animation', 'look'],
+    ['phoneme', 'P', 0.72, 95],
+  ]);
+  assert.equal(avatar.setSpeechState('ENDED'), true);
+  assert.deepEqual(calls.slice(2), [
+    ['clear-viseme', 110],
+    ['animation', 'idle'],
+  ]);
+
+  assert.equal(avatar.setLifecycle('WAITING_FOR_HUMAN'), 'approval-required');
+  assert.equal(calls.at(-1)[0], 'lifecycle');
+  assert.equal(calls.at(-1)[1], 'WAITING_FOR_HUMAN');
+  assert.equal(avatar.setLifecycle('UNRECOGNIZED'), 'unavailable');
+  assert.equal(calls.at(-1)[1], 'UNKNOWN');
+});
