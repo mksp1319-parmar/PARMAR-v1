@@ -48,9 +48,23 @@ async function measureMobileLayers(home) {
         const box = section.querySelector(selector).getBoundingClientRect();
         return { selector, left: box.left, right: box.right, top: box.top, bottom: box.bottom, width: box.width, height: box.height };
       });
+    const header = document.querySelector('.topbar');
+    const headerBox = header.getBoundingClientRect();
+    const headerStyle = getComputedStyle(header);
+    const menu = header.querySelector('.sidebar-toggle');
+    const emblem = header.querySelector('.mobile-brand-emblem');
+    const wordmark = header.querySelector('.mobile-brand-wordmark');
     return {
       viewport: { width: document.documentElement.clientWidth, height: document.documentElement.clientHeight },
       document: { width: document.documentElement.scrollWidth, height: document.documentElement.scrollHeight },
+      header: {
+        x: headerBox.x, y: headerBox.y, right: headerBox.right, bottom: headerBox.bottom,
+        height: headerBox.height, position: headerStyle.position,
+        radius: headerStyle.borderRadius, background: headerStyle.backgroundColor,
+        menuVisible: getComputedStyle(menu).display !== 'none',
+        emblemWidth: emblem.getBoundingClientRect().width,
+        wordmarkWidth: wordmark.getBoundingClientRect().width,
+      },
       status: rect('.home-reference-status'),
       composer: rect('.home-command-surface'),
       dock: rect('.home-reference-dock'),
@@ -74,6 +88,13 @@ for (const viewport of [
     console.log('MOBILE_HOME_REFERENCE_LAYOUT', viewport.name, JSON.stringify(layout));
 
     expect(layout.document.width).toBeLessThanOrEqual(layout.viewport.width);
+    expect(layout.header.position).toBe('sticky');
+    expect(layout.header.height).toBeGreaterThanOrEqual(60);
+    expect(layout.header.x).toBeGreaterThanOrEqual(0);
+    expect(layout.header.right).toBeLessThanOrEqual(viewport.width);
+    expect(layout.header.menuVisible).toBe(true);
+    expect(layout.header.emblemWidth).toBeGreaterThanOrEqual(28);
+    expect(layout.header.wordmarkWidth).toBeGreaterThanOrEqual(65);
     expect(layout.status.display).toBe('grid');
     expect(layout.dock.display).toBe('grid');
     expect(layout.composer.position).toBe('fixed');
