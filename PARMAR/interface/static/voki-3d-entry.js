@@ -23,6 +23,24 @@ class VOKKI3DRuntime {
     this.sceneManager = null;
     this.primarySpeakerId = null;
     this.selectionGeneration = 0;
+    this.onPointerMove = (event) => {
+      if (window.matchMedia('(max-width: 760px)').matches || event.pointerType === 'touch') return;
+      const bounds = this.host.getBoundingClientRect();
+      if (!bounds.width || !bounds.height) return;
+      const horizontal = ((event.clientX - bounds.left) / bounds.width - 0.5) * 2;
+      const vertical = ((event.clientY - bounds.top) / bounds.height - 0.5) * 2;
+      const direction = Math.max(Math.abs(horizontal), Math.abs(vertical)) < 0.22
+        ? 'center'
+        : Math.abs(horizontal) > Math.abs(vertical)
+          ? (horizontal < 0 ? 'left' : 'right')
+          : (vertical < 0 ? 'up' : 'down');
+      this.setGaze(direction);
+      this.host.dataset.vokiGaze = direction;
+    };
+    this.onPointerLeave = () => {
+      this.setGaze('center');
+      this.host.dataset.vokiGaze = 'center';
+    };
     this.onContextLost = (event) => {
       event.preventDefault();
       cancelAnimationFrame(this.frame);
@@ -83,6 +101,9 @@ class VOKKI3DRuntime {
       await this.selectCharacter(this.characterId || defaultCharacter);
       this.resizeObserver = new ResizeObserver(() => this.resize());
       this.resizeObserver.observe(this.host);
+      this.host.addEventListener('pointermove', this.onPointerMove, { passive: true });
+      this.host.addEventListener('pointerleave', this.onPointerLeave, { passive: true });
+      this.host.dataset.vokiGaze = 'center';
       this.resize();
       this.canvas.hidden = false;
       this.renderer.render(this.scene, this.camera);
@@ -419,6 +440,8 @@ class VOKKI3DRuntime {
     this.disposed = true;
     this.pause();
     this.resizeObserver?.disconnect();
+    this.host?.removeEventListener('pointermove', this.onPointerMove);
+    this.host?.removeEventListener('pointerleave', this.onPointerLeave);
     this.canvas?.removeEventListener('webglcontextlost', this.onContextLost);
     await this.disposeResources();
     this.renderer?.dispose();
