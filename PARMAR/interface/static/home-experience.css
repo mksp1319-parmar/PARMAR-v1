@@ -1357,3 +1357,19 @@ body[data-active-section="home"] .topbar .global-search {
 @media (prefers-reduced-motion: reduce) {
   #section-home.home-5000 .home-platform-detail { filter: none; }
 }
+
+
+/* Mobile composition correction from retained 390x844 render:
+   remove desktop-only VOKKI stage badge and orb caption collisions while
+   preserving the intelligence orb, status surfaces, composer and quick dock. */
+@media (max-width: 760px) {
+  #section-home.home-5000 .home-stage-avatar { display: none; }
+  #section-home.home-5000 .home-intelligence-caption { display: none; }
+  #section-home.home-5000 .home-intelligence-field {
+    top: 43%;
+    left: 22px;
+    width: 88px;
+    gap: 0;
+  }
+  #section-home.home-5000 .home-orb-shell { width: 88px; }
+}
