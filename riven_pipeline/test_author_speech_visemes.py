@@ -9,6 +9,7 @@ import unittest
 from pathlib import Path
 
 from riven_pipeline.author_speech_visemes import VISEMES, accessor_vec3, read_glb, main as author_main
+from riven_pipeline.validate_riven_glb import accessor_has_nonzero_vec3
 
 
 def write_fixture(path: Path) -> None:
@@ -78,6 +79,7 @@ class SpeechVisemeAuthoringTests(unittest.TestCase):
             self.assertEqual(len(targets), 15)
             self.assertEqual(body["weights"], [0.0] * 15)
             self.assertEqual(document["nodes"][0]["weights"], [0.0] * 15)
+            signatures = set()
             for name, target in zip(names, targets):
                 accessor = document["accessors"][target["POSITION"]]
                 self.assertEqual(accessor["componentType"], 5126)
@@ -86,6 +88,9 @@ class SpeechVisemeAuthoringTests(unittest.TestCase):
                 self.assertIn(name, VISEMES)
                 delta = accessor_vec3(document, binary, target["POSITION"])
                 self.assertTrue(any(any(abs(component) > 1e-9 for component in vertex) for vertex in delta), name)
+                self.assertTrue(accessor_has_nonzero_vec3(document, binary, target["POSITION"]), name)
+                signatures.add(tuple(round(component, 12) for vertex in delta for component in vertex))
+            self.assertEqual(len(signatures), 15, "each viseme must produce a distinct mouth deformation")
             raw = output.read_bytes()
             self.assertEqual(struct.unpack_from("<I", raw, 8)[0], len(raw))
 
