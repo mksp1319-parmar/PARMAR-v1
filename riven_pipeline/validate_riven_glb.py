@@ -76,8 +76,8 @@ def main():
       errors.append("Required 15 speech-viseme morph targets are missing or have invalid POSITION accessors")
     report["status"], report["errors"] = ("PASS" if not errors else "FAIL"), errors
     report["limitations"] = [
-      "Upstream includes body/face morphs, eyelid blink and gaze morphs, but not a complete speech-viseme set.",
-      "Speech lip-sync morph targets must be authored separately; this build does not claim speech-viseme support.",
+      "The 15 speech-viseme targets are procedurally authored localized mouth deformations; they are structural and visual-preview candidates, not artist-approved facial performances.",
+      "This validation confirms morph-target presence and accessor integrity, not phoneme timing, audio synchronization, or natural-language lip-sync quality.",
       "Upstream documents generated outputs as CC0-1.0 when derived only from CC0 sources; upstream generator code is GPL-3.0-or-later."
     ]
     a.out.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
