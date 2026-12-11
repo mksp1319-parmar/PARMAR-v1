@@ -3,8 +3,24 @@
   "format": "glTF 2.0 binary",
   "asset": "/static/assets/voki/nyra/NYRA.glb",
   "source": "Pinned CharacterCreator generated assets with PARMAR character-specific configuration",
-  "integration": "PARMAR VOKKI desktop Three.js runtime - asset staged; runtime selector acceptance pending",
+  "integration": "Loaded by the PARMAR VOKKI desktop Three.js runtime on supported desktop viewports",
   "mobile": "Existing mobile VOKKI presentation remains unchanged",
-  "speech_visemes": "Not yet implemented; separately tracked",
-  "validation": "See validation.json; workflow requires humanoid skin, morph targets and animation clips"
+  "speech_visemes": {
+    "structural_targets": 15,
+    "active_preview_targets": 14,
+    "neutral_target": "viseme_sil",
+    "status": "procedurally authored morph targets; candidate facial controls, not artist-approved performances"
+  },
+  "animation": "12 embedded animation clips; runtime controller maps supported intents to available clips",
+  "verification": {
+    "glb_structure": "validated by character build workflow",
+    "facial_scope": "morph-target presence and accessor integrity only",
+    "not_verified": [
+      "phoneme-to-audio timing",
+      "natural-language lip-sync quality",
+      "artist approval",
+      "production visual acceptance"
+    ]
+  },
+  "promotion": "Feature-branch candidate; production promotion requires completed desktop visual acceptance and owner visual approval"
 }
