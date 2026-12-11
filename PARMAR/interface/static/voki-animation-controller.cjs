@@ -31,6 +31,12 @@ class VOKKIAnimationController {
     this.actions = new Map();
     this.current = null;
     this.currentIntent = null;
+    this.oneShotIntents = new Set(['greet', 'wave', 'nod', 'celebrate']);
+    this.onMixerFinished = (event) => {
+      if (!event?.action || event.action !== this.current || !this.oneShotIntents.has(this.currentIntent)) return;
+      this.play('idle');
+    };
+    this.mixer.addEventListener?.('finished', this.onMixerFinished);
   }
 
   resolve(intent) {
@@ -62,7 +68,7 @@ class VOKKIAnimationController {
       return { played: true, intent, clipName: clip.name, unchanged: true };
     }
     action.reset?.();
-    const oneShot = ['greet', 'wave', 'nod', 'celebrate'].includes(intent);
+    const oneShot = this.oneShotIntents.has(intent);
     if (typeof action.setLoop === 'function' && this.loopRepeat !== undefined && this.loopOnce !== undefined) {
       action.setLoop(oneShot ? this.loopOnce : this.loopRepeat, oneShot ? 1 : Infinity);
     }
@@ -91,6 +97,7 @@ class VOKKIAnimationController {
   }
 
   dispose() {
+    this.mixer.removeEventListener?.('finished', this.onMixerFinished);
     for (const action of this.actions.values()) action.stop?.();
     this.actions.clear();
     this.current = null;
