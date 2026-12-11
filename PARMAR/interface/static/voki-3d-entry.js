@@ -302,6 +302,7 @@ class VOKKI3DRuntime {
 
     const isSmallViewport = window.matchMedia('(max-width: 760px)').matches;
     this.isSmallViewport = isSmallViewport;
+    this.host.dataset.vokiFacialMode = isSmallViewport ? 'mobile-legacy' : 'desktop-gaze-blink';
     if (isSmallViewport) {
       // Preserve the established mobile camera exactly; desktop profiles never
       // alter the mobile character composition.
@@ -399,6 +400,7 @@ class VOKKI3DRuntime {
     const wasSmallViewport = this.isSmallViewport;
     const isSmallViewport = window.matchMedia('(max-width: 760px)').matches;
     const crossedCameraBreakpoint = wasSmallViewport !== isSmallViewport;
+    this.host.dataset.vokiFacialMode = isSmallViewport ? 'mobile-legacy' : 'desktop-gaze-blink';
     const pixelBudget = isSmallViewport ? 2_000_000 : 4_500_000;
     const pixelRatioLimit = Math.min(
       isSmallViewport ? 1.25 : 1.75,
