@@ -88,3 +88,21 @@ test('non-English speech keeps talk animation but does not guess English phoneme
   assert.equal(presentation.setSpeechState('SPEAKING', 0, 'नमस्ते', 'hi-IN'), true);
   assert.deepEqual(calls, ['talk']);
 });
+
+test('desktop VOKKI uses attentive and thinking animations for non-speaking states', () => {
+  const root = { dataset: {}, querySelector: () => null, setAttribute: () => {} };
+  const presentation = new VOKKIAvatarPresentation({ root });
+  const calls = [];
+  presentation.runtime3D = {
+    playAnimation(intent) { calls.push(intent); return { played: ['listen', 'think'].includes(intent) }; },
+    clearViseme(durationMs) { calls.push({ clear: durationMs }); },
+  };
+  assert.equal(presentation.setSpeechState('LISTENING'), true);
+  assert.equal(presentation.setSpeechState('THINKING'), true);
+  assert.equal(presentation.setSpeechState('PROCESSING'), true);
+  assert.deepEqual(calls, [
+    { clear: 100 }, 'listen',
+    { clear: 100 }, 'think',
+    { clear: 100 }, 'think',
+  ]);
+});
