@@ -17,6 +17,7 @@ for (const viewport of [{ width: 1440, height: 1000 }, { width: 1024, height: 76
     await expect(home.locator('.home-planet-globe')).toBeVisible();
     await expect(home.locator('.home-planet-globe')).toHaveJSProperty('complete', true);
     await expect(home.locator('.home-core-stage')).toBeVisible();
+    await expect(home.locator('.home-platform-detail')).toBeVisible();
     await expect(home.locator('.home-knot-object img')).toHaveJSProperty('complete', true);
     await expect(home.locator('.home-intelligence-field')).toBeVisible();
     await expect(home.locator('.home-reference-status')).toBeVisible();
@@ -38,6 +39,7 @@ for (const viewport of [{ width: 1440, height: 1000 }, { width: 1024, height: 76
         emblemLoaded: Boolean(emblem && emblem.complete && emblem.naturalWidth > 0),
         earthLoaded: (() => { const earth = section.querySelector('.home-planet-globe'); return Boolean(earth && earth.complete && earth.naturalWidth > 0); })(),
         core: box('.home-core-stage'),
+        platform: box('.home-platform-detail'),
         intelligence: box('.home-intelligence-field'),
         status: box('.home-reference-status'),
         dock: box('.home-reference-dock'),
@@ -48,7 +50,7 @@ for (const viewport of [{ width: 1440, height: 1000 }, { width: 1024, height: 76
     expect(metrics.documentWidth).toBeLessThanOrEqual(metrics.viewportWidth);
     expect(metrics.emblemLoaded).toBe(true);
     expect(metrics.earthLoaded).toBe(true);
-    for (const key of ['core', 'intelligence', 'status', 'dock', 'composer']) {
+    for (const key of ['core', 'platform', 'intelligence', 'status', 'dock', 'composer']) {
       expect(metrics[key]).not.toBeNull();
       expect(metrics[key].display).not.toBe('none');
     }
