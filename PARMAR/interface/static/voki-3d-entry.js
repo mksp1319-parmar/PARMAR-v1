@@ -387,7 +387,11 @@ class VOKKI3DRuntime {
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
     this.canvas.hidden = false;
-    if (fallbackImage) fallbackImage.hidden = true;
+    if (fallbackImage) {
+      fallbackImage.hidden = false;
+      fallbackImage.style.visibility = 'hidden';
+      fallbackImage.style.opacity = '0';
+    }
     this.host.dataset.avatarKind = 'vokki-world-3d';
     this.host.dataset.avatarAppearance = 'vokki-world-3d';
     this.syncActivity();
