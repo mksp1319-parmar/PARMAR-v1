@@ -733,3 +733,31 @@ for (const viewport of viewports) {
     }
   });
 }
+
+test('desktop 3D characters load and switch without changing the mobile presentation', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/');
+  await page.getByRole('button', { name: /Talk to VOKKI/ }).first().click();
+
+  const controls = page.locator('#section-voki [data-voki-character-controls]');
+  await expect(controls).toBeVisible({ timeout: 45_000 });
+  const canvas = page.locator('#section-voki [data-voki-3d-canvas]');
+  await expect(canvas).toBeVisible();
+  const host = page.locator('#section-voki [data-voki-avatar-host]');
+  await expect(host).toHaveAttribute('data-avatar-appearance', 'vokki-world-3d');
+
+  for (const name of ['RIVEN', 'NYRA', 'ALTHEA']) {
+    const option = controls.locator(`[data-voki-character="${name}"]`);
+    await expect(option).toBeEnabled();
+    await option.click();
+    await expect(option).toHaveAttribute('aria-pressed', 'true');
+    await expect(host).toHaveAttribute('data-active-character', name);
+    await expect(controls.locator('[aria-pressed="true"]')).toHaveCount(1);
+  }
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.locator('#section-voki [data-voki-character-controls]')).toBeHidden();
+  await expect(page.locator('#section-voki .voki-avatar-default-image')).toBeVisible();
+  await expect(page.locator('#section-voki [data-voki-3d-canvas]')).toBeHidden();
+});
