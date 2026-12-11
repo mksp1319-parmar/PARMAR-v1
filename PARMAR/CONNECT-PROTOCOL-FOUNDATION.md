@@ -151,7 +151,7 @@ route in the host application or activate CONNECT. No token-signing algorithm
 or custom JWT format has been introduced. The existing `PyJWT[crypto]`
 dependency is not used; this stage deliberately avoids a custom JWT format.
 
-Before live token endpoint activation, the implementation must complete protocol conformance review, add external-client authentication and issuer/resource discovery, and undergo independent security testing. The isolated service requires protocol conformance review, external-client
+Before live token endpoint activation, the implementation must complete protocol conformance review, add external-client authentication, and undergo independent security testing. The isolated service requires protocol conformance review, external-client
 authentication, and independent security testing before any live route is
 enabled. Runtime NO-GO and human consent remain unchanged.
 
@@ -206,3 +206,33 @@ configuration, never copied from an untrusted request Host header. The service
 does not claim RFC 9207 issuer identification response support or complete
 OAuth/OIDC conformance. Independent security review is required before routing
 real client traffic. Runtime NO-GO and human approval boundaries remain intact.
+
+
+## OAuth discovery metadata (CONNECT-26)
+
+`PARMAR/connect/discovery.py` provides static, immutable discovery document
+builders aligned with OAuth Authorization Server Metadata (RFC 8414) and
+OAuth 2.0 Protected Resource Metadata (RFC 9728).
+
+- Authorization-server metadata declares the configured issuer, fixed
+  authorization/token endpoint URLs, authorization-code response type,
+  authorization-code and refresh-token grants, public-client token endpoint
+  authentication (`none`), PKCE S256, and the scopes actually allowlisted
+  across statically registered clients.
+- Protected-resource metadata declares the exact resource identifier, trusted
+  authorization-server issuer, HTTP Authorization-header bearer transport,
+  and supported scopes.
+- Well-known metadata route paths are calculated using the issuer/resource
+  path components required by the respective metadata specifications.
+- Metadata objects and their array values are immutable. Endpoint paths are
+  fixed local absolute paths; request Host headers and client-supplied endpoint
+  values are never consulted.
+- Unsupported or unimplemented features are not advertised: no dynamic client
+  registration, implicit/password grant, JWKS, or revocation endpoint appears.
+
+These are document builders only. No `/.well-known/*` HTTP route, OAuth
+authorization page, token route, or resource-server bearer authentication is
+mounted. The endpoint URLs are planned protocol identifiers, not proof that
+the endpoints are reachable. The deployment owner must configure a stable
+HTTPS issuer/resource before a compatible client can use discovery. Runtime
+NO-GO, explicit owner consent, and no-paid-fallback rules remain unchanged.
