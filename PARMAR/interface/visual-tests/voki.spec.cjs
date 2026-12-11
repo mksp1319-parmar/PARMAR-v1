@@ -764,6 +764,16 @@ test('desktop 3D characters load and switch without changing the mobile presenta
     await expect(option).toHaveAttribute('aria-pressed', 'true');
     await expect(host).toHaveAttribute('data-active-character', name);
     await expect(controls.locator('[aria-pressed="true"]')).toHaveCount(1);
+    const framing = await host.getAttribute('data-character-framing-evidence');
+    const reports = JSON.parse(framing || '[]');
+    const report = reports.find((item) => item.name === name);
+    expect(report, `${name} exposes measured camera-framing evidence`).toBeTruthy();
+    expect(report.headTopNdc, `${name} head remains inside the top of the camera frustum`).toBeLessThan(1);
+    expect(report.headTopNdc, `${name} head remains within the upper portrait region`).toBeGreaterThan(0.55);
+    expect(report.stomachEdgeNdc, `${name} stomach edge remains visible`).toBeGreaterThan(-1);
+    expect(report.hipLineNdc, `${name} hip line is cropped below the stage`).toBeLessThan(-1);
+    expect(report.modelLeftNdc, `${name} left hand/body bounds remain inside the stage`).toBeGreaterThan(-1);
+    expect(report.modelRightNdc, `${name} right hand/body bounds remain inside the stage`).toBeLessThan(1);
     const screenshot = testInfo.outputPath(`desktop-3d-${name.toLowerCase()}-stomach-up.png`);
     await page.screenshot({ path: screenshot });
     await testInfo.attach(`desktop-3d-${name.toLowerCase()}-stomach-up`, {
