@@ -53,7 +53,7 @@
 
 /* Keep the two oversight cards clear of the fixed composer and launch dock. */
 @media(max-width:760px){
- #section-home.home-5000 .home-reference-status{bottom:calc(180px + env(safe-area-inset-bottom));}
+ #section-home.home-5000 .home-reference-status{bottom:calc(125px + env(safe-area-inset-bottom));}
 }
 @media(max-height:720px) and (max-width:760px){
  #section-home.home-5000 .home-reference-status{bottom:calc(180px + env(safe-area-inset-bottom));}
@@ -141,5 +141,5 @@
 /* At compact phone widths, keep the oversight row below the Knot and intelligence orb. */
 @media(max-width:380px){
  #section-home.home-5000 .home-intelligence-field{top:47%;}
- #section-home.home-5000 .home-reference-status{bottom:145px;}
+ #section-home.home-5000 .home-reference-status{bottom:125px;}
 }
