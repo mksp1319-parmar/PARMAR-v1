@@ -146,6 +146,18 @@ test('VOKKI renders and switches all three local 3D characters on mobile and des
   };
   await captureCameraProfile('riven');
 
+  const avatarBounds = await avatar.boundingBox();
+  await page.mouse.move(
+    avatarBounds.x + avatarBounds.width * 0.9,
+    avatarBounds.y + avatarBounds.height * 0.5,
+  );
+  await expect(avatar).toHaveAttribute('data-voki-gaze', 'right');
+  await page.mouse.move(
+    avatarBounds.x + avatarBounds.width * 0.5,
+    avatarBounds.y + avatarBounds.height * 0.5,
+  );
+  await expect(avatar).toHaveAttribute('data-voki-gaze', 'center');
+
   await page.locator('[data-voki-character="nyra"]').focus();
   await page.keyboard.press('Enter');
   await expect(avatar).toHaveAttribute('data-avatar-character', 'nyra', { timeout: 30_000 });
