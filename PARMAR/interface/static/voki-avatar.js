@@ -38,8 +38,8 @@
   const INITIAL_PHONEMES = Object.freeze({
     a: 'AA', e: 'EH', i: 'IH', o: 'OW', u: 'UH',
     p: 'P', b: 'B', m: 'M', f: 'F', v: 'V',
-    t: 'T', d: 'D', k: 'K', g: 'G', s: 'S', z: 'Z',
-    n: 'N', l: 'L', r: 'R', h: 'HH', w: 'W', y: 'Y',
+    t: 'T', d: 'D', k: 'K', c: 'K', g: 'G', s: 'S', z: 'Z',
+    n: 'N', l: 'L', r: 'R',
     j: 'JH', q: 'K', x: 'K',
   });
 
