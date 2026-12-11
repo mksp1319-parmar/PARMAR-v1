@@ -6,10 +6,10 @@
   "integration": "Loaded by the PARMAR VOKKI desktop Three.js runtime on supported desktop viewports",
   "mobile": "Existing mobile VOKKI presentation remains unchanged",
   "speech_visemes": {
-    "structural_targets": 15,
-    "active_preview_targets": 14,
-    "neutral_target": "viseme_sil",
-    "status": "procedurally authored morph targets; candidate facial controls, not artist-approved performances"
+    "structural_targets": 0,
+    "active_preview_targets": 0,
+    "neutral_target": null,
+    "status": "not present in the shipped GLB; lip-sync morph targets require separate authoring"
   },
   "animation": "12 embedded animation clips; runtime controller maps supported intents to available clips",
   "verification": {
@@ -19,7 +19,8 @@
       "phoneme-to-audio timing",
       "natural-language lip-sync quality",
       "artist approval",
-      "production visual acceptance"
+      "production visual acceptance",
+      "speech-viseme morph target presence"
     ]
   },
   "promotion": "Feature-branch candidate; production promotion requires completed desktop visual acceptance and owner visual approval"
