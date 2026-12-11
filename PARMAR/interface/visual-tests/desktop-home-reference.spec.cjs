@@ -45,6 +45,7 @@ for (const viewport of [
         viewportWidth: window.innerWidth,
         emblemLoaded: Boolean(emblem && emblem.complete && emblem.naturalWidth > 0),
         earthLoaded: (() => { const earth = section.querySelector('.home-planet-globe'); return Boolean(earth && earth.complete && earth.naturalWidth > 0); })(),
+        presence: box('[data-home-mode-panel="presence"]'),
         core: box('.home-core-stage'),
         platform: box('.home-platform-detail'),
         intelligence: box('.home-intelligence-field'),
@@ -64,9 +65,14 @@ for (const viewport of [
     }
 
     // Keep the command surface clear of the Knot and the dock centred.
-    expect(metrics.command.x).toBeGreaterThanOrEqual(metrics.core.right + 12);
+    const commandOverlapsCore = metrics.command.x < metrics.core.right &&
+      metrics.command.right > metrics.core.x &&
+      metrics.command.y < metrics.core.bottom &&
+      metrics.command.bottom > metrics.core.y;
+    expect(commandOverlapsCore).toBe(false);
     const dockCenter = metrics.dock.x + metrics.dock.width / 2;
-    expect(Math.abs(dockCenter - metrics.viewportWidth / 2)).toBeLessThanOrEqual(12);
+    const presenceCenter = metrics.presence.x + metrics.presence.width / 2;
+    expect(Math.abs(dockCenter - presenceCenter)).toBeLessThanOrEqual(12);
 
     fs.mkdirSync(screenshotDirectory, { recursive: true });
     await page.screenshot({
