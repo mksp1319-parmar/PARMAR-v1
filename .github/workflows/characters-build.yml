@@ -52,6 +52,8 @@ jobs:
           test -s upstream/CharacterCreator/web/hair_bob02.glb
           test -s upstream/CharacterCreator/web/clothing_dress.glb
           test -s upstream/CharacterCreator/web/clothing_jacket.glb
+      - name: Test procedural speech-viseme GLB authoring
+        run: python3 -m unittest riven_pipeline.test_author_speech_visemes -v
       - name: Build, validate and create Blender projects for NYRA and ALTHEA
         env:
           CHARACTERCREATOR_DIR: ${{ github.workspace }}/upstream/CharacterCreator
