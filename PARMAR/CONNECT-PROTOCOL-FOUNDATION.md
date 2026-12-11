@@ -2,12 +2,11 @@
 
 ## Scope
 
-This milestone provides a provider-independent JSON contract, read-only MCP
+This document tracks the provider-independent JSON contract, read-only MCP
 core, stateless Streamable HTTP adapter, invitation/consent state machine,
-transactional SQLite persistence, safe invitation URL formatting, and a
-fail-closed client redemption handler contract. It does not configure client
-authentication/OAuth, activate a public client connection, or deliver push
-notifications.
+transactional SQLite persistence, safe invitation URL formatting, and
+incremental OAuth service foundations. No public client connection or push
+notification delivery is activated.
 
 ## Invitation lifecycle
 
@@ -89,9 +88,10 @@ secret.
 The host does not yet dispatch this redemption path: its existing browser POST
 pipeline requires a PARMAR owner session and CSRF token, which must not be
 reused as external-client authentication. The standalone handler returns 503
-when no trusted resolver is injected. No OAuth authorization server,
-registered client credential issuance, or provider-specific client verifier
-exists yet. There is no push notification delivery; the owner inbox refreshes through an
+when no trusted resolver is injected. CONNECT OAuth validation, code storage,
+and an isolated opaque-token service exist, but there is no mounted OAuth
+endpoint, external client verifier, or live client credential issuance route.
+There is no push notification delivery; the owner inbox refreshes through an
 authenticated read endpoint. Owner approval remains a consent record, not an
 active MCP credential/session. Do not log Authorization headers, redemption
 bodies, or full invitation URLs/fragments.
@@ -149,10 +149,11 @@ below. CONNECT-25 adds an isolated opaque-token service described below. This fo
 OAuth endpoints, discovery metadata, JWKS, or external client authentication. It does not mount a
 route in the host application or activate CONNECT. No token-signing algorithm
 or custom JWT format has been introduced. The existing `PyJWT[crypto]`
-dependency is not used to imply that a complete OAuth server exists.
+dependency is not used; this stage deliberately avoids a custom JWT format.
 
-Before live token endpoint activation, the implementation must complete protocol conformance review, add external-client authentication and issuer/resource discovery, and undergo independent security testing. These pieces require dedicated security review before any live route
-is enabled. Runtime NO-GO and human consent remain unchanged.
+Before live token endpoint activation, the implementation must complete protocol conformance review, add external-client authentication and issuer/resource discovery, and undergo independent security testing. The isolated service requires protocol conformance review, external-client
+authentication, and independent security testing before any live route is
+enabled. Runtime NO-GO and human consent remain unchanged.
 
 
 ## OAuth authorization-code persistence (CONNECT-24)
