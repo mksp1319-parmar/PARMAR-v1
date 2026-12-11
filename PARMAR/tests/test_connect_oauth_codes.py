@@ -74,6 +74,7 @@ def issue(registry, request):
         owner_id="owner-1",
         request_id=request.request_id,
         authorization_request=authorization_request(),
+        clients=CLIENTS,
         now=NOW,
     )
 
@@ -104,6 +105,7 @@ def test_code_can_only_be_issued_after_explicit_owner_approval(registry):
             owner_id="owner-1",
             request_id=pending.request_id,
             authorization_request=authorization_request(),
+            clients=CLIENTS,
             now=NOW,
         )
 
