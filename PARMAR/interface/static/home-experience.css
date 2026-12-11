@@ -1476,3 +1476,37 @@ body[data-active-section="home"] .topbar .global-search {
     font-size: 8px;
   }
 }
+
+
+/* Home Earth asset: replace the empty CSS sphere with a self-contained globe
+   illustration while preserving its upper-centre layer behind the Knot. */
+#section-home.home-5000 .home-planet-globe {
+  position: absolute;
+  z-index: 0;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  border-radius: 50%;
+  filter:
+    saturate(.76)
+    contrast(1.06)
+    drop-shadow(0 0 22px rgba(119, 157, 166, .16));
+}
+#section-home.home-5000 .home-planet-atmosphere {
+  z-index: 2;
+  pointer-events: none;
+}
+#section-home.home-5000 .home-planet-clouds {
+  z-index: 1;
+  pointer-events: none;
+}
+#section-home.home-5000 .home-planet-orbit {
+  z-index: 3;
+}
+@media (max-width: 760px) {
+  #section-home.home-5000 .home-planet-globe {
+    filter: saturate(.72) contrast(1.04) drop-shadow(0 0 14px rgba(119, 157, 166, .13));
+  }
+}
