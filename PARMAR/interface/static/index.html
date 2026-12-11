@@ -11,6 +11,7 @@
     <link rel="stylesheet" href="/static/chat-redesign.css" />
     <link rel="stylesheet" href="/static/home-experience.css" />
     <link rel="stylesheet" href="/static/mobile-home-reference.css" />
+    <link rel="stylesheet" href="/static/connect-dashboard.css" />
   </head>
   <body data-state="UNKNOWN" data-active-section="home" data-theme="midnight" data-animation="normal" data-voki-state="UNKNOWN" data-left-panel-state="closed" data-right-panel-state="closed" data-gesture-state="idle">
     <div class="app-shell">
@@ -735,6 +736,61 @@
             </section>
           </section>
 
+          <section class="section-view connect-dashboard-view" data-section="connect" id="section-connect" aria-labelledby="connect-title">
+            <div class="view-heading">
+              <div><span class="eyebrow">PARMAR / TRUSTED EXTENSIONS</span><h1 id="connect-title">Connect</h1></div>
+              <p>Link compatible AI clients through explicit, owner-controlled consent. A copied invitation is not a connection and does not grant access by itself.</p>
+            </div>
+            <div class="connect-dashboard">
+              <section class="connect-hero-card" aria-labelledby="connect-invite-title">
+                <div class="connect-card-topline"><span class="connect-status-dot" aria-hidden="true"></span><span>OWNER CONTROLLED</span><span class="connect-protocol-label">CONNECT PROTOCOL</span></div>
+                <div class="connect-hero-copy">
+                  <span class="eyebrow">INVITATION CONTROL</span>
+                  <h2 id="connect-invite-title">Bring compatible AI tools into your PARMAR workspace.</h2>
+                  <p>Create a short-lived, single-use invitation. The other client must independently support PARMAR's connection protocol and complete its own verification.</p>
+                </div>
+                <div class="connect-invite-controls">
+                  <label for="connect-invite-ttl">Invitation lifetime</label>
+                  <select id="connect-invite-ttl">
+                    <option value="300">5 minutes</option>
+                    <option value="600" selected>10 minutes</option>
+                    <option value="900">15 minutes</option>
+                    <option value="1800">30 minutes</option>
+                  </select>
+                  <button class="connect-primary-button" id="connect-create-invitation" type="button">Create invitation <span aria-hidden="true">↗</span></button>
+                </div>
+                <div class="connect-invite-result" id="connect-invite-result" role="status" aria-live="polite" hidden>
+                  <div><span class="eyebrow">ONE-TIME INVITATION LINK</span><p id="connect-invite-expiry"></p></div>
+                  <input id="connect-invite-url" type="text" readonly aria-label="Invitation link" autocomplete="off" spellcheck="false" />
+                  <div class="connect-result-actions">
+                    <button class="connect-secondary-button" id="connect-copy-invitation" type="button">Copy link</button>
+                    <button class="connect-quiet-button" id="connect-revoke-invitation" type="button">Revoke invitation</button>
+                  </div>
+                </div>
+                <p class="connect-feedback" id="connect-invite-feedback" role="status" aria-live="polite">No invitation has been created in this session.</p>
+              </section>
+
+              <section class="connect-inbox-card" aria-labelledby="connect-inbox-title">
+                <div class="connect-section-heading">
+                  <div><span class="eyebrow">HUMAN APPROVAL GATE</span><h2 id="connect-inbox-title">Connection requests</h2><p>Review the requesting client and each permission before deciding.</p></div>
+                  <button class="connect-refresh-button" id="connect-refresh-requests" type="button" aria-label="Refresh connection requests">Refresh ↻</button>
+                </div>
+                <div class="connect-inbox-state" id="connect-inbox-state" role="status" aria-live="polite">
+                  <span class="connect-inbox-mark" aria-hidden="true">—</span>
+                  <strong>Checking your PARMAR session</strong>
+                  <p>Connection requests are visible only to the authenticated owner.</p>
+                </div>
+                <div class="connect-request-list" id="connect-request-list" aria-live="polite"></div>
+              </section>
+
+              <section class="connect-boundary-card" aria-label="Connection security boundaries">
+                <div><span class="eyebrow">CURRENT PERMISSION</span><strong>Read-only capability access</strong><p>Only <code>connect.tools.read</code> is currently available. No project writes, memory access, provider execution, or consequential actions are granted.</p></div>
+                <div><span class="eyebrow">CLIENT COMPATIBILITY</span><strong>Not every AI chat supports linking</strong><p>Pasting a link into a chat does not automatically connect that AI. A compatible client integration must explicitly redeem the invitation.</p></div>
+                <div><span class="eyebrow">BILLING POLICY</span><strong>No mandatory paid AI API</strong><p>CONNECT does not use paid inference APIs or silently switch providers. Hosting and notification infrastructure may still have separate costs.</p></div>
+              </section>
+            </div>
+          </section>
+
           <section class="section-view local-workspace" data-section="customize" id="section-customize" aria-labelledby="customize-title">
             <div class="view-heading"><div><span class="eyebrow">PARMAR / WORKSPACE PREFERENCES</span><h1 id="customize-title">Customize</h1></div><p>Configure supported browser-local behavior and review honestly bounded capabilities. These controls do not alter approvals, permissions, or PARMAR policy.</p></div>
             <p class="settings-save-status" id="customize-save-status" role="status" aria-live="polite" hidden></p>
@@ -1109,5 +1165,6 @@
     <script src="/static/chat-markdown.js"></script>
     <script src="/static/app.js"></script>
     <script src="/static/aether-desktop.js"></script>
+    <script src="/static/connect-dashboard.js"></script>
   </body>
 </html>
