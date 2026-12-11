@@ -29,10 +29,11 @@ class SQLiteInvitationRegistry(InvitationRegistry):
 
     def __init__(self, database_path: str | Path) -> None:
         self.database_path = str(database_path)
-        if self.database_path != ":memory:":
-            path = Path(self.database_path).expanduser()
-            path.parent.mkdir(parents=True, exist_ok=True)
-            self.database_path = str(path)
+        if self.database_path == ":memory:":
+            raise ValueError("A file-backed SQLite path is required for persistence.")
+        path = Path(self.database_path).expanduser()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        self.database_path = str(path)
         self._initialize()
 
     def _connect(self) -> sqlite3.Connection:
