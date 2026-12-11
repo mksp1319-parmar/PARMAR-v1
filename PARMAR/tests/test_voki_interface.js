@@ -1241,7 +1241,7 @@ test('SPEAKING begins only on the real speech start event and ends at the contra
   assert.equal(root.elements['[data-voki-presence]'].elements['[data-voki-avatar]'].dataset.expression, 'resolved');
   utterance.onboundary({ charIndex: 5, name: 'word' });
   assert.equal(root.dataset.speechBoundary, '5');
-  assert.equal(harness.changes.at(-1).language, 'en-US');
+  assert.equal(root.dataset.speechLanguage, 'en-US');
 
   utterance.onend();
   assert.equal(root.dataset.speechState, 'ENDED');
