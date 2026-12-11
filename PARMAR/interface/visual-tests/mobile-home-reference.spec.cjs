@@ -41,7 +41,7 @@ async function measureMobileLayers(home) {
     };
     const buttons = [...section.querySelectorAll('.home-reference-dock button')].map((button) => {
       const box = button.getBoundingClientRect();
-      return { label: button.innerText.trim(), left: box.left, right: box.right, top: box.top, bottom: box.bottom };
+      return { label: button.querySelector('small')?.textContent.trim() || '', left: box.left, right: box.right, top: box.top, bottom: box.bottom };
     });
     const controls = ['#home-command-plus', '#home-chat-input', '#home-command-voice', '.home-command-send']
       .map((selector) => {
