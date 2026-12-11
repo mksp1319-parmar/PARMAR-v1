@@ -10,10 +10,14 @@ import json
 import os
 import sqlite3
 import stat
-from datetime import datetime, timezone
+import hashlib
+import secrets
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Iterable
 
+from .oauth import OAuthAuthorizationRequest, verify_pkce_s256
 from .invitations import (
     ConnectionRequest,
     CreatedInvitation,
@@ -24,6 +28,25 @@ from .invitations import (
     InvitationRegistry,
     InvalidInvitation,
 )
+
+
+class AuthorizationCodeError(ValueError):
+    """Authorization code is invalid, expired, or already consumed."""
+
+
+class AuthorizationCodeAlreadyIssued(AuthorizationCodeError):
+    """An unconsumed authorization code already exists for this consent."""
+
+
+@dataclass(frozen=True)
+class RedeemedAuthorizationCode:
+    """Validated grant material; this is not an access token."""
+
+    request_id: str
+    owner_id: str
+    client_id: str
+    redirect_uri: str
+    scopes: frozenset[str]
 
 
 class SQLiteInvitationRegistry(InvitationRegistry):
@@ -99,6 +122,25 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                 );
                 CREATE INDEX IF NOT EXISTS idx_connect_req_owner_status
                     ON connect_requests(owner_id, status, created_at);
+                CREATE TABLE IF NOT EXISTS connect_oauth_codes (
+                    code_id TEXT PRIMARY KEY,
+                    request_id TEXT NOT NULL REFERENCES connect_requests(request_id),
+                    owner_id TEXT NOT NULL,
+                    client_id TEXT NOT NULL,
+                    redirect_uri TEXT NOT NULL,
+                    code_digest TEXT NOT NULL UNIQUE,
+                    code_challenge TEXT NOT NULL,
+                    scopes_json TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    expires_at TEXT NOT NULL,
+                    status TEXT NOT NULL CHECK (
+                        status IN ('issued', 'consumed', 'expired', 'revoked')
+                    )
+                );
+                CREATE UNIQUE INDEX IF NOT EXISTS idx_connect_oauth_one_active_code
+                    ON connect_oauth_codes(request_id) WHERE status='issued';
+                CREATE INDEX IF NOT EXISTS idx_connect_oauth_owner_client
+                    ON connect_oauth_codes(owner_id, client_id, status);
             """)
 
     @staticmethod
@@ -320,3 +362,126 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                 if row is None:
                     raise InvitationNotFound("Invitation is unavailable.")
                 raise InvitationAlreadyUsed("Invitation is no longer pending.")
+
+
+    def issue_authorization_code(
+        self,
+        *,
+        owner_id: str,
+        request_id: str,
+        authorization_request: OAuthAuthorizationRequest,
+        ttl_seconds: int = 120,
+        now: datetime | None = None,
+    ) -> str:
+        """Issue a short-lived one-time code only for owner-approved consent."""
+        owner = self._identity(owner_id, "owner_id")
+        key = self._identity(request_id, "request_id")
+        if type(authorization_request) is not OAuthAuthorizationRequest:
+            raise AuthorizationCodeError("A validated OAuth authorization request is required.")
+        if type(ttl_seconds) is not int or not 30 <= ttl_seconds <= 300:
+            raise AuthorizationCodeError("Authorization code lifetime must be 30–300 seconds.")
+        current = self._now(now)
+        expires = current + timedelta(seconds=ttl_seconds)
+        raw_code = secrets.token_urlsafe(32)
+        digest = hashlib.sha256(raw_code.encode("ascii")).hexdigest()
+        code_id = secrets.token_urlsafe(18)
+
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            try:
+                request = db.execute(
+                    "SELECT * FROM connect_requests WHERE request_id=? AND owner_id=?",
+                    (key, owner),
+                ).fetchone()
+                if request is None or request["status"] != "approved":
+                    raise AuthorizationCodeError("No approved connection request exists.")
+                approved = self._json_scopes(request["approved_scopes_json"])
+                if (
+                    request["client_id"] != authorization_request.client_id
+                    or not authorization_request.scopes
+                    or not authorization_request.scopes.issubset(approved)
+                ):
+                    raise AuthorizationCodeError("Authorization request exceeds the approved client grant.")
+                db.execute(
+                    """INSERT INTO connect_oauth_codes
+                    (code_id, request_id, owner_id, client_id, redirect_uri,
+                     code_digest, code_challenge, scopes_json, created_at,
+                     expires_at, status)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'issued')""",
+                    (
+                        code_id, key, owner, authorization_request.client_id,
+                        authorization_request.redirect_uri, digest,
+                        authorization_request.code_challenge,
+                        json.dumps(sorted(authorization_request.scopes)),
+                        current.isoformat(), expires.isoformat(),
+                    ),
+                )
+                db.commit()
+                return raw_code
+            except sqlite3.IntegrityError as exc:
+                db.rollback()
+                raise AuthorizationCodeAlreadyIssued(
+                    "An unconsumed authorization code already exists for this approval."
+                ) from exc
+            except Exception:
+                db.rollback()
+                raise
+
+    def redeem_authorization_code(
+        self,
+        *,
+        code: str,
+        client_id: str,
+        redirect_uri: str,
+        code_verifier: str,
+        now: datetime | None = None,
+    ) -> RedeemedAuthorizationCode:
+        """Atomically consume a code after exact client, redirect, and PKCE checks."""
+        current = self._now(now)
+        if not isinstance(code, str) or not code or len(code) > 256:
+            raise AuthorizationCodeError("Authorization code is invalid.")
+        safe_client = self._identity(client_id, "client_id")
+        if not isinstance(redirect_uri, str) or not redirect_uri or len(redirect_uri) > 2048:
+            raise AuthorizationCodeError("Authorization code is invalid.")
+        digest = hashlib.sha256(code.encode("utf-8")).hexdigest()
+
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            try:
+                row = db.execute(
+                    "SELECT * FROM connect_oauth_codes WHERE code_digest=?",
+                    (digest,),
+                ).fetchone()
+                if row is None or row["status"] != "issued":
+                    raise AuthorizationCodeError("Authorization code is invalid or already used.")
+                expires_at = self._dt(row["expires_at"])
+                if current >= expires_at:
+                    db.execute(
+                        "UPDATE connect_oauth_codes SET status='expired' WHERE code_id=? AND status='issued'",
+                        (row["code_id"],),
+                    )
+                    db.commit()
+                    raise AuthorizationCodeError("Authorization code has expired.")
+                if row["client_id"] != safe_client or row["redirect_uri"] != redirect_uri:
+                    raise AuthorizationCodeError("Authorization code is invalid.")
+                if not verify_pkce_s256(code_verifier, row["code_challenge"]):
+                    raise AuthorizationCodeError("Authorization code is invalid.")
+                updated = db.execute(
+                    """UPDATE connect_oauth_codes SET status='consumed'
+                    WHERE code_id=? AND status='issued'""",
+                    (row["code_id"],),
+                )
+                if updated.rowcount != 1:
+                    raise AuthorizationCodeError("Authorization code is invalid or already used.")
+                grant = RedeemedAuthorizationCode(
+                    request_id=row["request_id"],
+                    owner_id=row["owner_id"],
+                    client_id=row["client_id"],
+                    redirect_uri=row["redirect_uri"],
+                    scopes=self._json_scopes(row["scopes_json"]),
+                )
+                db.commit()
+                return grant
+            except Exception:
+                db.rollback()
+                raise
