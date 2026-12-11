@@ -228,6 +228,7 @@
       utterance.lang = language === 'mix' ? 'en-IN' : (speechLanguageLocale(language) || 'en-US');
       this.boundary = null;
       this.currentText = text;
+      this.currentLanguage = utterance.lang;
       this.setState('QUEUED');
 
       utterance.onstart = () => {
@@ -286,7 +287,7 @@
 
     setState(state) {
       this.state = SPEECH_STATES.includes(state) ? state : 'ERROR';
-      this.onStateChange({ state: this.state, boundary: this.boundary, text: this.currentText || '' });
+      this.onStateChange({ state: this.state, boundary: this.boundary, text: this.currentText || '', language: this.currentLanguage || null });
     }
   }
 
