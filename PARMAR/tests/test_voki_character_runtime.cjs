@@ -172,10 +172,13 @@ test('gaze direction changes clear the previous direction and support center res
     { gaze: { left: 'look_left', right: 'look_right' } },
   );
   assert.equal(expression.setGaze('left'), true);
+  expression.update(0.1);
   assert.deepEqual(mesh.morphTargetInfluences, [1, 0]);
   assert.equal(expression.setGaze('right'), true);
+  expression.update(0.1);
   assert.deepEqual(mesh.morphTargetInfluences, [0, 1]);
   assert.equal(expression.setGaze('center'), true);
+  expression.update(0.1);
   assert.deepEqual(mesh.morphTargetInfluences, [0, 0]);
 });
 
