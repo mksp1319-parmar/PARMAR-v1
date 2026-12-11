@@ -52,7 +52,6 @@ for (const viewport of [
         dock: box('.home-reference-dock'),
         composer: box('#home-chat-composer'),
         command: box('.home-command-surface'),
-        command: box('.home-command-surface'),
       };
     });
 
