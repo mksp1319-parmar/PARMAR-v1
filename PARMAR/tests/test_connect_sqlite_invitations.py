@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 
 import pytest
 
-from PARMAR.connect.invitations import InvitationAlreadyUsed
+from PARMAR.connect.invitations import InvitationAlreadyUsed, InvitationNotFound
 from PARMAR.connect.sqlite_invitations import SQLiteInvitationRegistry
 
 NOW = datetime(2026, 12, 12, 0, 0, tzinfo=timezone.utc)
@@ -15,11 +15,7 @@ def registry(tmp_path):
 
 
 def create(registry):
-    return registry.create(
-        owner_id="owner-1",
-        scopes={"connect.tools.read"},
-        now=NOW,
-    )
+    return registry.create(owner_id="owner-1", scopes={"connect.tools.read"}, now=NOW)
 
 
 def redeem(registry, token):
@@ -34,8 +30,7 @@ def redeem(registry, token):
 
 def test_invitation_survives_registry_restart(tmp_path):
     path = tmp_path / "connect.sqlite3"
-    first = SQLiteInvitationRegistry(path)
-    created = create(first)
+    created = create(SQLiteInvitationRegistry(path))
     second = SQLiteInvitationRegistry(path)
     request = redeem(second, created.token)
     assert request.status == "pending"
@@ -55,11 +50,13 @@ def test_only_token_digest_is_persisted(registry):
 
 def test_parallel_redemption_is_single_use(registry):
     created = create(registry)
+
     def attempt():
         try:
             return redeem(registry, created.token).request_id
         except InvitationAlreadyUsed:
             return "already-used"
+
     with ThreadPoolExecutor(max_workers=2) as pool:
         results = list(pool.map(lambda _: attempt(), range(2)))
     assert sum(value != "already-used" for value in results) == 1
@@ -77,7 +74,7 @@ def test_approval_persists_and_is_owner_scoped(registry, tmp_path):
         now=NOW,
     )
     assert approved.status == "approved"
-    with pytest.raises(Exception):
+    with pytest.raises(InvitationNotFound):
         reopened.decide(
             owner_id="different-owner",
             request_id=request.request_id,
@@ -89,12 +86,7 @@ def test_approval_persists_and_is_owner_scoped(registry, tmp_path):
 def test_rejected_request_cannot_be_reapproved(registry):
     created = create(registry)
     request = redeem(registry, created.token)
-    registry.decide(
-        owner_id="owner-1",
-        request_id=request.request_id,
-        decision="reject",
-        now=NOW,
-    )
+    registry.decide(owner_id="owner-1", request_id=request.request_id, decision="reject", now=NOW)
     with pytest.raises(InvitationAlreadyUsed):
         registry.decide(
             owner_id="owner-1",
