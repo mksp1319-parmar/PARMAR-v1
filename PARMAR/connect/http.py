@@ -44,6 +44,7 @@ class StreamableHTTPTransport:
         server: PARMARMCPServer | None = None,
         authorization_resolver: AuthorizationResolver | None = None,
         max_request_bytes: int = MAX_MCP_REQUEST_BYTES,
+        allowed_origins: frozenset[str] = frozenset(),
     ) -> None:
         if isinstance(max_request_bytes, bool) or not isinstance(max_request_bytes, int):
             raise TypeError("max_request_bytes must be an integer.")
@@ -51,9 +52,15 @@ class StreamableHTTPTransport:
             raise ValueError("max_request_bytes must be between 1 and the hard limit.")
         if authorization_resolver is not None and not callable(authorization_resolver):
             raise TypeError("authorization_resolver must be callable.")
+        if type(allowed_origins) is not frozenset or any(
+            not isinstance(origin, str) or not origin.startswith(("https://", "http://"))
+            for origin in allowed_origins
+        ):
+            raise TypeError("allowed_origins must be a frozenset of explicit HTTP(S) origins.")
         self._server = server or PARMARMCPServer()
         self._authorization_resolver = authorization_resolver
         self._max_request_bytes = max_request_bytes
+        self._allowed_origins = allowed_origins
 
     def handle_post(
         self,
@@ -66,6 +73,10 @@ class StreamableHTTPTransport:
             return self._response(400, {"error": "Request body must be bytes."})
         if len(body) > self._max_request_bytes:
             return self._response(413, {"error": "MCP request body is too large."})
+
+        origin = normalized.get("origin")
+        if origin is not None and origin not in self._allowed_origins:
+            return self._response(403, {"error": "Request Origin is not allowed."})
 
         transfer_encoding = normalized.get("transfer-encoding")
         if transfer_encoding:
@@ -97,6 +108,8 @@ class StreamableHTTPTransport:
             return self._json_rpc_error(400, None, -32700, "Parse error.")
         if not isinstance(message, dict) or any(not isinstance(key, str) for key in message):
             return self._json_rpc_error(400, None, -32600, "Invalid Request.")
+        if set(message) - {"jsonrpc", "method", "id", "params"}:
+            return self._json_rpc_error(400, message.get("id"), -32600, "Invalid Request.")
         if isinstance(message.get("id"), bool) or (
             "id" in message and not isinstance(message.get("id"), (str, int))
         ):
