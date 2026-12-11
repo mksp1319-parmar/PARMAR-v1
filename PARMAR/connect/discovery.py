@@ -58,7 +58,6 @@ class OAuthDiscovery:
         clients: OAuthClientRegistry,
         authorization_path: str = "/oauth/authorize",
         token_path: str = "/oauth/token",
-        revocation_path: str = "/oauth/revoke",
     ) -> None:
         self.issuer = _canonical_https_url(issuer, "issuer")
         self.resource = _canonical_https_url(resource, "resource")
@@ -67,7 +66,6 @@ class OAuthDiscovery:
         self.clients = clients
         self.authorization_endpoint = self._endpoint(authorization_path)
         self.token_endpoint = self._endpoint(token_path)
-        self.revocation_endpoint = self._endpoint(revocation_path)
 
     def _endpoint(self, path: str) -> str:
         if (
@@ -86,6 +84,19 @@ class OAuthDiscovery:
     def _document(value: dict[str, object]) -> Mapping[str, object]:
         return MappingProxyType(value)
 
+    @staticmethod
+    def _well_known_path(base_url: str, suffix: str) -> str:
+        path = urlsplit(base_url).path.rstrip("/")
+        return f"/.well-known/{suffix}{path}"
+
+    @property
+    def authorization_server_metadata_path(self) -> str:
+        return self._well_known_path(self.issuer, "oauth-authorization-server")
+
+    @property
+    def protected_resource_metadata_path(self) -> str:
+        return self._well_known_path(self.resource, "oauth-protected-resource")
+
     def authorization_server_metadata(self) -> Mapping[str, object]:
         scopes = tuple(sorted({
             scope
@@ -96,7 +107,6 @@ class OAuthDiscovery:
             "issuer": self.issuer,
             "authorization_endpoint": self.authorization_endpoint,
             "token_endpoint": self.token_endpoint,
-            "revocation_endpoint": self.revocation_endpoint,
             "response_types_supported": ("code",),
             "response_modes_supported": ("query",),
             "grant_types_supported": ("authorization_code", "refresh_token"),
