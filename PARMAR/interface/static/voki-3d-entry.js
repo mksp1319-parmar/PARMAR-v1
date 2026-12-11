@@ -388,6 +388,26 @@ class VOKKI3DRuntime {
       item.model.scale.x = scale * item.horizontalScale;
       item.model.updateMatrixWorld(true);
     }
+    const framingReports = [...this.characters.entries()].map(([name, item]) => {
+      const bounds = new THREE.Box3().setFromObject(item.model);
+      const height = bounds.max.y - bounds.min.y;
+      const project = (x, y, z) => new THREE.Vector3(x, y, z).project(this.camera);
+      const corners = [];
+      for (const x of [bounds.min.x, bounds.max.x]) {
+        for (const y of [bounds.min.y, bounds.max.y]) {
+          for (const z of [bounds.min.z, bounds.max.z]) corners.push(project(x, y, z));
+        }
+      }
+      return {
+        name,
+        headTopNdc: project(0, bounds.max.y, 0).y,
+        stomachEdgeNdc: project(0, bounds.min.y + height * 0.47, 0).y,
+        hipLineNdc: project(0, bounds.min.y + height * 0.34, 0).y,
+        modelLeftNdc: Math.min(...corners.map(point => point.x)),
+        modelRightNdc: Math.max(...corners.map(point => point.x)),
+      };
+    });
+    this.host.dataset.characterFramingEvidence = JSON.stringify(framingReports);
   }
 
   resize() {
