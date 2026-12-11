@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
+import stat
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterable
@@ -36,6 +37,8 @@ class SQLiteInvitationRegistry(InvitationRegistry):
         if not path.is_absolute():
             path = Path.cwd() / path
         path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        if stat.S_IMODE(path.parent.stat().st_mode) & 0o077:
+            raise ValueError("CONNECT database directory must be private (mode 0700).")
         if path.is_symlink():
             raise ValueError("CONNECT database must not be a symbolic link.")
         if not path.exists():
