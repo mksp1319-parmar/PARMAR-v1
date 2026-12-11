@@ -87,21 +87,21 @@ class OAuthDiscovery:
         return MappingProxyType(value)
 
     def authorization_server_metadata(self) -> Mapping[str, object]:
-        scopes = sorted({
+        scopes = tuple(sorted({
             scope
-            for client_id in self.clients._clients
-            for scope in self.clients.get(client_id).allowed_scopes
-        })
+            for client in self.clients.all_clients()
+            for scope in client.allowed_scopes
+        }))
         return self._document({
             "issuer": self.issuer,
             "authorization_endpoint": self.authorization_endpoint,
             "token_endpoint": self.token_endpoint,
             "revocation_endpoint": self.revocation_endpoint,
-            "response_types_supported": ["code"],
-            "response_modes_supported": ["query"],
-            "grant_types_supported": ["authorization_code", "refresh_token"],
-            "token_endpoint_auth_methods_supported": ["none"],
-            "code_challenge_methods_supported": ["S256"],
+            "response_types_supported": ("code",),
+            "response_modes_supported": ("query",),
+            "grant_types_supported": ("authorization_code", "refresh_token"),
+            "token_endpoint_auth_methods_supported": ("none",),
+            "code_challenge_methods_supported": ("S256",),
             "scopes_supported": scopes,
         })
 
@@ -113,8 +113,8 @@ class OAuthDiscovery:
         })
         return self._document({
             "resource": self.resource,
-            "authorization_servers": [self.issuer],
-            "bearer_methods_supported": ["header"],
+            "authorization_servers": (self.issuer,),
+            "bearer_methods_supported": ("header",),
             "scopes_supported": scopes,
         })
 
