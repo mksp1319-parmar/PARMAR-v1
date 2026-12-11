@@ -1,58 +1,61 @@
-# PARMAR CONNECT — Protocol, Invitation, and Storage Foundation
+# PARMAR CONNECT — Protocol, Invitation, Storage, and Share-Link Foundation
 
 ## Scope
 
 This milestone provides a provider-independent JSON contract, read-only MCP
-core, stateless Streamable HTTP adapter, invitation/consent domain state
-machine, and transactional SQLite persistence adapter. It does not mount a
-public endpoint, start a listener, provide OAuth, or deliver push notifications.
+core, stateless Streamable HTTP adapter, invitation/consent state machine,
+transactional SQLite persistence, and safe invitation URL formatter. It does
+not mount a public endpoint, start a listener, provide OAuth, or deliver
+notifications.
 
 ## Invitation lifecycle
 
-\`PARMAR/connect/invitations.py\` defines the domain state machine:
+An authenticated PARMAR user creates a short-lived invitation with explicit
+scopes (30–1,800 seconds; default 600 seconds). A high-entropy one-time token
+is returned once; only its SHA-256 digest is stored. An independently
+authenticated compatible client redeems the invitation and submits a request.
+Requested scopes cannot exceed invitation scopes. The owner explicitly accepts
+a subset or rejects; decisions are final. Only \`connect.tools.read\` is
+currently available.
 
-1. An authenticated PARMAR user creates an invitation with explicit scopes
-   and a short expiry (30–1,800 seconds; default 600 seconds).
-2. A high-entropy one-time token is returned once; only its SHA-256 digest is
-   stored.
-3. An independently authenticated compatible client redeems the invitation
-   and submits a connection request. Requested scopes cannot exceed invitation
-   scopes. Redemption is single-use.
-4. The owner can list pending requests and explicitly accept a subset of
-   requested scopes or reject. Decisions are final.
+## Safe share links
 
-Only \`connect.tools.read\` is currently available. No memory, write,
-provider-inference, or consequential-action scope is exposed.
+\`PARMAR/connect/invitation_links.py\` builds HTTPS invitation URLs using a
+configured PARMAR base URL. The invitation identifier is in the path, while
+the one-time bearer secret is carried in the URL fragment, never in the path
+or query. Browsers do not send fragments in HTTP requests or Referer headers.
+The helper rejects non-HTTPS bases, credentials, pre-existing query/fragments,
+malformed invitation IDs, and malformed tokens.
+
+The fragment parser is intended for a compatible AI client/connector that
+explicitly receives the copied link and redeems the invitation through its
+supported integration. Merely opening the link does not create a connection,
+send a notification, authenticate an AI client, or grant access. The host
+application must still implement an authenticated invitation-creation route,
+a landing/hand-off experience, client verification, and a request-redemption
+route. Do not log full copied invitation URLs; redact fragments in client-side
+telemetry and support diagnostics.
 
 ## SQLite persistence adapter
 
-\`PARMAR/connect/sqlite_invitations.py\` provides a file-backed SQLite
-implementation. It persists invitation and request records, stores only
-invitation token digests, enables foreign-key enforcement, uses a busy timeout
-and WAL journaling, and redeems invitations under \`BEGIN IMMEDIATE\` so
-concurrent attempts cannot both consume the same invitation. Approval/rejection
-is also transactionally final and owner-scoped.
+\`PARMAR/connect/sqlite_invitations.py\` persists invitation and request
+records in a file-backed SQLite database, stores only token digests, enables
+foreign-key enforcement, uses a busy timeout and WAL, and redeems invitations
+under \`BEGIN IMMEDIATE\` so concurrent attempts cannot both consume one link.
+Approval/rejection is transactionally final and owner-scoped.
 
-The database path must be selected by the host application and placed in a
-private application data directory with restrictive filesystem permissions
-and appropriate backup/retention controls. This adapter is not automatically
-wired to PARMAR's user database, does not create authenticated routes, and
-does not itself send notifications. Production deployment still requires
-host-level identity verification, transactional migration/backup policy,
-rate limiting, monitoring, and security review.
+The database path must be selected by the host application in a private
+application data directory with restrictive filesystem permissions and
+appropriate backup/retention controls. It is not wired to PARMAR's user
+database, does not create authenticated routes, and does not send notifications.
 
-## Critical integration boundary
+## Critical trust boundary
 
-The owner and client identities passed to these services must originate from
-trusted server-side authentication middleware. Never accept identities from
-an invitation URL, browser form, or unverified AI-client payload. Sharing an
-invitation link with ChatGPT/Claude/Gemini does not make that platform connect
-automatically: the particular client must support an integration or tool flow
-that can redeem the invitation and complete authorization.
-
-The in-memory \`InvitationRegistry\` remains available for isolated domain
-tests. Use \`SQLiteInvitationRegistry\` for durable local integration tests
-and host integration; do not treat this alone as production authorization.
+Owner and client identities must come from trusted server-side authentication
+middleware. Never accept identities from the invitation URL, browser form, or
+unverified AI-client payload. Sharing a link with ChatGPT/Claude/Gemini does
+not make that platform connect automatically: the specific client must support
+a connector/tool flow that can read the invitation and complete authorization.
 
 ## MCP and HTTP foundations
 
@@ -61,11 +64,11 @@ read-only calls to \`parmar.get_capabilities\` and \`parmar.get_status\`.
 Tool calls require a server-verified \`AuthorizationContext\` with
 \`connect.tools.read\`.
 
-\`PARMAR/connect/http.py\` provides a stateless JSON-only POST adapter:
-65,536-byte cap, content negotiation, protocol-version checks, Origin
-allowlisting, and a server-owned bearer resolver. With no resolver configured,
-tool calls return 401. GET/SSE and stateful sessions are disabled. The adapter
-is not mounted in \`PARMARRequestHandler\`; no public route is created.
+\`PARMAR/connect/http.py\` provides a stateless JSON-only POST adapter with
+request-size/content negotiation/protocol checks, Origin allowlisting, and a
+server-owned bearer resolver. Without a resolver, tool calls return 401.
+GET/SSE and stateful sessions are disabled. The adapter is not mounted in
+\`PARMARRequestHandler\`; no public route is created.
 
 ## Governance
 
