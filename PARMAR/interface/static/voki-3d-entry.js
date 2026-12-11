@@ -53,6 +53,9 @@ class VOKKI3DRuntime {
       this.camera = new THREE.PerspectiveCamera(30, 1, 0.1, 100);
       this.camera.position.set(0, 1.22, 4.9);
       this.camera.lookAt(0, 1.17, 0);
+      this.cameraGoalPosition = new THREE.Vector3(0, 1.22, 4.9);
+      this.cameraGoalTarget = new THREE.Vector3(0, 1.17, 0);
+      this.cameraProfile = null;
       this.scene.add(new THREE.HemisphereLight(0xe8e2d8, 0x242326, 1.7));
       const key = new THREE.DirectionalLight(0xf1d1ad, 2.3);
       key.position.set(-2, 4, 4);
@@ -270,21 +273,104 @@ class VOKKI3DRuntime {
     return true;
   }
 
-  updateCameraFraming() {
+  updateCameraFraming({ immediate = !this.motion } = {}) {
     if (!this.camera || !this.sceneManager) return;
-    const visibleCount = [...this.sceneManager.characters.values()]
-      .filter(({ root }) => root.visible).length;
-    this.camera.fov = visibleCount > 1 ? Math.min(55, 30 + visibleCount * 5) : 30;
+
+    const isSmallViewport = window.matchMedia('(max-width: 760px)').matches;
+    this.isSmallViewport = isSmallViewport;
+    if (isSmallViewport) {
+      // Preserve the established mobile camera exactly; desktop profiles never
+      // alter the mobile character composition.
+      this.camera.fov = 30;
+      this.cameraGoalPosition.set(0, 1.22, 4.9);
+      this.cameraGoalTarget.set(0, 1.17, 0);
+      this.cameraProfile = {
+        id: 'mobile-legacy',
+        characterId: this.primarySpeakerId || 'default',
+        fov: 30,
+        distance: 4.9,
+        target: { x: 0, y: 1.17, z: 0 },
+        bounds: null,
+      };
+      this.host.dataset.vokiCameraProfile = 'mobile-legacy';
+      this.host.dataset.vokiCameraFov = '30';
+      this.host.dataset.vokiCameraDistance = '4.90';
+      this.camera.updateProjectionMatrix();
+      this.applyCameraGoal(immediate);
+      return;
+    }
+
+    const visible = [...this.sceneManager.characters.entries()]
+      .filter(([, record]) => record.root.visible);
+    if (!visible.length) return;
+
+    // Fit the actual, normalized GLB bounds rather than assuming all three
+    // character meshes have identical proportions.
+    const bounds = new THREE.Box3();
+    for (const [, record] of visible) {
+      record.root.updateWorldMatrix(true, true);
+      bounds.expandByObject(record.root);
+    }
+    if (bounds.isEmpty()) return;
+
+    const size = bounds.getSize(new THREE.Vector3());
+    const center = bounds.getCenter(new THREE.Vector3());
+    const visibleCount = visible.length;
+    const fov = visibleCount > 1 ? 34 : 30;
+    const verticalFov = THREE.MathUtils.degToRad(fov);
+    const horizontalFov = 2 * Math.atan(Math.tan(verticalFov / 2) * Math.max(this.camera.aspect, 0.1));
+    const limitingFov = Math.min(verticalFov, horizontalFov);
+    const radius = Math.max(size.length() * 0.5, 0.1);
+    const padding = visibleCount > 1 ? 1.18 : 1.12;
+    const distance = Math.max(2.8, (radius / Math.sin(limitingFov / 2)) * padding);
+    const target = center.clone();
+    const position = new THREE.Vector3(center.x, center.y, center.z + distance);
+    const characterId = visibleCount > 1 ? 'group' : (this.primarySpeakerId || visible[0][0]);
+
+    this.camera.fov = fov;
+    this.cameraGoalPosition.copy(position);
+    this.cameraGoalTarget.copy(target);
+    this.cameraProfile = {
+      id: characterId,
+      characterId,
+      fov,
+      distance: Number(distance.toFixed(3)),
+      target: {
+        x: Number(target.x.toFixed(3)),
+        y: Number(target.y.toFixed(3)),
+        z: Number(target.z.toFixed(3)),
+      },
+      bounds: {
+        width: Number(size.x.toFixed(3)),
+        height: Number(size.y.toFixed(3)),
+        depth: Number(size.z.toFixed(3)),
+      },
+    };
+    this.host.dataset.vokiCameraProfile = characterId;
+    this.host.dataset.vokiCameraFov = String(fov);
+    this.host.dataset.vokiCameraDistance = distance.toFixed(2);
     this.camera.updateProjectionMatrix();
+    this.applyCameraGoal(immediate);
+  }
+
+  applyCameraGoal(immediate = false) {
+    if (!this.camera || !this.cameraGoalPosition || !this.cameraGoalTarget) return;
+    if (immediate || !this.motion) {
+      this.camera.position.copy(this.cameraGoalPosition);
+      this.camera.lookAt(this.cameraGoalTarget);
+      return;
+    }
+    // The render loop eases toward the new character framing.
   }
 
   resize() {
     if (!this.renderer || !this.host) return;
     const width = Math.max(1, this.host.clientWidth);
     const height = Math.max(1, this.host.clientHeight);
-    const pixelBudget = this.isSmallViewport ? 2_000_000 : 4_500_000;
+    const isSmallViewport = window.matchMedia('(max-width: 760px)').matches;
+    const pixelBudget = isSmallViewport ? 2_000_000 : 4_500_000;
     const pixelRatioLimit = Math.min(
-      this.isSmallViewport ? 1.25 : 1.75,
+      isSmallViewport ? 1.25 : 1.75,
       Math.sqrt(pixelBudget / (width * height)),
     );
     const pixelRatio = Math.max(0.75, Math.min(window.devicePixelRatio || 1, pixelRatioLimit));
@@ -292,6 +378,7 @@ class VOKKI3DRuntime {
     this.renderer.setSize(width, height, false);
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
+    this.updateCameraFraming({ immediate: !this.motion });
   }
 
   animate() {
@@ -299,6 +386,13 @@ class VOKKI3DRuntime {
     this.frame = requestAnimationFrame(() => this.animate());
     const delta = Math.min(this.clock.getDelta(), 0.05);
     for (const record of this.records.values()) record.animation.update(delta);
+    if (this.cameraGoalPosition && this.cameraGoalTarget) {
+      const damping = 1 - Math.exp(-delta * 7);
+      this.camera.position.lerp(this.cameraGoalPosition, damping);
+      const currentTarget = this.cameraTarget || (this.cameraTarget = this.cameraGoalTarget.clone());
+      currentTarget.lerp(this.cameraGoalTarget, damping);
+      this.camera.lookAt(currentTarget);
+    }
     this.renderer.render(this.scene, this.camera);
   }
 
