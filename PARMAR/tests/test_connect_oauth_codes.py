@@ -122,6 +122,25 @@ def test_issued_code_stores_only_digest_and_is_bound_to_approved_grant(registry)
     assert row["status"] == "issued"
 
 
+def test_code_issuance_rejects_forged_unregistered_redirect_object(registry):
+    approved = approved_request(registry)
+    forged = OAuthAuthorizationRequest(
+        client_id=CLIENT.client_id,
+        redirect_uri="https://attacker.example/callback",
+        scopes=frozenset({"connect.tools.read"}),
+        state="state-value-with-adequate-entropy",
+        code_challenge=CHALLENGE,
+    )
+    with pytest.raises(AuthorizationCodeError):
+        registry.issue_authorization_code(
+            owner_id="owner-1",
+            request_id=approved.request_id,
+            authorization_request=forged,
+            clients=CLIENTS,
+            now=NOW,
+        )
+
+
 def test_active_code_cannot_be_issued_twice_for_same_consent(registry):
     approved = approved_request(registry)
     issue(registry, approved)
