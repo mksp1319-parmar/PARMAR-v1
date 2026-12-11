@@ -126,6 +126,7 @@ test('morph controllers drive only mapped face, gaze, and viseme targets', () =>
   assert.equal(expression.setExpression('smile', 0.6), true);
   assert.deepEqual(mesh.morphTargetInfluences.slice(0, 2), [0.6, 0.6]);
   assert.equal(expression.setGaze('left'), true);
+  expression.update(0.1);
   assert.equal(mesh.morphTargetInfluences[2], 1);
   assert.equal(expression.setExpression('unmapped'), false);
 
