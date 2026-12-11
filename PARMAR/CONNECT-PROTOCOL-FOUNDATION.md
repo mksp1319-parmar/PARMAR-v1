@@ -123,3 +123,37 @@ GET/SSE and stateful sessions are disabled. The adapter is not mounted in
 - No provider API calls, credential reuse, or subscription circumvention.
 - Preserve Runtime NO-GO and human approval boundaries.
 - No production activation is implied by these foundations.
+
+
+## OAuth 2.1 authorization foundation (CONNECT-23)
+
+`PARMAR/connect/oauth.py` now provides a fail-closed foundation for a later
+OAuth 2.1 authorization server:
+
+- Static, pre-registered public clients only; dynamic client registration is
+  not exposed.
+- Exact redirect URI matching. HTTPS is required except native-app loopback
+  redirects; wildcard and user-info redirect forms are rejected.
+- Authorization-code response only. Implicit and password-style grants are
+  not accepted by the request validator.
+- PKCE is mandatory and only the S256 challenge method is accepted.
+- Client scopes are allowlisted and each authorization request must stay
+  within that client's registered scope set.
+- A bounded state value is required; clients must generate it with suitable
+  randomness and verify it on callback.
+- PKCE verifier comparison uses SHA-256 and constant-time comparison.
+
+This is validation/configuration groundwork only. It does not issue or persist
+authorization codes, access tokens, or refresh tokens; it does not implement
+OAuth endpoints, discovery metadata, JWKS, signing-key management, token
+revocation, refresh rotation, or client authentication. It does not mount a
+route in the host application or activate CONNECT. No token-signing algorithm
+or custom JWT format has been introduced. The existing `PyJWT[crypto]`
+dependency is not used to imply that a complete OAuth server exists.
+
+Before token issuance, the next implementation must adopt and pin a maintained
+OAuth authorization-server library, add transactional one-time authorization
+code storage and refresh-token rotation/reuse detection, bind tokens to the
+PARMAR issuer/resource/client/scopes, and provide revocation plus key lifecycle
+controls. These pieces require dedicated security review before any live route
+is enabled. Runtime NO-GO and human consent remain unchanged.
