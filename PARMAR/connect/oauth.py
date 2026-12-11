@@ -12,13 +12,14 @@ import hashlib
 import hmac
 import re
 from dataclasses import dataclass
+from types import MappingProxyType
 from typing import Mapping
 from urllib.parse import urlsplit
 
 from .invitations import ALLOWED_SCOPES
 
 _CLIENT_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
-_PKCE_CHALLENGE_RE = re.compile(r"^[A-Za-z0-9_-]{43,128}$")
+_PKCE_CHALLENGE_RE = re.compile(r"^[A-Za-z0-9_-]{43}$")
 _PKCE_VERIFIER_RE = re.compile(r"^[A-Za-z0-9._~-]{43,128}$")
 _STATE_RE = re.compile(r"^[\x21-\x7e]{16,512}$")
 _SCOPE_RE = re.compile(r"^[a-z][a-z0-9._:-]{0,63}$")
@@ -108,7 +109,7 @@ class OAuthClientRegistry:
             if client.client_id in indexed:
                 raise ValueError("Duplicate OAuth client_id.")
             indexed[client.client_id] = client
-        self._clients = indexed
+        self._clients = MappingProxyType(indexed)
 
     def get(self, client_id: str) -> OAuthClientRegistration | None:
         return self._clients.get(client_id)
