@@ -42,7 +42,7 @@ class VOKKI3DRuntime {
   }
 
   async start() {
-    if (!this.host || !this.canvas || !window.matchMedia('(min-width: 901px)').matches || !('WebGLRenderingContext' in window)) return false;
+    if (!this.host || !this.canvas || !window.matchMedia('(min-width: 1025px)').matches || !('WebGLRenderingContext' in window)) return false;
     try {
       this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, alpha: true, antialias: true });
       this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.6));
@@ -359,7 +359,7 @@ class VOKKI3DRuntime {
   resize() {
     if (!this.renderer || !this.host) return;
     const fallbackImage = this.host.querySelector('.voki-avatar-default-image');
-    const desktop = window.matchMedia('(min-width: 901px)').matches;
+    const desktop = window.matchMedia('(min-width: 1025px)').matches;
     if (!desktop) {
       if (this.frame) cancelAnimationFrame(this.frame);
       this.frame = 0;
@@ -399,7 +399,7 @@ class VOKKI3DRuntime {
 
   animate() {
     this.frame = 0;
-    if (this.disposed || !this.renderer || !this.isVisible || document.visibilityState !== 'visible' || !this.motionAllowed || !window.matchMedia('(min-width: 901px)').matches) return;
+    if (this.disposed || !this.renderer || !this.isVisible || document.visibilityState !== 'visible' || !this.motionAllowed || !window.matchMedia('(min-width: 1025px)').matches) return;
     this.frame = requestAnimationFrame(() => this.animate());
     const delta = Math.min(this.clock.getDelta(), 0.05);
     for (const item of this.characters.values()) {
