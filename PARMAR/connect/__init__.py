@@ -28,6 +28,7 @@ from .protocol import (
     validate_request,
     validate_response,
 )
+from .tokens import OAuthTokenEndpoint, OAuthTokenEndpointResponse
 from .sqlite_invitations import (
     AuthorizationCodeAlreadyIssued,
     AuthorizationCodeError,
@@ -53,6 +54,8 @@ __all__ = [
     "OAuthAuthorizationRequest",
     "OAuthClientRegistration",
     "OAuthClientRegistry",
+    "OAuthTokenEndpoint",
+    "OAuthTokenEndpointResponse",
     "PARMARMCPServer",
     "PROTOCOL_VERSION",
     "RedeemedAuthorizationCode",
