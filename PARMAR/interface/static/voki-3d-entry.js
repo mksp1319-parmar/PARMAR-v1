@@ -50,7 +50,7 @@ class VOKKI3DRuntime {
 
       this.scene = new THREE.Scene();
       this.camera = new THREE.PerspectiveCamera(32, 1, 0.1, 100);
-      this.camera.position.set(0, 0.29, 2.5);
+      this.camera.position.set(0, 0.4, 1.95);
       this.scene.add(new THREE.HemisphereLight(0xe8e2d8, 0x242326, 2.0));
       const key = new THREE.DirectionalLight(0xffe2c2, 2.5);
       key.position.set(-2, 4, 4);
@@ -154,8 +154,22 @@ class VOKKI3DRuntime {
       this.host.dataset.characterAnimation = [...this.characters.values()].every(item => item.animation?.getAvailability().available)
         ? 'available' : 'partial';
       this.layoutCharacters();
-      this.camera.lookAt(0, 0.29, 0);
+      this.camera.lookAt(0, 0.4, 0);
+      this.camera.updateMatrixWorld(true);
+      this.camera.updateProjectionMatrix();
+      const framingReports = [...this.characters.entries()].map(([name, item]) => {
+        const bounds = new THREE.Box3().setFromObject(item.model);
+        const height = bounds.max.y - bounds.min.y;
+        const projectY = (y) => new THREE.Vector3(0, y, 0).project(this.camera).y;
+        return {
+          name,
+          headTopNdc: projectY(bounds.max.y),
+          stomachEdgeNdc: projectY(bounds.min.y + height * 0.47),
+          hipLineNdc: projectY(bounds.min.y + height * 0.34),
+        };
+      });
       this.host.dataset.characterFraming = 'stomach-up';
+      this.host.dataset.characterFramingEvidence = JSON.stringify(framingReports);
       this.resizeObserver = new ResizeObserver(() => this.resize());
       this.resizeObserver.observe(this.host);
       this.resize();
