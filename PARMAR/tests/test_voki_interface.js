@@ -1906,7 +1906,7 @@ test('3D avatar bridge maps speech boundaries and lifecycle states into supporte
 
   assert.equal(avatar.setSpeechState('SPEAKING', 0, 'Please review this.'), true);
   assert.deepEqual(calls.slice(0, 2), [
-    ['animation', 'look'],
+    ['animation', 'talk'],
     ['phoneme', 'P', 0.72, 95],
   ]);
   assert.equal(avatar.setSpeechState('ENDED'), true);
