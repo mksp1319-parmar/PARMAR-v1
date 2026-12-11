@@ -8,7 +8,6 @@ from __future__ import annotations
 import json
 import re
 from datetime import datetime, timezone
-from urllib.parse import urlsplit
 from uuid import UUID
 
 from PARMAR.connect.invitation_links import build_invitation_url
@@ -106,6 +105,9 @@ def handle_connect_post(
         if isinstance(ttl, bool) or not isinstance(ttl, int):
             request.send_error(400, "Invitation lifetime must be an integer")
             return True
+        if not public_base_url:
+            request.send_error(503, "CONNECT public base URL is not configured")
+            return True
         try:
             created = registry.create(owner_id=owner, scopes=scopes, ttl_seconds=ttl)
             link = build_invitation_url(public_base_url, created)
@@ -141,7 +143,7 @@ def handle_connect_post(
             return True
         decision = payload.get("decision")
         scopes = payload.get("approved_scopes", [])
-        if decision not in {"accept", "reject"}:
+        if not isinstance(decision, str) or decision not in {"accept", "reject"}:
             request.send_error(400, "Decision must be accept or reject")
             return True
         if not isinstance(scopes, list) or any(not isinstance(item, str) for item in scopes):
