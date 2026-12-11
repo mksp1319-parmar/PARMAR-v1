@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { phonemeAtSpeechBoundary } = require('../interface/static/voki-avatar.js');
+const { VOKKIAvatarPresentation, phonemeAtSpeechBoundary } = require('../interface/static/voki-avatar.js');
 
 test('word-boundary phoneme mapper recognizes common English consonant digraphs', () => {
   const cases = [
@@ -40,4 +40,30 @@ test('word-boundary phoneme mapper handles soft c and g and rejects invalid inpu
 
 test('Unicode word boundaries are accepted without crashing unsupported phoneme sets', () => {
   assert.equal(phonemeAtSpeechBoundary('नमस्ते', 0), null);
+});
+
+test('desktop speech presentation prefers talk animation and falls back to look', () => {
+  const root = { dataset: {}, querySelector: () => null, setAttribute: () => {} };
+  const presentation = new VOKKIAvatarPresentation({ root });
+  const calls = [];
+  presentation.runtime3D = {
+    playAnimation(intent) {
+      calls.push(intent);
+      return { played: intent === 'look' };
+    },
+    setPhoneme(phoneme, intensity, durationMs) {
+      calls.push({ phoneme, intensity, durationMs });
+      return true;
+    },
+    clearViseme(durationMs) { calls.push({ clear: durationMs }); },
+  };
+  assert.equal(presentation.setSpeechState('SPEAKING', 0, 'think'), true);
+  assert.deepEqual(calls, [
+    'talk',
+    'look',
+    { phoneme: 'TH', intensity: 0.72, durationMs: 95 },
+  ]);
+  calls.length = 0;
+  assert.equal(presentation.setSpeechState('ENDED'), true);
+  assert.deepEqual(calls, [{ clear: 110 }, 'idle']);
 });
