@@ -1566,3 +1566,86 @@ body[data-active-section="home"] .topbar .global-search {
     animation: none;
   }
 }
+
+
+/* Refined Home levitation platform: dark machined-metal base, cool silver
+   bevels and a restrained copper energy channel. Decorative visual layer. */
+#section-home.home-5000 .home-platform-detail {
+  isolation: isolate;
+  filter:
+    drop-shadow(0 18px 26px rgba(0, 0, 0, .62))
+    drop-shadow(0 2px 8px rgba(165, 184, 187, .08));
+}
+#section-home.home-5000 .home-platform-detail::before {
+  position: absolute;
+  z-index: -2;
+  inset: 20% 7% 2%;
+  content: "";
+  border: 1px solid rgba(179, 193, 194, .16);
+  border-radius: 50%;
+  background:
+    radial-gradient(ellipse at 50% 42%, rgba(190, 204, 202, .13), transparent 36%),
+    radial-gradient(ellipse at 50% 55%, rgba(5, 9, 12, .96) 0 40%, rgba(24, 30, 32, .9) 57%, rgba(5, 8, 10, .15) 74%, transparent 76%);
+  box-shadow:
+    0 10px 18px rgba(0, 0, 0, .55),
+    inset 0 2px 4px rgba(226, 233, 229, .12),
+    inset 0 -8px 12px rgba(0, 0, 0, .72);
+}
+#section-home.home-5000 .home-platform-detail::after {
+  position: absolute;
+  z-index: -1;
+  inset: 28% 13% 12%;
+  content: "";
+  border: 1px solid rgba(205, 215, 211, .12);
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 5px rgba(4, 7, 9, .38),
+    0 0 0 6px rgba(183, 143, 107, .11),
+    inset 0 1px 3px rgba(220, 229, 224, .1);
+}
+#section-home.home-5000 .home-platform-ring {
+  border-color: rgba(193, 207, 207, .3);
+  background: linear-gradient(180deg, rgba(219, 228, 225, .035), rgba(5, 8, 10, .08));
+}
+#section-home.home-5000 .home-platform-ring-outer {
+  box-shadow:
+    0 0 18px rgba(181, 204, 207, .09),
+    inset 0 0 18px rgba(193, 210, 211, .045);
+}
+#section-home.home-5000 .home-platform-ring-middle {
+  border-color: rgba(212, 218, 210, .32);
+  box-shadow:
+    0 0 14px rgba(207, 216, 210, .08),
+    inset 0 0 12px rgba(214, 221, 214, .055);
+}
+#section-home.home-5000 .home-platform-ring-inner {
+  border-color: rgba(184, 137, 94, .34);
+  box-shadow:
+    0 0 20px rgba(184, 137, 94, .12),
+    inset 0 0 10px rgba(184, 137, 94, .08);
+}
+#section-home.home-5000 .home-platform-core {
+  background:
+    radial-gradient(ellipse, rgba(210, 222, 215, .18), rgba(184, 137, 94, .1) 38%, rgba(4, 7, 9, .02) 70%, transparent 76%);
+  filter: blur(4px);
+}
+#section-home.home-5000 .home-platform-reflection {
+  background:
+    linear-gradient(180deg, rgba(205, 218, 216, .12), rgba(184, 137, 94, .045) 24%, rgba(125, 147, 150, .018) 48%, transparent 82%);
+  opacity: .52;
+}
+@media (max-width: 1180px) {
+  #section-home.home-5000 .home-platform-detail::before { inset: 22% 6% 3%; }
+  #section-home.home-5000 .home-platform-detail::after { inset: 30% 12% 12%; }
+}
+@media (max-width: 760px) {
+  #section-home.home-5000 .home-platform-detail {
+    filter: drop-shadow(0 8px 15px rgba(0, 0, 0, .58));
+  }
+  #section-home.home-5000 .home-platform-detail::before {
+    inset: 23% 4% 4%;
+    border-color: rgba(179, 193, 194, .12);
+  }
+  #section-home.home-5000 .home-platform-detail::after { inset: 31% 11% 13%; }
+  #section-home.home-5000 .home-platform-reflection { opacity: .26; }
+}
