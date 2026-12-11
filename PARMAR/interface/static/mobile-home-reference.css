@@ -58,3 +58,7 @@
 @media(max-height:720px) and (max-width:760px){
  #section-home.home-5000 .home-reference-status{bottom:calc(180px + env(safe-area-inset-bottom));}
 }
+/* Keyboard-reduced mobile viewports need a measured clearance above the fixed launch dock. */
+@media(max-height:600px) and (max-width:760px){
+ #section-home.home-5000 .home-command-surface{bottom:calc(92px + env(safe-area-inset-bottom));}
+}
