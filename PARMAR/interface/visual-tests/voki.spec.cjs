@@ -772,8 +772,8 @@ test('desktop 3D characters load and switch without changing the mobile presenta
     expect(report.headTopNdc, `${name} head remains within the upper portrait region`).toBeGreaterThan(0.55);
     expect(report.stomachEdgeNdc, `${name} stomach edge remains visible`).toBeGreaterThan(-1);
     expect(report.hipLineNdc, `${name} hip line is cropped below the stage`).toBeLessThan(-1);
-    expect(report.modelLeftNdc, `${name} left hand/body bounds remain inside the stage`).toBeGreaterThan(-1);
-    expect(report.modelRightNdc, `${name} right hand/body bounds remain inside the stage`).toBeLessThan(1);
+    expect(report.modelLeftNdc, `${name} left hand/body bounds remain inside the stage`).toBeGreaterThan(-0.82);
+    expect(report.modelRightNdc, `${name} right hand/body bounds retain a safe edge margin`).toBeLessThan(0.82);
     const screenshot = testInfo.outputPath(`desktop-3d-${name.toLowerCase()}-stomach-up.png`);
     await page.screenshot({ path: screenshot });
     await testInfo.attach(`desktop-3d-${name.toLowerCase()}-stomach-up`, {
