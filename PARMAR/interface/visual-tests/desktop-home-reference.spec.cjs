@@ -4,7 +4,7 @@ const { test, expect } = require('@playwright/test');
 
 const screenshotDirectory = path.join(__dirname, 'artifacts', 'desktop-home-reference');
 
-for (const viewport of [{ width: 1440, height: 1000 }, { width: 1024, height: 768 }]) {
+// Cover wide, standard and compact desktop compositions; mobile is tested separately.\nfor (const viewport of [\n  { width: 1920, height: 1080 },\n  { width: 1440, height: 1000 },\n  { width: 1280, height: 800 },\n  { width: 1024, height: 768 },\n]) {
   test(`Desktop Home reference layers fit ${viewport.width}x${viewport.height}`, async ({ page }) => {
     await page.setViewportSize(viewport);
     await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -43,14 +43,14 @@ for (const viewport of [{ width: 1440, height: 1000 }, { width: 1024, height: 76
         intelligence: box('.home-intelligence-field'),
         status: box('.home-reference-status'),
         dock: box('.home-reference-dock'),
-        composer: box('#home-chat-composer'),
+        composer: box('#home-chat-composer'),\n        command: box('.home-command-surface'),
       };
     });
 
     expect(metrics.documentWidth).toBeLessThanOrEqual(metrics.viewportWidth);
     expect(metrics.emblemLoaded).toBe(true);
     expect(metrics.earthLoaded).toBe(true);
-    for (const key of ['core', 'platform', 'intelligence', 'status', 'dock', 'composer']) {
+    for (const key of ['core', 'platform', 'intelligence', 'status', 'dock', 'composer', 'command']) {
       expect(metrics[key]).not.toBeNull();
       expect(metrics[key].display).not.toBe('none');
     }
