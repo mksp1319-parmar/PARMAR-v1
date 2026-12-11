@@ -51,7 +51,7 @@ class VOKKI3DRuntime {
 
       this.scene = new THREE.Scene();
       this.camera = new THREE.PerspectiveCamera(40, 1, 0.1, 100);
-      this.camera.position.set(0, 0.59, 1.8);
+      this.camera.position.set(0, 0.47, 2.0);
       this.scene.add(new THREE.HemisphereLight(0xe8e2d8, 0x242326, 2.0));
       const key = new THREE.DirectionalLight(0xffe2c2, 2.5);
       key.position.set(-2, 4, 4);
@@ -156,7 +156,7 @@ class VOKKI3DRuntime {
       this.host.dataset.characterAnimation = [...this.characters.values()].every(item => item.animation?.getAvailability().available)
         ? 'available' : 'partial';
       this.layoutCharacters();
-      this.camera.lookAt(0, 0.59, 0);
+      this.camera.lookAt(0, 0.47, 0);
       this.camera.aspect = Math.max(1, this.host.clientWidth) / Math.max(1, this.host.clientHeight);
       this.camera.updateMatrixWorld(true);
       this.camera.updateProjectionMatrix();
