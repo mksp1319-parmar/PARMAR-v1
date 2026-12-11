@@ -745,6 +745,8 @@ test('desktop 3D characters load and switch without changing the mobile presenta
   const canvas = page.locator('#section-voki [data-voki-3d-canvas]');
   await expect(canvas).toBeVisible();
   const host = page.locator('#section-voki [data-voki-avatar-host]');
+  // A 3D-ready state must not leave the static reference portrait layered over the canvas.
+  await expect(host.locator('.voki-avatar-default-image')).toBeHidden();
   await expect(host).toHaveAttribute('data-avatar-appearance', 'vokki-world-3d');
   // Speech-viseme morph targets are not yet present across all three shipped
   // GLBs. Keep that limitation explicit while allowing portrait/switching QA.
