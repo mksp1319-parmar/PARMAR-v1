@@ -1,0 +1,180 @@
+import json
+
+import pytest
+
+from PARMAR.connect.http import (
+    MAX_MCP_REQUEST_BYTES,
+    StreamableHTTPTransport,
+)
+from PARMAR.connect.mcp import MCP_PROTOCOL_VERSION, AuthorizationContext
+
+
+ACCEPT = "application/json, text/event-stream"
+BASE_HEADERS = {
+    "Content-Type": "application/json",
+    "Accept": ACCEPT,
+}
+AUTH = AuthorizationContext(
+    subject="verified-connect-client",
+    scopes=frozenset({"connect.tools.read"}),
+)
+
+
+def request(method, request_id=1, params=None):
+    message = {"jsonrpc": "2.0", "method": method}
+    if request_id is not None:
+        message["id"] = request_id
+    if params is not None:
+        message["params"] = params
+    return json.dumps(message).encode("utf-8")
+
+
+def transport(resolver=None):
+    return StreamableHTTPTransport(authorization_resolver=resolver)
+
+
+def post(client, body, headers=None):
+    return client.handle_post(body, {**BASE_HEADERS, **(headers or {})})
+
+
+def test_initialize_accepts_valid_streamable_http_post():
+    response = post(transport(), request("initialize", params={
+        "protocolVersion": MCP_PROTOCOL_VERSION,
+        "capabilities": {},
+        "clientInfo": {"name": "test-client", "version": "1"},
+    }))
+    assert response.status == 200
+    payload = json.loads(response.body)
+    assert payload["result"]["protocolVersion"] == MCP_PROTOCOL_VERSION
+    assert response.headers["Cache-Control"] == "no-store"
+
+
+def test_tools_list_requires_protocol_header_after_initialize():
+    client = transport()
+    response = post(client, request("tools/list"))
+    assert response.status == 400
+    response = post(client, request("tools/list"), {
+        "MCP-Protocol-Version": MCP_PROTOCOL_VERSION,
+    })
+    assert response.status == 200
+
+
+def test_tool_call_is_denied_without_auth_resolver():
+    response = post(transport(), request("tools/call", params={
+        "name": "parmar.get_status",
+        "arguments": {},
+    }), {"MCP-Protocol-Version": MCP_PROTOCOL_VERSION})
+    assert response.status == 401
+    assert response.headers["WWW-Authenticate"].startswith("Bearer ")
+
+
+def test_tool_call_is_denied_without_bearer_token():
+    client = transport(lambda _token: AUTH)
+    response = post(client, request("tools/call", params={
+        "name": "parmar.get_status",
+        "arguments": {},
+    }), {"MCP-Protocol-Version": MCP_PROTOCOL_VERSION})
+    assert response.status == 401
+
+
+def test_tool_call_resolves_server_verified_bearer_token():
+    seen = []
+    client = transport(lambda token: seen.append(token) or AUTH if token == "opaque-token" else None)
+    response = post(client, request("tools/call", params={
+        "name": "parmar.get_status",
+        "arguments": {},
+    }), {
+        "MCP-Protocol-Version": MCP_PROTOCOL_VERSION,
+        "Authorization": "Bearer opaque-token",
+    })
+    assert response.status == 200
+    assert seen == ["opaque-token"]
+    assert json.loads(response.body)["result"]["structuredContent"]["runtime_no_go"] == "preserved"
+
+
+def test_invalid_bearer_token_is_not_passed_to_resolver():
+    seen = []
+    client = transport(lambda token: seen.append(token) or AUTH)
+    response = post(client, request("tools/call", params={
+        "name": "parmar.get_status",
+        "arguments": {},
+    }), {
+        "MCP-Protocol-Version": MCP_PROTOCOL_VERSION,
+        "Authorization": "Basic secret",
+    })
+    assert response.status == 401
+    assert seen == []
+
+
+def test_auth_resolver_failure_fails_closed():
+    def broken(_token):
+        raise RuntimeError("sensitive internal detail")
+    response = post(transport(broken), request("tools/call", params={
+        "name": "parmar.get_status",
+        "arguments": {},
+    }), {
+        "MCP-Protocol-Version": MCP_PROTOCOL_VERSION,
+        "Authorization": "Bearer opaque-token",
+    })
+    assert response.status == 503
+    assert b"sensitive internal detail" not in response.body
+
+
+@pytest.mark.parametrize("headers,status", [
+    ({"Content-Type": "text/plain"}, 415),
+    ({"Accept": "application/json"}, 406),
+    ({"Accept": "text/event-stream"}, 406),
+    ({"Transfer-Encoding": "chunked"}, 400),
+    ({"Content-Length": "NaN"}, 400),
+])
+def test_http_headers_are_validated(headers, status):
+    response = post(transport(), request("ping"), headers)
+    assert response.status == status
+
+
+def test_content_length_must_match_body():
+    response = post(transport(), request("ping"), {"Content-Length": "1"})
+    assert response.status == 400
+
+
+def test_oversized_body_is_rejected_before_parsing():
+    response = post(transport(), b" " * (MAX_MCP_REQUEST_BYTES + 1))
+    assert response.status == 413
+
+
+@pytest.mark.parametrize("body", [
+    b"{",
+    b'{"jsonrpc":"2.0","method":"ping","id":NaN}',
+    b"[]",
+    b'"not-an-object"',
+])
+def test_invalid_json_rpc_payloads_are_rejected(body):
+    response = post(transport(), body)
+    assert response.status == 400
+    assert json.loads(response.body)["error"]["code"] in {-32700, -32600}
+
+
+def test_notification_returns_202_without_body():
+    response = post(transport(), request("notifications/initialized", request_id=None), {
+        "MCP-Protocol-Version": MCP_PROTOCOL_VERSION,
+    })
+    assert response.status == 202
+    assert response.body == b""
+
+
+def test_get_and_delete_are_disabled_without_session_or_sse_support():
+    client = transport()
+    get_response = client.handle_get()
+    delete_response = client.handle_delete()
+    assert get_response.status == 405
+    assert get_response.headers["Allow"] == "POST"
+    assert delete_response.status == 405
+    assert delete_response.headers["Allow"] == "POST"
+
+
+def test_protocol_header_is_echoed_for_post_initialize_requests():
+    response = post(transport(), request("ping"), {
+        "MCP-Protocol-Version": MCP_PROTOCOL_VERSION,
+    })
+    assert response.status == 200
+    assert response.headers["MCP-Protocol-Version"] == MCP_PROTOCOL_VERSION
