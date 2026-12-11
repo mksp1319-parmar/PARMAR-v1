@@ -2,7 +2,7 @@ name: PARMAR VOKKI runtime bundle
 on:
   workflow_dispatch:
   push:
-    branches: [main, parmar/vokki-riven-3d]
+    branches: [main, parmar/vokki-riven-3d, parmar/vokki-desktop-camera-profiles-v2]
     paths:
       - 'PARMAR/interface/static/voki-3d-entry.js'
       - 'PARMAR/interface/static/voki-character-runtime.js'
