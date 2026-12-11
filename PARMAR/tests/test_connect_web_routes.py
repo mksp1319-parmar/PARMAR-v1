@@ -13,6 +13,7 @@ class FakeRequest:
         self.status = None
         self.headers = {}
         self.body = io.BytesIO()
+        self.wfile = self.body
         self.error = None
 
     def send_response(self, status):
