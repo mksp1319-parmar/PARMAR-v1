@@ -55,6 +55,7 @@ class VOKKI3DRuntime {
       this.camera.lookAt(0, 1.17, 0);
       this.cameraGoalPosition = new THREE.Vector3(0, 1.22, 4.9);
       this.cameraGoalTarget = new THREE.Vector3(0, 1.17, 0);
+      this.cameraTarget = new THREE.Vector3(0, 1.17, 0);
       this.cameraProfile = null;
       this.scene.add(new THREE.HemisphereLight(0xe8e2d8, 0x242326, 1.7));
       const key = new THREE.DirectionalLight(0xf1d1ad, 2.3);
@@ -357,7 +358,8 @@ class VOKKI3DRuntime {
     if (!this.camera || !this.cameraGoalPosition || !this.cameraGoalTarget) return;
     if (immediate || !this.motion) {
       this.camera.position.copy(this.cameraGoalPosition);
-      this.camera.lookAt(this.cameraGoalTarget);
+      this.cameraTarget.copy(this.cameraGoalTarget);
+      this.camera.lookAt(this.cameraTarget);
       return;
     }
     // The render loop eases toward the new character framing.
@@ -367,7 +369,9 @@ class VOKKI3DRuntime {
     if (!this.renderer || !this.host) return;
     const width = Math.max(1, this.host.clientWidth);
     const height = Math.max(1, this.host.clientHeight);
+    const wasSmallViewport = this.isSmallViewport;
     const isSmallViewport = window.matchMedia('(max-width: 760px)').matches;
+    const crossedCameraBreakpoint = wasSmallViewport !== isSmallViewport;
     const pixelBudget = isSmallViewport ? 2_000_000 : 4_500_000;
     const pixelRatioLimit = Math.min(
       isSmallViewport ? 1.25 : 1.75,
@@ -378,7 +382,7 @@ class VOKKI3DRuntime {
     this.renderer.setSize(width, height, false);
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
-    this.updateCameraFraming({ immediate: !this.motion });
+    this.updateCameraFraming({ immediate: crossedCameraBreakpoint || !this.motion });
   }
 
   animate() {
