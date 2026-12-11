@@ -35,6 +35,8 @@ supplied identity.
   non-finite JSON constants.
 - The supported MCP protocol version is required on requests after initialize
   and echoed on corresponding responses.
+- Browser Origin headers are denied unless an exact HTTP(S) origin is explicitly
+  allowlisted at construction time; the default allowlist is empty.
 - Tool calls require a Bearer credential resolved by a server-owned callback.
   No callback is configured by default, so tool calls return 401. Resolver
   failures return 503 and never grant access.
