@@ -28,6 +28,11 @@ def redeem(registry, token):
     )
 
 
+def test_in_memory_database_is_rejected_as_non_persistent():
+    with pytest.raises(ValueError):
+        SQLiteInvitationRegistry(":memory:")
+
+
 def test_invitation_survives_registry_restart(tmp_path):
     path = tmp_path / "connect.sqlite3"
     created = create(SQLiteInvitationRegistry(path))
