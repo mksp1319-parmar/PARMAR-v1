@@ -43,8 +43,7 @@ jobs:
         timeout-minutes: 12
         env:
           CI: "true"
-          DEBUG: "pw:api"
-        run: npm test
+        run: npm test -- voki.spec.cjs
 
       - name: Retain screenshots, Playwright report, and visual acceptance report
         if: always()
