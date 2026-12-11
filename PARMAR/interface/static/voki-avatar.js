@@ -89,6 +89,39 @@
       return this.runtime3D?.getSpeechVisemeAvailability() || null;
     }
 
+    setSpeechState(state, boundary = null, spokenText = '') {
+      if (!this.runtime3D) return false;
+      const normalized = String(state || 'IDLE').toUpperCase();
+      if (normalized === 'SPEAKING') {
+        this.runtime3D.playAnimation('look');
+        if (Number.isInteger(boundary) && typeof spokenText === 'string') {
+          const character = spokenText.slice(boundary).trimStart().toLowerCase();
+          const pair = character.match(/^(th|ch|sh|zh|ph|[a-z])/);
+          const onset = pair?.[1] || '';
+          const phoneme = ({
+            th: 'TH', ch: 'CH', sh: 'SH', zh: 'ZH', ph: 'F',
+            p: 'P', b: 'B', m: 'M', f: 'F', v: 'V',
+            t: 'T', d: 'D', k: 'K', g: 'G', s: 'S', z: 'Z',
+            n: 'N', l: 'L', r: 'R',
+            a: 'AA', e: 'EH', i: 'IH', o: 'OW', u: 'UH',
+          })[onset];
+          if (phoneme) this.runtime3D.setPhoneme(phoneme, 0.72, 95);
+        }
+        return true;
+      }
+      if (['ENDED', 'CANCELLED', 'ERROR', 'IDLE'].includes(normalized)) {
+        this.runtime3D.clearViseme(110);
+        this.runtime3D.playAnimation('idle');
+        return true;
+      }
+      if (normalized === 'QUEUED' || normalized === 'PAUSED') {
+        this.runtime3D.clearViseme(100);
+        this.runtime3D.playAnimation('look');
+        return true;
+      }
+      return false;
+    }
+
     setIdentity() {
       this.identity = resolveIdentity();
       this.root.dataset.avatarIdentity = this.identity.id;
