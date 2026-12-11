@@ -1949,3 +1949,50 @@ body[data-active-section="home"] .topbar .global-search {
     animation: none;
   }
 }
+
+
+/* H-03 — Singular Knot material refinement.
+   Canonical emblem artwork and geometry remain untouched. */
+#section-home.home-5000 .home-knot-object {
+  filter:
+    drop-shadow(0 18px 22px rgba(0, 0, 0, .42))
+    drop-shadow(0 0 15px rgba(198, 211, 211, .07));
+}
+#section-home.home-5000 .home-knot-object img {
+  filter:
+    contrast(1.2)
+    saturate(.68)
+    brightness(1.035)
+    drop-shadow(0 1px 1px rgba(238, 240, 233, .18))
+    drop-shadow(0 -2px 5px rgba(6, 10, 13, .42))
+    drop-shadow(0 8px 11px rgba(0, 0, 0, .42))
+    drop-shadow(0 0 21px rgba(206, 217, 213, .14))
+    drop-shadow(0 0 11px rgba(184, 137, 94, .09));
+}
+#section-home.home-5000 .home-knot-object::before {
+  background:
+    radial-gradient(ellipse at 50% 46%, rgba(207, 218, 212, .12), transparent 39%),
+    radial-gradient(circle, rgba(184, 137, 94, .12), transparent 68%);
+  filter: blur(21px);
+}
+#section-home.home-5000 .home-knot-object span {
+  border-color: rgba(196, 157, 119, .2);
+  box-shadow:
+    0 0 8px rgba(184, 137, 94, .08),
+    inset 0 0 8px rgba(184, 137, 94, .045);
+}
+@media (max-width: 760px) {
+  #section-home.home-5000 .home-knot-object img {
+    filter:
+      contrast(1.16)
+      saturate(.7)
+      brightness(1.025)
+      drop-shadow(0 5px 8px rgba(0, 0, 0, .4))
+      drop-shadow(0 0 13px rgba(206, 217, 213, .11));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #section-home.home-5000 .home-knot-object {
+    animation: none;
+  }
+}
