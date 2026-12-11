@@ -50,6 +50,8 @@ jobs:
           test -s upstream/CharacterCreator/web/base_body.glb
           test -s upstream/CharacterCreator/web/hair_short04.glb
           test -s upstream/CharacterCreator/web/clothing_jacket.glb
+      - name: Test procedural speech-viseme GLB authoring
+        run: python3 -m unittest riven_pipeline.test_author_speech_visemes -v
       - name: Build RIVEN from published CC0 character assets
         env:
           CHARACTERCREATOR_DIR: ${{ github.workspace }}/upstream/CharacterCreator
