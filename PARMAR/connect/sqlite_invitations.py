@@ -800,14 +800,15 @@ class SQLiteInvitationRegistry(InvitationRegistry):
             "expires_at": self._dt(row["expires_at"]),
         }
 
-    def revoke_oauth_token_family(self, *, family_id: str) -> bool:
-        """Revoke a token family and all descendant access/refresh tokens."""
+    def revoke_oauth_token_family(self, *, owner_id: str, family_id: str) -> bool:
+        """Revoke an owner's token family and all descendant access/refresh tokens."""
+        owner = self._identity(owner_id, "owner_id")
         key = self._identity(family_id, "family_id")
         with self._connect() as db:
             db.execute("BEGIN IMMEDIATE")
             family = db.execute(
-                "SELECT family_id FROM connect_oauth_families WHERE family_id=?",
-                (key,),
+                "SELECT family_id FROM connect_oauth_families WHERE family_id=? AND owner_id=?",
+                (key, owner),
             ).fetchone()
             if family is None:
                 db.rollback()
