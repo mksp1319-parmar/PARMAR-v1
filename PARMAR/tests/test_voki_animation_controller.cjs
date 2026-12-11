@@ -6,8 +6,15 @@ const { VOKKIAnimationController } = require('../interface/static/voki-animation
 
 function createMixer() {
   const actions = [];
+  const listeners = new Map();
   return {
     actions,
+    addEventListener(name, listener) {
+      if (!listeners.has(name)) listeners.set(name, new Set());
+      listeners.get(name).add(listener);
+    },
+    removeEventListener(name, listener) { listeners.get(name)?.delete(listener); },
+    dispatchEvent(event) { for (const listener of listeners.get(event.type) || []) listener(event); },
     clipAction(clip) {
       const action = {
         clip,
@@ -61,6 +68,26 @@ test('cross-fades between clips and uses one-shot playback for greetings', () =>
   assert.equal(wave.oneShot, true);
   assert.ok(mixer.actions[1].calls.some(call => Array.isArray(call) && call[0] === 'crossFadeFrom'));
   assert.ok(mixer.actions[1].calls.some(call => Array.isArray(call) && call[0] === 'setLoop' && call[1] === 2200));
+});
+
+test('returns to idle after a one-shot gesture finishes and ignores stale completions', () => {
+  const mixer = createMixer();
+  const controller = new VOKKIAnimationController({
+    mixer,
+    clips: [{ name: 'Idle' }, { name: 'Wave_Greeting' }],
+    loopRepeat: 2201,
+    loopOnce: 2200,
+  });
+  controller.play('idle');
+  controller.play('wave');
+  const waveAction = mixer.actions[1];
+  mixer.dispatchEvent({ type: 'finished', action: mixer.actions[0] });
+  assert.equal(controller.getAvailability().currentIntent, 'wave');
+  mixer.dispatchEvent({ type: 'finished', action: waveAction });
+  assert.equal(controller.getAvailability().currentIntent, 'idle');
+  assert.equal(mixer.actions.length, 2);
+  controller.dispose();
+  assert.equal((mixer.listeners.get('finished') || new Set()).size, 0);
 });
 
 test('does not invent unavailable clips or silently substitute another action', () => {
