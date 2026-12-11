@@ -22,7 +22,8 @@
     "up": "look_up",
     "down": "look_down",
     "blinkLeft": "blink_left",
-    "blinkRight": "blink_right"
+    "blinkRight": "blink_right",
+    "blink": ["blink_left", "blink_right"]
   },
   "visemes": {},
   "verification": {
