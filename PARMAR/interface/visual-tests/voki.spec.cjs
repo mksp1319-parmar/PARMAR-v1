@@ -748,10 +748,10 @@ test('desktop 3D characters load and switch without changing the mobile presenta
   // A 3D-ready state must not leave the static reference portrait layered over the canvas.
   await expect(host.locator('.voki-avatar-default-image')).toBeHidden();
   await expect(host).toHaveAttribute('data-avatar-appearance', 'vokki-world-3d');
-  // Speech-viseme morph targets are not yet present across all three shipped
-  // GLBs. Keep that limitation explicit while allowing portrait/switching QA.
-  await expect(host).toHaveAttribute('data-speech-visemes', 'incomplete');
-  await expect(host).toHaveAttribute('data-speech-viseme-count', '0');
+  // Every shipped character must expose the complete canonical speech-viseme
+  // contract before desktop character switching is accepted.
+  await expect(host).toHaveAttribute('data-speech-visemes', 'complete');
+  await expect(host).toHaveAttribute('data-speech-viseme-count', '15');
   await expect(host).toHaveAttribute('data-eye-tracking', 'cursor-gaze-active');
   await expect(host).toHaveAttribute('data-natural-blink', 'active');
   await expect(host).toHaveAttribute('data-character-animation', 'available');
@@ -781,10 +781,9 @@ test('desktop 3D characters load and switch without changing the mobile presenta
     const activeVisemeState = await host.getAttribute('data-active-speech-visemes');
     const missingVisemes = (await host.getAttribute('data-active-speech-visemes-missing') || '').split(',').filter(Boolean);
     expect(Number.isInteger(activeVisemeCount), `${name} exposes a numeric active viseme count`).toBe(true);
-    expect(activeVisemeCount, `${name} exposes no more than the 15 canonical speech visemes`).toBeGreaterThanOrEqual(0);
-    expect(activeVisemeCount).toBeLessThanOrEqual(15);
-    expect(missingVisemes, `${name} missing viseme inventory matches the available count`).toHaveLength(15 - activeVisemeCount);
-    expect(activeVisemeState).toBe(activeVisemeCount === 15 ? 'complete' : 'incomplete');
+    expect(activeVisemeCount, `${name} exposes all 15 canonical speech visemes`).toBe(15);
+    expect(missingVisemes, `${name} has no missing speech visemes`).toHaveLength(0);
+    expect(activeVisemeState).toBe('complete');
     const framing = await host.getAttribute('data-character-framing-evidence');
     const reports = JSON.parse(framing || '[]');
     const report = reports.find((item) => item.name === name);
