@@ -105,6 +105,7 @@ def test_authorization_code_exchange_issues_opaque_resource_bound_tokens(registr
     assert len(body["refresh_token"]) >= 60
     resolved = registry.resolve_access_token(
         access_token=body["access_token"],
+        issuer=ISSUER,
         resource=RESOURCE,
         now=NOW + timedelta(seconds=2),
     )
@@ -113,6 +114,7 @@ def test_authorization_code_exchange_issues_opaque_resource_bound_tokens(registr
     assert resolved["scopes"] == frozenset({"connect.tools.read"})
     assert registry.resolve_access_token(
         access_token=body["access_token"],
+        issuer=ISSUER,
         resource="https://other.example/mcp",
         now=NOW + timedelta(seconds=2),
     ) is None
@@ -153,7 +155,7 @@ def test_refresh_token_rotation_invalidates_previous_token(registry, endpoint):
     assert rotated.status_code == 200
     assert rotated.body["refresh_token"] != old_refresh
     assert registry.resolve_access_token(
-        access_token=old_access, resource=RESOURCE, now=NOW + timedelta(seconds=3)
+        access_token=old_access, issuer=ISSUER, resource=RESOURCE, now=NOW + timedelta(seconds=3)
     ) is not None
     with registry._connect() as db:
         old = db.execute(
@@ -186,12 +188,11 @@ def test_refresh_token_reuse_revokes_entire_token_family(registry, endpoint):
         access_token=old_access, resource=RESOURCE, now=NOW + timedelta(seconds=4)
     ) is None
     assert registry.resolve_access_token(
-        access_token=rotated.body["access_token"], resource=RESOURCE, now=NOW + timedelta(seconds=4)
+        access_token=rotated.body["access_token"], issuer=ISSUER, resource=RESOURCE, now=NOW + timedelta(seconds=4)
     ) is None
 
 
 def test_token_endpoint_rejects_unknown_client_wrong_resource_and_extra_fields(endpoint):
-    code = issue_code_from_registry = None
     unknown = endpoint.handle({
         "grant_type": "refresh_token",
         "client_id": "attacker",
@@ -229,7 +230,7 @@ def test_access_token_expiry_and_explicit_family_revocation(registry, endpoint):
     response = endpoint.handle(code_form(issue_code(registry)), now=NOW + timedelta(seconds=1))
     access = response.body["access_token"]
     resolved = registry.resolve_access_token(
-        access_token=access, resource=RESOURCE, now=NOW + timedelta(seconds=2)
+        access_token=access, issuer=ISSUER, resource=RESOURCE, now=NOW + timedelta(seconds=2)
     )
     with registry._connect() as db:
         family_id = db.execute("SELECT family_id FROM connect_oauth_families").fetchone()["family_id"]
