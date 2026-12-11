@@ -19,6 +19,7 @@ async function openMobileHome(page, width, height) {
   await expect(home).toHaveClass(/home-5000/);
   await expect(home.locator('[data-home-mode-panel="presence"]')).toBeVisible();
   await expect(home.locator('.home-core-stage')).toBeVisible();
+  await expect(home.locator('.home-platform-detail')).toBeVisible();
   await expect(home.locator('.home-planet-globe')).toBeVisible();
   await expect(home.locator('.home-planet-globe')).toHaveJSProperty('complete', true);
   await expect(home.locator('.home-intelligence-field')).toBeVisible();
