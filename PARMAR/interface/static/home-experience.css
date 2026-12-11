@@ -1087,6 +1087,6 @@ body[data-active-section="home"] .topbar .global-search {
 /* Mobile Home reference polish: keep oversight cards below the Knot on standard-height phones. */
 @media (max-width:760px) and (min-height:721px) {
   #section-home.home-5000 .home-reference-status {
-    bottom: calc(150px + env(safe-area-inset-bottom));
+    bottom: calc(118px + env(safe-area-inset-bottom));
   }
 }
