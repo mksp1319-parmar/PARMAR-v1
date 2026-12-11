@@ -13,22 +13,48 @@ def parse_glb(path: Path):
     if len(data) < 20: raise ValueError("GLB truncated")
     magic, version, total = struct.unpack_from("<III", data)
     if magic != MAGIC or version != 2 or total != len(data): raise ValueError("Invalid GLB 2.0 header/length")
-    off, doc = 12, None
+    off, doc, binary = 12, None, None
     while off < len(data):
         size, kind = struct.unpack_from("<II", data, off); off += 8
         chunk = data[off:off+size]
         if len(chunk) != size: raise ValueError("Truncated GLB chunk")
         if kind == JSON_CHUNK: doc = json.loads(chunk.decode("utf-8").rstrip(" \0\t\r\n"))
+        elif kind == 0x004E4942: binary = chunk
         off += size
-    if doc is None: raise ValueError("GLB JSON chunk missing")
-    return doc, data
+    if doc is None or binary is None: raise ValueError("GLB JSON or BIN chunk missing")
+    return doc, data, binary
+
+def accessor_has_nonzero_vec3(gltf, binary, accessor_index):
+    accessors = gltf.get("accessors", [])
+    views = gltf.get("bufferViews", [])
+    if not isinstance(accessor_index, int) or accessor_index < 0 or accessor_index >= len(accessors):
+        return False
+    accessor = accessors[accessor_index]
+    if accessor.get("componentType") != 5126 or accessor.get("type") != "VEC3":
+        return False
+    view_index = accessor.get("bufferView")
+    if not isinstance(view_index, int) or view_index < 0 or view_index >= len(views):
+        return False
+    view = views[view_index]
+    stride = view.get("byteStride", 12)
+    if stride < 12:
+        return False
+    start = view.get("byteOffset", 0) + accessor.get("byteOffset", 0)
+    for vertex in range(accessor.get("count", 0)):
+        offset = start + vertex * stride
+        if offset + 12 > len(binary):
+            return False
+        if any(abs(value) > 1e-9 for value in struct.unpack_from("<3f", binary, offset)):
+            return True
+    return False
+
 
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("glb", type=Path); p.add_argument("--out", type=Path, default=Path("RIVEN_validation.json"))
     p.add_argument("--require-speech-visemes", action="store_true", help="Fail unless all 15 speech-viseme morph targets are present and backed by POSITION accessors.")
     a = p.parse_args()
-    gltf, raw = parse_glb(a.glb)
+    gltf, raw, binary = parse_glb(a.glb)
     meshes, skins, anims = gltf.get("meshes", []), gltf.get("skins", []), gltf.get("animations", [])
     names = set()
     for mesh in meshes: names.update(mesh.get("extras", {}).get("targetNames", []))
@@ -40,6 +66,7 @@ def main():
     body_targets = body_primitive.get("targets", [])
     body_position_count = gltf.get("accessors", [])[body_primitive.get("attributes", {}).get("POSITION", 0)].get("count", 0) if body_mesh else 0
     viseme_accessor_errors = []
+    viseme_deformation_errors = []
     for viseme in SPEECH_VISEMES:
         if viseme not in body_names:
             continue
@@ -51,6 +78,8 @@ def main():
             viseme_accessor_errors.append(f"{viseme}: missing POSITION accessor")
         elif accessors[accessor_index].get("count") != body_position_count:
             viseme_accessor_errors.append(f"{viseme}: POSITION vertex count mismatch")
+        elif not accessor_has_nonzero_vec3(gltf, binary, accessor_index):
+            viseme_deformation_errors.append(f"{viseme}: POSITION deltas are all zero or invalid")
     joint_count = max((len(x.get("joints", [])) for x in skins), default=0)
     attrs = [prim.get("attributes", {}) for mesh in meshes for prim in mesh.get("primitives", [])]
     has_skin_attrs = any("JOINTS_0" in x and "WEIGHTS_0" in x for x in attrs)
@@ -65,7 +94,8 @@ def main():
       "speech_viseme_names_missing": sorted(SPEECH_VISEMES - set(body_names)),
       "speech_viseme_morph_count": len(set(body_names) & SPEECH_VISEMES),
       "speech_viseme_accessor_errors": viseme_accessor_errors,
-      "speech_viseme_complete": SPEECH_VISEMES.issubset(set(body_names)) and not viseme_accessor_errors,
+      "speech_viseme_deformation_errors": viseme_deformation_errors,
+      "speech_viseme_complete": SPEECH_VISEMES.issubset(set(body_names)) and not viseme_accessor_errors and not viseme_deformation_errors,
     }
     if not meshes: errors.append("No meshes exported")
     if not skins or joint_count < 40: errors.append(f"Expected humanoid skin with >=40 joints; found {joint_count}")
@@ -73,7 +103,7 @@ def main():
     if target_slots < 70 or len(names) < 70: errors.append(f"Expected >=70 morph targets; slots={target_slots}, named={len(names)}")
     if REQUIRED_CLIPS - clip_names: errors.append("Missing expected CharacterCreator animation clips")
     if a.require_speech_visemes and not report["speech_viseme_complete"]:
-      errors.append("Required 15 speech-viseme morph targets are missing or have invalid POSITION accessors")
+      errors.append("Required 15 speech-viseme morph targets are missing, have invalid POSITION accessors, or contain no vertex deformation")
     report["status"], report["errors"] = ("PASS" if not errors else "FAIL"), errors
     report["limitations"] = [
       "The 15 speech-viseme targets are procedurally authored localized mouth deformations; they are structural and visual-preview candidates, not artist-approved facial performances.",
