@@ -196,7 +196,7 @@ pre-registered public clients.
   access and refresh tokens.
 - Access-token resolution checks digest, active token/family status, expiry,
   issuer, and resource before returning the owner/client/scope grant context.
-- Explicit family revocation invalidates every access and refresh token in it.
+- Explicit owner-scoped family revocation invalidates every access and refresh token in it.
 - Token responses set `Cache-Control: no-store` and `Pragma: no-cache`.
 
 This remains an isolated service layer: no token HTTP route, OAuth discovery
