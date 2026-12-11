@@ -1921,3 +1921,60 @@ test('3D avatar bridge maps speech boundaries and lifecycle states into supporte
   assert.equal(avatar.setLifecycle('UNRECOGNIZED'), 'unavailable');
   assert.equal(calls.at(-1)[1], 'UNKNOWN');
 });
+
+test('desktop character controls expose only loaded characters and switch the active 3D presence', () => {
+  const buttons = ['RIVEN', 'NYRA', 'ALTHEA'].map((name) => ({
+    dataset: { vokiCharacter: name },
+    disabled: false,
+    attributes: {},
+    setAttribute(key, value) { this.attributes[key] = value; },
+  }));
+  const controls = {
+    hidden: true,
+    dataset: {},
+    listeners: {},
+    addEventListener(name, callback) { this.listeners[name] = callback; },
+    querySelectorAll() { return buttons; },
+    contains(button) { return buttons.includes(button); },
+  };
+  const presence = {
+    listeners: {},
+    addEventListener(name, callback) { this.listeners[name] = callback; },
+  };
+  const selected = [];
+  const controller = Object.create(VOKKIInterface.prototype);
+  controller.root = { querySelector: () => controls };
+  controller.presence = presence;
+  controller.avatar = {
+    runtime3D: { activeCharacter: 'RIVEN' },
+    setActiveCharacter(name) {
+      selected.push(name);
+      this.runtime3D.activeCharacter = name;
+      return true;
+    },
+  };
+
+  controller.initializeCharacterControls();
+  presence.listeners['voki:characters-ready']({ detail: { available: ['RIVEN', 'ALTHEA'] } });
+  assert.equal(controls.hidden, false);
+  assert.equal(buttons[0].disabled, false);
+  assert.equal(buttons[1].disabled, true);
+  assert.equal(buttons[2].disabled, false);
+  assert.equal(buttons[0].attributes['aria-pressed'], 'true');
+  assert.equal(buttons[1].attributes['aria-pressed'], 'false');
+  assert.equal(buttons[2].attributes['aria-pressed'], 'false');
+
+  controls.listeners.click({
+    target: { closest: () => buttons[2] },
+  });
+  assert.deepEqual(selected, ['ALTHEA']);
+  assert.equal(controls.dataset.activeCharacter, 'ALTHEA');
+  assert.equal(buttons[0].attributes['aria-pressed'], 'false');
+  assert.equal(buttons[2].attributes['aria-pressed'], 'true');
+
+  controls.listeners.click({
+    target: { closest: () => buttons[1] },
+  });
+  assert.deepEqual(selected, ['ALTHEA']);
+  assert.equal(controls.dataset.activeCharacter, 'ALTHEA');
+});
