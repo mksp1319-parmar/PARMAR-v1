@@ -46,6 +46,8 @@ def _valid_redirect_uri(value: object) -> bool:
         or parsed.username is not None
         or parsed.password is not None
         or parsed.fragment
+        or "*" in parsed.hostname
+        or "#" in value
         or any(ord(char) < 32 for char in value)
     ):
         return False
@@ -153,7 +155,7 @@ def validate_authorization_request(
     if not isinstance(redirect_uri, str) or redirect_uri not in client.redirect_uris:
         raise OAuthAuthorizationError("Redirect URI does not exactly match the registered client URI.")
     if not isinstance(state, str) or not _STATE_RE.fullmatch(state):
-        raise OAuthAuthorizationError("A bounded, unpredictable state value is required.")
+        raise OAuthAuthorizationError("A non-empty, bounded state value is required.")
     if method != "S256" or not isinstance(challenge, str) or not _PKCE_CHALLENGE_RE.fullmatch(challenge):
         raise OAuthAuthorizationError("PKCE S256 is mandatory; plain challenges are not supported.")
     if not isinstance(scope_value, str) or not scope_value or len(scope_value) > 2048:
