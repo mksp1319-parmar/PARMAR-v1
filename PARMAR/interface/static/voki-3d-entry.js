@@ -188,7 +188,11 @@ class VOKKI3DRuntime {
       // and the renderer is ready. This is an explicit DOM state, not a CSS-only
       // assumption, so the fallback cannot cover the active WebGL canvas.
       const fallbackImage = this.host.querySelector('.voki-avatar-default-image');
-      if (fallbackImage) fallbackImage.hidden = true;
+      if (fallbackImage) {
+        fallbackImage.hidden = false;
+        fallbackImage.style.visibility = 'hidden';
+        fallbackImage.style.opacity = '0';
+      }
       this.canvas.hidden = false;
       this.host.dataset.avatarKind = 'vokki-world-3d';
       this.host.dataset.avatarAppearance = 'vokki-world-3d';
@@ -200,7 +204,11 @@ class VOKKI3DRuntime {
     } catch (error) {
       this.canvas.hidden = true;
       const fallbackImage = this.host.querySelector('.voki-avatar-default-image');
-      if (fallbackImage) fallbackImage.hidden = false;
+      if (fallbackImage) {
+        fallbackImage.hidden = false;
+        fallbackImage.style.visibility = 'visible';
+        fallbackImage.style.opacity = '';
+      }
       this.host.dataset.avatarKind = 'local-default';
       this.host.dataset.avatar3dStatus = 'unavailable';
       console.warn('VOKKI 3D world unavailable; preserving reference avatar.', error);
@@ -364,7 +372,11 @@ class VOKKI3DRuntime {
       if (this.frame) cancelAnimationFrame(this.frame);
       this.frame = 0;
       this.canvas.hidden = true;
-      if (fallbackImage) fallbackImage.hidden = false;
+      if (fallbackImage) {
+        fallbackImage.hidden = false;
+        fallbackImage.style.visibility = 'visible';
+        fallbackImage.style.opacity = '';
+      }
       this.host.dataset.avatarKind = 'local-default';
       this.host.dataset.avatarAppearance = 'local-default';
       return;
