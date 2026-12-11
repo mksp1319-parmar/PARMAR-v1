@@ -136,6 +136,18 @@
         this.runtime3D.playAnimation('look');
         return true;
       }
+      if (normalized === 'LISTENING') {
+        this.runtime3D.clearViseme(100);
+        const listening = this.runtime3D.playAnimation('listen');
+        if (!listening?.played) this.runtime3D.playAnimation('look');
+        return true;
+      }
+      if (normalized === 'THINKING' || normalized === 'PROCESSING') {
+        this.runtime3D.clearViseme(100);
+        const thinking = this.runtime3D.playAnimation('think');
+        if (!thinking?.played) this.runtime3D.playAnimation('look');
+        return true;
+      }
       return false;
     }
 
