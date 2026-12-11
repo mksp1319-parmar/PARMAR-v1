@@ -1,0 +1,239 @@
+import base64
+import hashlib
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from PARMAR.connect.oauth import (
+    OAuthClientRegistration,
+    OAuthClientRegistry,
+    validate_authorization_request,
+)
+from PARMAR.connect.sqlite_invitations import SQLiteInvitationRegistry
+from PARMAR.connect.tokens import OAuthTokenEndpoint
+
+NOW = datetime(2026, 12, 12, 0, 0, tzinfo=timezone.utc)
+RESOURCE = "https://parmar.example/mcp"
+ISSUER = "https://parmar.example"
+VERIFIER = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
+CHALLENGE = base64.urlsafe_b64encode(hashlib.sha256(VERIFIER.encode()).digest()).rstrip(b"=").decode()
+CLIENT = OAuthClientRegistration(
+    client_id="trusted-mcp-client",
+    redirect_uris=("https://client.example/callback",),
+    allowed_scopes=frozenset({"connect.tools.read"}),
+)
+CLIENTS = OAuthClientRegistry((CLIENT,))
+
+
+@pytest.fixture
+def registry(tmp_path):
+    return SQLiteInvitationRegistry(tmp_path / "connect.sqlite3")
+
+
+@pytest.fixture
+def endpoint(registry):
+    return OAuthTokenEndpoint(
+        registry=registry,
+        clients=CLIENTS,
+        issuer=ISSUER,
+        resource=RESOURCE,
+        access_ttl_seconds=900,
+        refresh_ttl_seconds=3600,
+    )
+
+
+def approved_request(registry):
+    invitation = registry.create(owner_id="owner-1", scopes={"connect.tools.read"}, now=NOW)
+    pending = registry.submit_request(
+        invitation_token=invitation.token,
+        client_id=CLIENT.client_id,
+        client_name="Trusted MCP Client",
+        requested_scopes={"connect.tools.read"},
+        now=NOW,
+    )
+    return registry.decide(
+        owner_id="owner-1",
+        request_id=pending.request_id,
+        decision="accept",
+        approved_scopes={"connect.tools.read"},
+        now=NOW,
+    )
+
+
+def issue_code(registry):
+    approved = approved_request(registry)
+    request = validate_authorization_request({
+        "response_type": "code",
+        "client_id": CLIENT.client_id,
+        "redirect_uri": CLIENT.redirect_uris[0],
+        "scope": "connect.tools.read",
+        "state": "state-value-with-adequate-entropy",
+        "code_challenge": CHALLENGE,
+        "code_challenge_method": "S256",
+    }, clients=CLIENTS)
+    code = registry.issue_authorization_code(
+        owner_id="owner-1",
+        request_id=approved.request_id,
+        authorization_request=request,
+        clients=CLIENTS,
+        now=NOW,
+    )
+    return code
+
+
+def code_form(code):
+    return {
+        "grant_type": "authorization_code",
+        "client_id": CLIENT.client_id,
+        "code": code,
+        "redirect_uri": CLIENT.redirect_uris[0],
+        "code_verifier": VERIFIER,
+        "resource": RESOURCE,
+    }
+
+
+def test_authorization_code_exchange_issues_opaque_resource_bound_tokens(registry, endpoint):
+    code = issue_code(registry)
+    response = endpoint.handle(code_form(code), now=NOW + timedelta(seconds=1))
+    assert response.status_code == 200
+    body = dict(response.body)
+    assert body["token_type"] == "Bearer"
+    assert body["expires_in"] == 900
+    assert body["resource"] == RESOURCE
+    assert body["scope"] == "connect.tools.read"
+    assert len(body["access_token"]) >= 40
+    assert len(body["refresh_token"]) >= 60
+    resolved = registry.resolve_access_token(
+        access_token=body["access_token"],
+        resource=RESOURCE,
+        now=NOW + timedelta(seconds=2),
+    )
+    assert resolved["owner_id"] == "owner-1"
+    assert resolved["client_id"] == CLIENT.client_id
+    assert resolved["scopes"] == frozenset({"connect.tools.read"})
+    assert registry.resolve_access_token(
+        access_token=body["access_token"],
+        resource="https://other.example/mcp",
+        now=NOW + timedelta(seconds=2),
+    ) is None
+
+
+def test_only_token_digests_are_persisted(registry, endpoint):
+    response = endpoint.handle(code_form(issue_code(registry)), now=NOW + timedelta(seconds=1))
+    access = response.body["access_token"]
+    refresh = response.body["refresh_token"]
+    with registry._connect() as db:
+        access_row = db.execute("SELECT * FROM connect_oauth_access_tokens").fetchone()
+        refresh_row = db.execute("SELECT * FROM connect_oauth_refresh_tokens").fetchone()
+    assert access not in repr(dict(access_row))
+    assert refresh not in repr(dict(refresh_row))
+    assert access_row["token_digest"] == hashlib.sha256(access.encode()).hexdigest()
+    assert refresh_row["token_digest"] == hashlib.sha256(refresh.encode()).hexdigest()
+
+
+def test_code_replay_does_not_issue_second_token_pair(endpoint, registry):
+    code = issue_code(registry)
+    first = endpoint.handle(code_form(code), now=NOW + timedelta(seconds=1))
+    second = endpoint.handle(code_form(code), now=NOW + timedelta(seconds=2))
+    assert first.status_code == 200
+    assert second.status_code == 400
+    assert second.body["error"] == "invalid_grant"
+
+
+def test_refresh_token_rotation_invalidates_previous_token(registry, endpoint):
+    response = endpoint.handle(code_form(issue_code(registry)), now=NOW + timedelta(seconds=1))
+    old_access = response.body["access_token"]
+    old_refresh = response.body["refresh_token"]
+    rotated = endpoint.handle({
+        "grant_type": "refresh_token",
+        "client_id": CLIENT.client_id,
+        "refresh_token": old_refresh,
+        "resource": RESOURCE,
+    }, now=NOW + timedelta(seconds=2))
+    assert rotated.status_code == 200
+    assert rotated.body["refresh_token"] != old_refresh
+    assert registry.resolve_access_token(
+        access_token=old_access, resource=RESOURCE, now=NOW + timedelta(seconds=3)
+    ) is not None
+    with registry._connect() as db:
+        old = db.execute(
+            "SELECT status FROM connect_oauth_refresh_tokens WHERE token_digest=?",
+            (hashlib.sha256(old_refresh.encode()).hexdigest(),),
+        ).fetchone()
+    assert old["status"] == "used"
+
+
+def test_refresh_token_reuse_revokes_entire_token_family(registry, endpoint):
+    response = endpoint.handle(code_form(issue_code(registry)), now=NOW + timedelta(seconds=1))
+    old_access = response.body["access_token"]
+    old_refresh = response.body["refresh_token"]
+    rotated = endpoint.handle({
+        "grant_type": "refresh_token",
+        "client_id": CLIENT.client_id,
+        "refresh_token": old_refresh,
+        "resource": RESOURCE,
+    }, now=NOW + timedelta(seconds=2))
+    assert rotated.status_code == 200
+    reuse = endpoint.handle({
+        "grant_type": "refresh_token",
+        "client_id": CLIENT.client_id,
+        "refresh_token": old_refresh,
+        "resource": RESOURCE,
+    }, now=NOW + timedelta(seconds=3))
+    assert reuse.status_code == 400
+    assert reuse.body["error"] == "invalid_grant"
+    assert registry.resolve_access_token(
+        access_token=old_access, resource=RESOURCE, now=NOW + timedelta(seconds=4)
+    ) is None
+    assert registry.resolve_access_token(
+        access_token=rotated.body["access_token"], resource=RESOURCE, now=NOW + timedelta(seconds=4)
+    ) is None
+
+
+def test_token_endpoint_rejects_unknown_client_wrong_resource_and_extra_fields(endpoint):
+    code = issue_code_from_registry = None
+    unknown = endpoint.handle({
+        "grant_type": "refresh_token",
+        "client_id": "attacker",
+        "refresh_token": "random",
+        "resource": RESOURCE,
+    }, now=NOW)
+    assert unknown.status_code == 400
+    assert unknown.body["error"] == "invalid_client"
+    wrong_resource = endpoint.handle({
+        "grant_type": "refresh_token",
+        "client_id": CLIENT.client_id,
+        "refresh_token": "random",
+        "resource": "https://evil.example/mcp",
+    }, now=NOW)
+    assert wrong_resource.status_code == 400
+    assert wrong_resource.body["error"] == "invalid_client"
+    extra = endpoint.handle({
+        "grant_type": "refresh_token",
+        "client_id": CLIENT.client_id,
+        "refresh_token": "random",
+        "resource": RESOURCE,
+        "client_secret": "must-not-be-accepted",
+    }, now=NOW)
+    assert extra.status_code == 400
+    assert extra.body["error"] == "invalid_request"
+
+
+def test_token_responses_are_never_cacheable(endpoint):
+    response = endpoint.handle({"not": "a form"}, now=NOW)
+    assert response.headers["Cache-Control"] == "no-store"
+    assert response.headers["Pragma"] == "no-cache"
+
+
+def test_access_token_expiry_and_explicit_family_revocation(registry, endpoint):
+    response = endpoint.handle(code_form(issue_code(registry)), now=NOW + timedelta(seconds=1))
+    access = response.body["access_token"]
+    resolved = registry.resolve_access_token(
+        access_token=access, resource=RESOURCE, now=NOW + timedelta(seconds=2)
+    )
+    with registry._connect() as db:
+        family_id = db.execute("SELECT family_id FROM connect_oauth_families").fetchone()["family_id"]
+    assert registry.revoke_oauth_token_family(family_id=family_id) is True
+    assert registry.resolve_access_token(
+        access_token=access, resource=RESOURCE, now=NOW + timedelta(seconds=3)
+    ) is None
