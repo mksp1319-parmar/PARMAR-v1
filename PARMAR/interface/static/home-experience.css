@@ -1090,3 +1090,121 @@ body[data-active-section="home"] .topbar .global-search {
     bottom: calc(118px + env(safe-area-inset-bottom));
   }
 }
+
+
+/* Cinematic environment pass — background only; existing Home controls and
+   navigation remain untouched. This is a layered environment treatment, not
+   a screenshot or flattened UI. */
+#section-home.home-5000 .home-reference-architecture {
+  isolation: isolate;
+  background:
+    radial-gradient(ellipse at 50% 83%, rgba(198,151,99,.11), transparent 34%),
+    linear-gradient(180deg, rgba(1,3,5,.04) 0%, rgba(1,3,5,.12) 54%, rgba(1,3,5,.68) 100%);
+}
+#section-home.home-5000 .home-reference-architecture::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  top: 7%;
+  left: 50%;
+  width: clamp(190px, 24vw, 360px);
+  aspect-ratio: 1;
+  transform: translateX(-50%);
+  border-radius: 50%;
+  background:
+    radial-gradient(ellipse at 31% 25%, rgba(239,226,205,.82) 0 1%, transparent 15%),
+    radial-gradient(ellipse at 37% 33%, rgba(83,111,119,.88) 0 7%, transparent 8%),
+    radial-gradient(ellipse at 65% 56%, rgba(72,95,100,.76) 0 12%, transparent 13%),
+    radial-gradient(ellipse at 42% 67%, rgba(102,116,104,.64) 0 9%, transparent 10%),
+    radial-gradient(circle at 36% 31%, #7e9697 0%, #425d66 31%, #1b303a 59%, #08131b 76%, #03070b 100%);
+  box-shadow:
+    inset -28px -18px 54px rgba(0,0,0,.78),
+    inset 8px 5px 24px rgba(232,220,198,.15),
+    0 0 38px rgba(107,143,158,.13),
+    0 0 110px rgba(170,133,92,.10);
+  opacity: .82;
+  -webkit-mask-image: radial-gradient(circle, #000 65%, rgba(0,0,0,.9) 76%, transparent 100%);
+  mask-image: radial-gradient(circle, #000 65%, rgba(0,0,0,.9) 76%, transparent 100%);
+}
+#section-home.home-5000 .home-reference-architecture::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  pointer-events: none;
+  opacity: .62;
+  background-image:
+    radial-gradient(1px 1px at 8% 16%, rgba(237,225,206,.85) 50%, transparent 100%),
+    radial-gradient(1px 1px at 17% 29%, rgba(237,225,206,.7) 50%, transparent 100%),
+    radial-gradient(1px 1px at 28% 9%, rgba(237,225,206,.75) 50%, transparent 100%),
+    radial-gradient(1px 1px at 74% 13%, rgba(237,225,206,.8) 50%, transparent 100%),
+    radial-gradient(1px 1px at 86% 27%, rgba(237,225,206,.75) 50%, transparent 100%),
+    radial-gradient(1px 1px at 93% 11%, rgba(237,225,206,.7) 50%, transparent 100%),
+    radial-gradient(1px 1px at 61% 22%, rgba(237,225,206,.55) 50%, transparent 100%),
+    radial-gradient(1px 1px at 39% 18%, rgba(237,225,206,.6) 50%, transparent 100%),
+    radial-gradient(1px 1px at 4% 44%, rgba(237,225,206,.5) 50%, transparent 100%),
+    radial-gradient(1px 1px at 97% 48%, rgba(237,225,206,.55) 50%, transparent 100%);
+}
+#section-home.home-5000 .home-architecture-arch {
+  border-color: rgba(220,202,177,.22);
+  box-shadow:
+    0 0 0 12px rgba(210,190,164,.018),
+    0 0 0 24px rgba(210,190,164,.012),
+    0 0 0 58px rgba(210,190,164,.009),
+    inset 0 28px 52px rgba(210,190,164,.026),
+    0 0 24px rgba(195,151,104,.07);
+}
+#section-home.home-5000 .home-architecture-floor {
+  overflow: hidden;
+  border-color: rgba(201,155,109,.2);
+  background:
+    linear-gradient(180deg, rgba(201,155,109,.035), transparent 42%),
+    repeating-linear-gradient(90deg, transparent 0 11.8%, rgba(201,155,109,.035) 12%, transparent 12.15%),
+    repeating-radial-gradient(ellipse at center, transparent 0 48px, rgba(201,155,109,.055) 49px 50px, transparent 51px 88px);
+  box-shadow:
+    0 -22px 70px rgba(201,155,109,.055),
+    inset 0 14px 34px rgba(220,199,169,.035);
+}
+#section-home.home-5000 .home-architecture-floor::before {
+  content: "";
+  position: absolute;
+  inset: -20% 20% 34%;
+  border-radius: 50%;
+  background: radial-gradient(ellipse, rgba(205,171,132,.16), rgba(205,171,132,.035) 34%, transparent 72%);
+  filter: blur(15px);
+}
+#section-home.home-5000 .home-architecture-floor::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: 34%;
+  height: 100%;
+  transform: translateX(-50%);
+  background: linear-gradient(180deg, rgba(220,198,166,.12), rgba(220,198,166,.025) 34%, transparent 82%);
+  filter: blur(12px);
+}
+#section-home.home-5000 .home-core-stage {
+  filter: drop-shadow(0 22px 34px rgba(0,0,0,.42));
+}
+#section-home.home-5000 .home-knot-object img {
+  filter:
+    contrast(1.2) saturate(.8)
+    drop-shadow(0 30px 36px rgba(0,0,0,.7))
+    drop-shadow(0 0 38px rgba(220,203,177,.23))
+    drop-shadow(0 0 18px rgba(184,137,94,.2));
+}
+#section-home.home-5000 .home-orb-shell {
+  background:
+    radial-gradient(circle at 34% 28%, rgba(239,219,184,.34), transparent 8%),
+    repeating-radial-gradient(circle at 50% 50%, transparent 0 9px, rgba(203,168,125,.09) 10px, transparent 11px 17px),
+    radial-gradient(circle at 50% 50%, rgba(178,132,83,.2), rgba(20,24,23,.08) 46%, transparent 72%);
+}
+@media (max-width:760px) {
+  #section-home.home-5000 .home-reference-architecture::before {
+    top: 13%;
+    width: clamp(180px, 55vw, 250px);
+    opacity: .66;
+  }
+  #section-home.home-5000 .home-reference-architecture::after { opacity: .42; }
+}
