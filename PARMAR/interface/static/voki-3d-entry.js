@@ -50,7 +50,7 @@ class VOKKI3DRuntime {
 
       this.scene = new THREE.Scene();
       this.camera = new THREE.PerspectiveCamera(32, 1, 0.1, 100);
-      this.camera.position.set(0, 1.42, 7.2);
+      this.camera.position.set(0, 1.18, 2.85);
       this.scene.add(new THREE.HemisphereLight(0xe8e2d8, 0x242326, 2.0));
       const key = new THREE.DirectionalLight(0xffe2c2, 2.5);
       key.position.set(-2, 4, 4);
@@ -154,7 +154,8 @@ class VOKKI3DRuntime {
       this.host.dataset.characterAnimation = [...this.characters.values()].every(item => item.animation?.getAvailability().available)
         ? 'available' : 'partial';
       this.layoutCharacters();
-      this.camera.lookAt(0, 1.05, 0);
+      this.camera.lookAt(0, 1.18, 0);
+      this.host.dataset.characterFraming = 'stomach-up';
       this.resizeObserver = new ResizeObserver(() => this.resize());
       this.resizeObserver.observe(this.host);
       this.resize();
@@ -178,18 +179,23 @@ class VOKKI3DRuntime {
   }
 
   layoutCharacters() {
-    const others = [...this.characters.keys()].filter(name => name !== this.activeCharacter);
-    const order = [others[0], this.activeCharacter, others[1]].filter(Boolean);
-    const slots = order.length === 3 ? [-1.42, 0, 1.42] : order.length === 2 ? [-0.82, 0.82] : [0];
-    order.forEach((name, index) => {
-      const item = this.characters.get(name);
-      item.targetX = slots[index];
-      item.targetScale = name === this.activeCharacter ? 1.08 : 0.82;
-    });
+    // Present one selected digital human at portrait scale. The three character
+    // assets remain loaded and switchable, but are never compressed into a
+    // distant full-body lineup inside the narrow desktop presence stage.
+    for (const [name, item] of this.characters) {
+      const active = name === this.activeCharacter;
+      item.model.visible = active;
+      item.targetX = 0;
+      item.targetScale = active ? 1.06 : 1;
+      if (!active) {
+        item.model.position.x = 0;
+        item.model.scale.setScalar(item.baseScale);
+      }
+    }
     if (!this.motion) {
       for (const item of this.characters.values()) {
         item.model.position.x = item.targetX;
-        item.model.scale.setScalar(item.baseScale * item.targetScale);
+        if (item.model.visible) item.model.scale.setScalar(item.baseScale * item.targetScale);
       }
       if (this.renderer && this.scene && this.camera) this.renderer.render(this.scene, this.camera);
     }
