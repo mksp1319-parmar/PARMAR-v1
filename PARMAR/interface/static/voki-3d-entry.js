@@ -161,12 +161,20 @@ class VOKKI3DRuntime {
       const framingReports = [...this.characters.entries()].map(([name, item]) => {
         const bounds = new THREE.Box3().setFromObject(item.model);
         const height = bounds.max.y - bounds.min.y;
-        const projectY = (y) => new THREE.Vector3(0, y, 0).project(this.camera).y;
+        const project = (x, y, z) => new THREE.Vector3(x, y, z).project(this.camera);
+        const corners = [];
+        for (const x of [bounds.min.x, bounds.max.x]) {
+          for (const y of [bounds.min.y, bounds.max.y]) {
+            for (const z of [bounds.min.z, bounds.max.z]) corners.push(project(x, y, z));
+          }
+        }
         return {
           name,
-          headTopNdc: projectY(bounds.max.y),
-          stomachEdgeNdc: projectY(bounds.min.y + height * 0.47),
-          hipLineNdc: projectY(bounds.min.y + height * 0.34),
+          headTopNdc: project(0, bounds.max.y, 0).y,
+          stomachEdgeNdc: project(0, bounds.min.y + height * 0.47, 0).y,
+          hipLineNdc: project(0, bounds.min.y + height * 0.34, 0).y,
+          modelLeftNdc: Math.min(...corners.map(point => point.x)),
+          modelRightNdc: Math.max(...corners.map(point => point.x)),
         };
       });
       this.host.dataset.characterFraming = 'stomach-up';
