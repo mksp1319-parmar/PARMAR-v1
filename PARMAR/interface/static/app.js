@@ -2384,6 +2384,18 @@ function applyWorkspacePanelState(side, nextState, { immediate = false } = {}) {
   }
 }
 
+function restoreWorkspacePanelFocusIfReady() {
+  const anotherDrawerTransitioning = ['left', 'right'].some((candidate) => (
+    isCompactPanelViewport(candidate) && workspacePanels[candidate] !== 'closed'
+  ));
+  if (anotherDrawerTransitioning) return;
+
+  const focusOrigin = panelFocusOrigins.left || panelFocusOrigins.right;
+  panelFocusOrigins.left = null;
+  panelFocusOrigins.right = null;
+  if (focusOrigin?.isConnected) focusOrigin.focus?.({ preventScroll: true });
+}
+
 function finishWorkspacePanelTransition(side) {
   const current = workspacePanels[side];
   if (current !== 'opening' && current !== 'closing') return;
@@ -2391,11 +2403,7 @@ function finishWorkspacePanelTransition(side) {
   const nextState = current === 'opening' ? 'open' : 'closed';
   applyWorkspacePanelState(side, nextState, { immediate: true });
 
-  if (nextState === 'closed' && !['opening', 'open', 'closing'].includes(workspacePanels[side === 'left' ? 'right' : 'left'])) {
-    const focusOrigin = panelFocusOrigins[side];
-    panelFocusOrigins[side] = null;
-    focusOrigin?.focus?.({ preventScroll: true });
-  }
+  if (nextState === 'closed') restoreWorkspacePanelFocusIfReady();
 }
 
 function openWorkspacePanel(side, trigger = document.activeElement) {
@@ -2726,6 +2734,10 @@ function selectSection(sectionName, navKey = sectionName) {
   };
   if (dom.viewTitle) dom.viewTitle.textContent = sectionLabels[sectionName] || 'PARMAR';
   document.body.dataset.activeSection = sectionName;
+  if (sectionName === 'chat') {
+    syncChatComposerClearance();
+    window.requestAnimationFrame(() => syncChatComposerClearance());
+  }
   if (sectionName === 'system' && typeof renderSystemOverview === 'function') renderSystemOverview();
   for (const side of ['left', 'right']) {
     if (isCompactPanelViewport(side) && workspacePanels[side] !== 'closed') {
@@ -4392,6 +4404,15 @@ function resetReviewState(message = 'PARMAR is ready for a request.') {
   if (dom.approvalSafety) dom.approvalSafety.textContent = 'Awaiting review.';
   if (dom.approvalAlternative) dom.approvalAlternative.textContent = 'A recommendation will appear when available.';
   renderHome();
+}
+
+function syncChatComposerClearance() {
+  const composer = dom.chatInput?.closest('.chat-composer');
+  if (!composer || !dom.chatThread) return;
+  const height = composer.offsetHeight;
+  if (height > 0) {
+    dom.chatThread.style.setProperty('--chat-composer-clearance', `${height + 24}px`);
+  }
 }
 
 function resizeChatInput() {
@@ -6498,7 +6519,7 @@ function bindEvents() {
     const composer = dom.chatInput?.closest('.chat-composer');
     if (composer) {
       new window.ResizeObserver(() => {
-        dom.chatThread.style.setProperty('--chat-composer-clearance', `${composer.offsetHeight + 24}px`);
+        syncChatComposerClearance();
         updateChatJumpButton();
       }).observe(composer);
     }
