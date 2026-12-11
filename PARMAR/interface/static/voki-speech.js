@@ -243,7 +243,7 @@
           && (event?.name === undefined || event.name === 'word')
         ) {
           this.boundary = event.charIndex;
-          this.onStateChange({ state: this.state, boundary: this.boundary, text: this.currentText });
+          this.onStateChange({ state: this.state, boundary: this.boundary, text: this.currentText, language: this.currentLanguage || null });
         }
       };
       utterance.onend = () => {
