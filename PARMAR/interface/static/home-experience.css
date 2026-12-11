@@ -2451,3 +2451,80 @@ body[data-active-section="home"] .topbar .global-search {
     transform: none;
   }
 }
+
+/* H-10 — unify scene illumination and reflected-light response.
+   A restrained champagne/silver key-light ties Earth, Knot, platform,
+   architecture and floor together. No geometry, layout or asset is changed. */
+#section-home.home-5000 .home-reference-architecture {
+  background-image:
+    radial-gradient(ellipse at 50% 34%, rgba(207, 195, 171, .035), transparent 38%),
+    radial-gradient(ellipse at 50% 77%, rgba(179, 145, 111, .025), transparent 45%),
+    linear-gradient(180deg, rgba(187, 203, 199, .018), transparent 42%);
+}
+#section-home.home-5000 .home-planet-globe {
+  filter:
+    saturate(.88)
+    contrast(1.1)
+    brightness(.98)
+    drop-shadow(0 0 23px rgba(128, 169, 178, .16))
+    drop-shadow(0 12px 20px rgba(0, 0, 0, .4));
+}
+#section-home.home-5000 .home-knot-object {
+  filter:
+    drop-shadow(0 19px 24px rgba(0, 0, 0, .46))
+    drop-shadow(0 0 17px rgba(203, 211, 202, .09))
+    drop-shadow(0 0 28px rgba(184, 137, 94, .045));
+}
+#section-home.home-5000 .home-knot-object img {
+  filter:
+    contrast(1.18)
+    saturate(.72)
+    brightness(1.035)
+    drop-shadow(0 1px 1px rgba(238, 240, 233, .16))
+    drop-shadow(0 8px 12px rgba(0, 0, 0, .44))
+    drop-shadow(0 0 19px rgba(206, 217, 213, .13))
+    drop-shadow(0 0 12px rgba(184, 137, 94, .075));
+}
+#section-home.home-5000 .home-platform-detail {
+  filter:
+    drop-shadow(0 16px 24px rgba(0, 0, 0, .72))
+    drop-shadow(0 0 10px rgba(190, 205, 199, .055))
+    drop-shadow(0 0 18px rgba(184, 137, 94, .035));
+}
+#section-home.home-5000 .home-platform-reflection {
+  opacity: .38;
+  filter: blur(18px);
+}
+#section-home.home-5000 .home-architecture-floor {
+  box-shadow:
+    0 -18px 58px rgba(180, 197, 198, .032),
+    inset 0 2px 3px rgba(220, 229, 226, .07),
+    inset 0 18px 34px rgba(0, 0, 0, .56),
+    inset 0 -20px 42px rgba(0, 0, 0, .8);
+}
+#section-home.home-5000 .home-floor-reflection {
+  background:
+    radial-gradient(ellipse at 50% 4%, rgba(218, 222, 209, .105), transparent 38%),
+    linear-gradient(180deg,
+      rgba(204, 216, 212, .065),
+      rgba(174, 190, 189, .03) 24%,
+      rgba(179, 136, 99, .022) 42%,
+      transparent 82%);
+  opacity: .52;
+}
+@media (max-width: 760px) {
+  #section-home.home-5000 .home-knot-object img {
+    filter:
+      contrast(1.15)
+      saturate(.72)
+      brightness(1.025)
+      drop-shadow(0 5px 8px rgba(0, 0, 0, .42))
+      drop-shadow(0 0 12px rgba(206, 217, 213, .095));
+  }
+  #section-home.home-5000 .home-platform-reflection {
+    opacity: .25;
+  }
+  #section-home.home-5000 .home-floor-reflection {
+    opacity: .24;
+  }
+}
