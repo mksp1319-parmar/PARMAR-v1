@@ -29,6 +29,32 @@
     BLOCKED: 'cautious',
   });
 
+  const ORTHOGRAPHIC_PHONEME_PAIRS = Object.freeze([
+    ['th', 'TH'], ['ch', 'CH'], ['sh', 'SH'], ['zh', 'ZH'], ['ph', 'F'], ['ng', 'NG'],
+    ['ee', 'IY'], ['ea', 'IY'], ['oo', 'UW'], ['ou', 'AW'], ['ow', 'AW'],
+    ['ai', 'EY'], ['ay', 'EY'], ['oi', 'OY'], ['oy', 'OY'],
+    ['er', 'ER'], ['ar', 'AA'], ['or', 'AO'], ['ur', 'ER'],
+  ]);
+  const INITIAL_PHONEMES = Object.freeze({
+    a: 'AA', e: 'EH', i: 'IH', o: 'OW', u: 'UH',
+    p: 'P', b: 'B', m: 'M', f: 'F', v: 'V',
+    t: 'T', d: 'D', k: 'K', g: 'G', s: 'S', z: 'Z',
+    n: 'N', l: 'L', r: 'R', h: 'HH', w: 'W', y: 'Y',
+    j: 'JH', q: 'K', x: 'K',
+  });
+
+  function phonemeAtSpeechBoundary(spokenText, boundary) {
+    if (typeof spokenText !== 'string' || !Number.isInteger(boundary) || boundary < 0) return null;
+    const word = spokenText.slice(boundary).match(/^\\p{L}+/u)?.[0]?.toLowerCase();
+    if (!word) return null;
+    for (const [letters, phoneme] of ORTHOGRAPHIC_PHONEME_PAIRS) {
+      if (word.startsWith(letters)) return phoneme;
+    }
+    if (word.startsWith('c') && /[eiy]/.test(word[1] || '')) return 'S';
+    if (word.startsWith('g') && /[eiy]/.test(word[1] || '')) return 'JH';
+    return INITIAL_PHONEMES[word[0]] || null;
+  }
+
   function resolveIdentity() {
     return DEFAULT_VOKKI_IDENTITY;
   }
@@ -94,19 +120,8 @@
       const normalized = String(state || 'IDLE').toUpperCase();
       if (normalized === 'SPEAKING') {
         this.runtime3D.playAnimation('look');
-        if (Number.isInteger(boundary) && typeof spokenText === 'string') {
-          const character = spokenText.slice(boundary).trimStart().toLowerCase();
-          const pair = character.match(/^(th|ch|sh|zh|ph|[a-z])/);
-          const onset = pair?.[1] || '';
-          const phoneme = ({
-            th: 'TH', ch: 'CH', sh: 'SH', zh: 'ZH', ph: 'F',
-            p: 'P', b: 'B', m: 'M', f: 'F', v: 'V',
-            t: 'T', d: 'D', k: 'K', g: 'G', s: 'S', z: 'Z',
-            n: 'N', l: 'L', r: 'R',
-            a: 'AA', e: 'EH', i: 'IH', o: 'OW', u: 'UH',
-          })[onset];
-          if (phoneme) this.runtime3D.setPhoneme(phoneme, 0.72, 95);
-        }
+        const phoneme = phonemeAtSpeechBoundary(spokenText, boundary);
+        if (phoneme) this.runtime3D.setPhoneme(phoneme, 0.72, 95);
         return true;
       }
       if (['ENDED', 'CANCELLED', 'ERROR', 'IDLE'].includes(normalized)) {
@@ -152,5 +167,6 @@
     DEFAULT_VOKKI_IDENTITY,
     VOKKIAvatarPresentation,
     lifecycleExpressions,
+    phonemeAtSpeechBoundary,
   };
 });
