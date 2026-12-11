@@ -37,10 +37,14 @@ scene.render.filepath=str(outdir/f"{name}_preview_blender.png")
 bpy.ops.render.render(write_still=True)
 
 # Render every authored speech-viseme as a close-up acceptance artifact.
-viseme_names=["viseme_sil","viseme_PP","viseme_FF","viseme_TH","viseme_DD","viseme_kk","viseme_CH","viseme_SS","viseme_nn","viseme_RR","viseme_aa","viseme_E","viseme_I","viseme_O","viseme_U"]
-body=next((o for o in objects if o.name.lower()=="body"),None)
-if body is None or body.data.shape_keys is None:
-    raise SystemExit("Speech-viseme preview requires a Body mesh with shape keys")
+viseme_names=["viseme_CH","viseme_DD","viseme_E","viseme_FF","viseme_I","viseme_O","viseme_PP","viseme_RR","viseme_SS","viseme_TH","viseme_U","viseme_aa","viseme_kk","viseme_nn"]
+# glTF import names meshes after their source nodes; do not assume a mesh is named "Body".
+# Select the mesh that actually owns the complete canonical viseme set.
+body_candidates=[o for o in objects if o.data.shape_keys is not None]
+body=next((o for o in body_candidates if set(viseme_names).issubset({k.name for k in o.data.shape_keys.key_blocks})),None)
+if body is None:
+    found={o.name:[k.name for k in o.data.shape_keys.key_blocks] for o in body_candidates}
+    raise SystemExit(f"No imported mesh contains all canonical speech-viseme shape keys: {found}")
 key_blocks=body.data.shape_keys.key_blocks
 missing_visemes=[viseme for viseme in viseme_names if viseme not in key_blocks]
 if missing_visemes:
