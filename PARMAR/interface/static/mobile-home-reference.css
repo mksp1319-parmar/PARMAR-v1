@@ -58,7 +58,13 @@
 @media(max-height:720px) and (max-width:760px){
  #section-home.home-5000 .home-reference-status{bottom:calc(180px + env(safe-area-inset-bottom));}
 }
-/* Keyboard-reduced mobile viewports need a measured clearance above the fixed launch dock. */
+/* Preserve a real 3px clearance between the composer and launch dock at all tested heights. */
+@media(max-width:760px){
+ #section-home.home-5000 .home-command-surface{bottom:calc(85px + env(safe-area-inset-bottom));}
+}
+@media(max-height:720px) and (max-width:760px){
+ #section-home.home-5000 .home-command-surface{bottom:calc(79px + env(safe-area-inset-bottom));}
+}
 @media(max-height:600px) and (max-width:760px){
- #section-home.home-5000 .home-command-surface{bottom:calc(92px + env(safe-area-inset-bottom));}
+ #section-home.home-5000 .home-command-surface{bottom:calc(95px + env(safe-area-inset-bottom));}
 }
