@@ -116,11 +116,11 @@ class OAuthDiscovery:
         })
 
     def protected_resource_metadata(self) -> Mapping[str, object]:
-        scopes = sorted({
+        scopes = tuple(sorted({
             scope
-            for client_id in self.clients._clients
-            for scope in self.clients.get(client_id).allowed_scopes
-        })
+            for client in self.clients.all_clients()
+            for scope in client.allowed_scopes
+        }))
         return self._document({
             "resource": self.resource,
             "authorization_servers": (self.issuer,),
