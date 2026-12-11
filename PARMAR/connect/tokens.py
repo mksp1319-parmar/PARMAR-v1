@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
+import sqlite3
 from types import MappingProxyType
 from typing import Mapping
 
@@ -74,6 +75,7 @@ class OAuthTokenEndpoint:
         """Process a decoded form body; duplicate form keys must be rejected upstream."""
         if not isinstance(form, Mapping) or any(
             not isinstance(key, str) or not isinstance(value, str)
+            or len(key) > 64 or len(value) > 4096
             for key, value in form.items()
         ):
             return self._response(400, {"error": "invalid_request"})
@@ -120,7 +122,7 @@ class OAuthTokenEndpoint:
                 return self._response(400, {"error": "unsupported_grant_type"})
         except AuthorizationCodeError:
             return self._response(400, {"error": "invalid_grant"})
-        except (OSError, RuntimeError):
+        except (OSError, RuntimeError, sqlite3.Error):
             return self._response(503, {"error": "temporarily_unavailable"})
 
         return self._response(200, result)
