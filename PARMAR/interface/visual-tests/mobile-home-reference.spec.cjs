@@ -96,10 +96,8 @@ for (const viewport of [
     expect(layout.header.emblemWidth).toBeGreaterThanOrEqual(28);
     expect(layout.header.wordmarkWidth).toBeGreaterThanOrEqual(65);
     expect(layout.status.display).toBe('grid');
-    if (viewport.width <= 380) {
-      expect(layout.core.bottom).toBeLessThanOrEqual(layout.status.top - 2);
-      expect(layout.orb.bottom).toBeLessThanOrEqual(layout.status.top - 2);
-    }
+    expect(layout.core.bottom).toBeLessThanOrEqual(layout.status.top - 2);
+    expect(layout.orb.bottom).toBeLessThanOrEqual(layout.status.top - 2);
     expect(layout.dock.display).toBe('grid');
     expect(layout.composer.position).toBe('fixed');
     expect(layout.dock.position).toBe('fixed');
