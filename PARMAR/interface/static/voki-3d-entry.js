@@ -50,8 +50,8 @@ class VOKKI3DRuntime {
       this.renderer.setClearColor(0x000000, 0);
 
       this.scene = new THREE.Scene();
-      this.camera = new THREE.PerspectiveCamera(44, 1, 0.1, 100);
-      this.camera.position.set(0, 0.52, 2.0);
+      this.camera = new THREE.PerspectiveCamera(40, 1, 0.1, 100);
+      this.camera.position.set(0, 0.59, 1.8);
       this.scene.add(new THREE.HemisphereLight(0xe8e2d8, 0x242326, 2.0));
       const key = new THREE.DirectionalLight(0xffe2c2, 2.5);
       key.position.set(-2, 4, 4);
@@ -82,7 +82,7 @@ class VOKKI3DRuntime {
         const size = bounds.getSize(new THREE.Vector3());
         const center = bounds.getCenter(new THREE.Vector3());
         const scale = 1.95 / Math.max(size.y, 0.1);
-        model.scale.setScalar(scale);
+        model.scale.set(scale * 0.85, scale, scale);
         model.position.set(0, -center.y * scale, 0);
         this.scene.add(model);
 
@@ -156,7 +156,7 @@ class VOKKI3DRuntime {
       this.host.dataset.characterAnimation = [...this.characters.values()].every(item => item.animation?.getAvailability().available)
         ? 'available' : 'partial';
       this.layoutCharacters();
-      this.camera.lookAt(0, 0.52, 0);
+      this.camera.lookAt(0, 0.59, 0);
       this.camera.aspect = Math.max(1, this.host.clientWidth) / Math.max(1, this.host.clientHeight);
       this.camera.updateMatrixWorld(true);
       this.camera.updateProjectionMatrix();
@@ -229,13 +229,13 @@ class VOKKI3DRuntime {
       item.targetScale = 1;
       if (!active) {
         item.model.position.x = 0;
-        item.model.scale.setScalar(item.baseScale);
+        item.model.scale.set(item.baseScale * 0.85, item.baseScale, item.baseScale);
       }
     }
     if (!this.motion) {
       for (const item of this.characters.values()) {
         item.model.position.x = item.targetX;
-        if (item.model.visible) item.model.scale.setScalar(item.baseScale * item.targetScale);
+        if (item.model.visible) item.model.scale.set(item.baseScale * item.targetScale * 0.85, item.baseScale * item.targetScale, item.baseScale * item.targetScale);
       }
       if (this.renderer && this.scene && this.camera) this.renderer.render(this.scene, this.camera);
     }
@@ -426,7 +426,7 @@ class VOKKI3DRuntime {
       const target = item.baseScale * item.targetScale;
       const current = item.model.scale.x;
       const next = current + (target - current) * Math.min(1, delta * 4);
-      item.model.scale.setScalar(next);
+      item.model.scale.set(next * 0.85, next, next);
     }
     this.renderer.render(this.scene, this.camera);
   }
