@@ -170,6 +170,23 @@ def test_browser_origin_is_denied_unless_exactly_allowlisted():
     assert allowed.status == 200
 
 
+def test_accept_quality_zero_does_not_count_as_supported_media_type():
+    response = post(transport(), request("ping"), {
+        "Accept": "application/json;q=0, text/event-stream;q=1",
+    })
+    assert response.status == 406
+
+
+def test_origin_allowlist_rejects_non_origin_urls():
+    with pytest.raises(TypeError):
+        StreamableHTTPTransport(allowed_origins=frozenset({"https://parmar.example/path"}))
+
+
+def test_oversized_content_length_is_rejected_without_integer_overflow():
+    response = post(transport(), b"", {"Content-Length": "9" * 5000})
+    assert response.status == 413
+
+
 def test_unknown_json_rpc_envelope_fields_are_rejected():
     body = json.dumps({"jsonrpc": "2.0", "method": "ping", "id": 1, "authorization": "Bearer leaked"}).encode()
     response = post(transport(), body)
