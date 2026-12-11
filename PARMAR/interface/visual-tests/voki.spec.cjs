@@ -777,6 +777,12 @@ test('desktop 3D characters load and switch without changing the mobile presenta
     await expect(option).toHaveAttribute('aria-pressed', 'true');
     await expect(host).toHaveAttribute('data-active-character', name);
     await expect(controls.locator('[aria-pressed="true"]')).toHaveCount(1);
+    const expectedVisemes = name === 'RIVEN' ? 15 : 0;
+    await expect(host).toHaveAttribute('data-active-speech-viseme-count', String(expectedVisemes));
+    await expect(host).toHaveAttribute('data-active-speech-visemes', expectedVisemes === 15 ? 'complete' : 'incomplete');
+    const missingVisemes = await host.getAttribute('data-active-speech-visemes-missing');
+    if (expectedVisemes === 15) expect(missingVisemes).toBe('');
+    else expect(missingVisemes.split(',')).toHaveLength(15);
     const framing = await host.getAttribute('data-character-framing-evidence');
     const reports = JSON.parse(framing || '[]');
     const report = reports.find((item) => item.name === name);
