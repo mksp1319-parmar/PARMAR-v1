@@ -307,3 +307,43 @@ def test_client_redemption_does_not_expose_token_or_bearer_in_response(registry)
     response = request.body.getvalue()
     assert created.token.encode() not in response
     assert b"verified-client-token" not in response
+
+
+
+def test_client_redemption_rejects_unverified_resolver_result(registry):
+    created = registry.create(owner_id="owner-1", scopes={"connect.tools.read"})
+    request = redeem(registry, created, resolver=lambda _token: {"client_id": "spoofed"})
+    assert request.status == 401
+    assert registry.pending_for_owner(owner_id="owner-1") == ()
+
+
+def test_client_redemption_rejects_resolver_failure_without_leaking_details(registry):
+    created = registry.create(owner_id="owner-1", scopes={"connect.tools.read"})
+
+    def failed(_token):
+        raise RuntimeError("private verifier internals")
+
+    request = redeem(registry, created, resolver=failed)
+    assert request.status == 401
+    assert "private verifier internals" not in (request.error or "")
+
+
+def test_client_redemption_is_single_use_and_replay_is_denied(registry):
+    created = registry.create(owner_id="owner-1", scopes={"connect.tools.read"})
+    resolver = lambda _token: VerifiedClientIdentity("registered-client-7", "Trusted AI Connector")
+    first = redeem(registry, created, resolver=resolver)
+    second = redeem(registry, created, resolver=resolver)
+    assert first.status == 202
+    assert second.status == 409
+    assert len(registry.pending_for_owner(owner_id="owner-1")) == 1
+
+
+def test_client_redemption_cannot_escalate_requested_scopes(registry):
+    created = registry.create(owner_id="owner-1", scopes={"connect.tools.read"})
+    request = redeem(
+        registry, created,
+        resolver=lambda _token: VerifiedClientIdentity("registered-client-7", "Trusted AI Connector"),
+        payload_overrides={"requested_scopes": ["connect.tools.read", "connect.tools.write"]},
+    )
+    assert request.status == 400
+    assert registry.pending_for_owner(owner_id="owner-1") == ()
