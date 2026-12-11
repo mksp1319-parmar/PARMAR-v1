@@ -145,18 +145,13 @@ OAuth 2.1 authorization server:
 
 At CONNECT-23, this was validation/configuration groundwork only. CONNECT-24
 adds a separate transactional authorization-code storage primitive, described
-below. Neither stage issues access or refresh tokens; this foundation does not implement
-OAuth endpoints, discovery metadata, JWKS, signing-key management, token
-revocation, refresh rotation, or client authentication. It does not mount a
+below. CONNECT-25 adds an isolated opaque-token service described below. This foundation does not mount
+OAuth endpoints, discovery metadata, JWKS, or external client authentication. It does not mount a
 route in the host application or activate CONNECT. No token-signing algorithm
 or custom JWT format has been introduced. The existing `PyJWT[crypto]`
 dependency is not used to imply that a complete OAuth server exists.
 
-Before token issuance, the next implementation must adopt and pin a maintained
-OAuth authorization-server library, add transactional one-time authorization
-code storage and refresh-token rotation/reuse detection, bind tokens to the
-PARMAR issuer/resource/client/scopes, and provide revocation plus key lifecycle
-controls. These pieces require dedicated security review before any live route
+Before live token endpoint activation, the implementation must complete protocol conformance review, add external-client authentication and issuer/resource discovery, and undergo independent security testing. These pieces require dedicated security review before any live route
 is enabled. Runtime NO-GO and human consent remain unchanged.
 
 
@@ -179,9 +174,34 @@ in the same private database as invitation and owner-consent records:
 - Expired codes are marked terminal. Invalid client, redirect, or PKCE attempts
   do not consume a valid code.
 
-This is a storage and grant-validation primitive only. No authorization or
-token HTTP endpoint is mounted; no access/refresh tokens are issued; no signing
-keys, JWKS, discovery metadata, token revocation, or refresh-token rotation are
-implemented. A successful code redemption returns grant context only and is
-not an authenticated MCP session. The external-client route remains disabled,
-and Runtime NO-GO plus human approval boundaries remain unchanged.
+CONNECT-24 added the code storage primitive only. CONNECT-25 now exchanges codes through an isolated opaque-token service, but no HTTP endpoint is mounted and no external-client route is enabled. Token issuance does not itself create an authenticated MCP session. Runtime NO-GO and human approval boundaries remain unchanged.
+
+
+## OAuth opaque token lifecycle (CONNECT-25)
+
+The token endpoint service in `PARMAR/connect/tokens.py` is a protocol
+service, not a mounted HTTP route. It accepts a decoded form mapping and
+supports only authorization-code exchange and refresh-token rotation for
+pre-registered public clients.
+
+- Access tokens and refresh tokens are high-entropy opaque bearer secrets;
+  only SHA-256 digests are persisted. No JWT format or custom signing is used.
+- Token families are bound to the configured canonical HTTPS issuer, exact
+  resource identifier, client ID, owner consent, and approved scopes.
+- Access tokens default to 15 minutes. Refresh tokens default to 30 days and
+  are capped at 30 days. Lifetimes are configurable only within enforced bounds.
+- Refresh tokens rotate on every successful refresh. Reuse of an already-used
+  refresh token revokes the complete token family, including all descendant
+  access and refresh tokens.
+- Access-token resolution checks digest, active token/family status, expiry,
+  issuer, and resource before returning the owner/client/scope grant context.
+- Explicit family revocation invalidates every access and refresh token in it.
+- Token responses set `Cache-Control: no-store` and `Pragma: no-cache`.
+
+This remains an isolated service layer: no token HTTP route, OAuth discovery
+metadata, JWKS, external client verifier, or MCP bearer-resolver wiring is
+activated. The configured issuer/resource must be fixed by trusted host
+configuration, never copied from an untrusted request Host header. The service
+does not claim RFC 9207 issuer identification response support or complete
+OAuth/OIDC conformance. Independent security review is required before routing
+real client traffic. Runtime NO-GO and human approval boundaries remain intact.
