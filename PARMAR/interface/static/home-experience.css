@@ -1411,3 +1411,26 @@ body[data-active-section="home"] .topbar .global-search {
     width: 100px;
   }
 }
+
+
+/* Compact desktop: reserve a clean lane between the lower-left oversight
+   surfaces and the centred quick-launch dock. */
+@media (min-width: 761px) and (max-width: 1180px) {
+  #section-home.home-5000 .home-reference-status {
+    width: 170px;
+    left: 16px;
+    bottom: 3.5%;
+  }
+  #section-home.home-5000 .home-reference-status-item {
+    grid-template-columns: 28px minmax(0, 1fr);
+    gap: 7px;
+    padding: 7px;
+  }
+  #section-home.home-5000 .home-status-emblem {
+    width: 26px;
+    height: 26px;
+  }
+  #section-home.home-5000 .home-status-arrow {
+    display: none;
+  }
+}
