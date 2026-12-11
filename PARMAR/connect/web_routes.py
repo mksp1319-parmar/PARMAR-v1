@@ -1,0 +1,204 @@
+"""Authenticated owner-facing HTTP routes for PARMAR CONNECT.
+
+Client redemption is intentionally absent until a verifiable client identity
+mechanism is available. These handlers never accept owner identity from JSON.
+"""
+from __future__ import annotations
+
+import json
+import re
+from datetime import datetime, timezone
+from urllib.parse import urlsplit
+from uuid import UUID
+
+from PARMAR.connect.invitation_links import build_invitation_url
+from PARMAR.connect.invitations import (
+    CreatedInvitation,
+    InvitationAlreadyUsed,
+    InvitationError,
+    InvitationExpired,
+    InvitationNotFound,
+    InvalidInvitation,
+)
+from PARMAR.connect.sqlite_invitations import SQLiteInvitationRegistry
+
+_ID_RE = re.compile(
+    r"^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+    re.IGNORECASE,
+)
+
+
+def _send(request, status: int, payload: dict[str, object]) -> None:
+    body = json.dumps(payload, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
+    request.send_response(status)
+    request.send_header("Content-Type", "application/json")
+    request.send_header("Content-Length", str(len(body)))
+    request.send_header("Cache-Control", "no-store")
+    request.send_header("X-Content-Type-Options", "nosniff")
+    request.end_headers()
+    request.wfile.write(body)
+
+
+def _owner_id(context: object) -> str:
+    principal = getattr(context, "principal", None)
+    user_id = getattr(principal, "user_id", None)
+    if user_id is None:
+        raise PermissionError
+    return str(user_id)
+
+
+def _public_request(record) -> dict[str, object]:
+    return {
+        "request_id": record.request_id,
+        "invitation_id": record.invitation_id,
+        "client": {"id": record.client_id, "name": record.client_name},
+        "requested_scopes": sorted(record.requested_scopes),
+        "status": record.status,
+        "created_at": record.created_at.isoformat(),
+    }
+
+
+def handle_connect_get(
+    request: object,
+    *,
+    path: str,
+    context: object,
+    registry: SQLiteInvitationRegistry,
+) -> bool:
+    if path != "/api/connect/requests":
+        return False
+    try:
+        owner = _owner_id(context)
+        records = registry.pending_for_owner(owner_id=owner)
+    except PermissionError:
+        request.send_error(401, "A trusted authenticated account session is required")
+        return True
+    except Exception:
+        request.send_error(503, "CONNECT storage is unavailable")
+        return True
+    _send(request, 200, {"requests": [_public_request(item) for item in records]})
+    return True
+
+
+def handle_connect_post(
+    request: object,
+    *,
+    path: str,
+    payload: dict[str, object],
+    context: object,
+    registry: SQLiteInvitationRegistry,
+    public_base_url: str,
+) -> bool:
+    if path == "/api/connect/invitations":
+        try:
+            owner = _owner_id(context)
+        except PermissionError:
+            request.send_error(401, "A trusted authenticated account session is required")
+            return True
+        if set(payload) - {"scopes", "ttl_seconds"}:
+            request.send_error(400, "Unsupported invitation fields")
+            return True
+        scopes = payload.get("scopes", ["connect.tools.read"])
+        ttl = payload.get("ttl_seconds", 600)
+        if not isinstance(scopes, list) or any(not isinstance(item, str) for item in scopes):
+            request.send_error(400, "Invitation scopes must be a list of strings")
+            return True
+        if isinstance(ttl, bool) or not isinstance(ttl, int):
+            request.send_error(400, "Invitation lifetime must be an integer")
+            return True
+        try:
+            created = registry.create(owner_id=owner, scopes=scopes, ttl_seconds=ttl)
+            link = build_invitation_url(public_base_url, created)
+        except InvalidInvitation as error:
+            request.send_error(400, str(error))
+            return True
+        except Exception:
+            request.send_error(503, "CONNECT invitation storage is unavailable")
+            return True
+        _send(request, 201, {
+            "invitation_id": created.invitation_id,
+            "url": link,
+            "expires_at": created.expires_at.isoformat(),
+            "scopes": sorted(created.scopes),
+            "client_redemption": "not_configured",
+        })
+        return True
+
+    prefix = "/api/connect/requests/"
+    suffix = "/decision"
+    if path.startswith(prefix) and path.endswith(suffix):
+        try:
+            owner = _owner_id(context)
+        except PermissionError:
+            request.send_error(401, "A trusted authenticated account session is required")
+            return True
+        request_id = path[len(prefix):-len(suffix)]
+        if not _ID_RE.fullmatch(request_id):
+            request.send_error(404, "Connection request not found")
+            return True
+        if set(payload) - {"decision", "approved_scopes"}:
+            request.send_error(400, "Unsupported decision fields")
+            return True
+        decision = payload.get("decision")
+        scopes = payload.get("approved_scopes", [])
+        if decision not in {"accept", "reject"}:
+            request.send_error(400, "Decision must be accept or reject")
+            return True
+        if not isinstance(scopes, list) or any(not isinstance(item, str) for item in scopes):
+            request.send_error(400, "Approved scopes must be a list of strings")
+            return True
+        if decision == "reject" and scopes:
+            request.send_error(400, "Rejected requests cannot grant permissions")
+            return True
+        try:
+            record = registry.decide(
+                owner_id=owner,
+                request_id=request_id,
+                decision=decision,
+                approved_scopes=scopes,
+            )
+        except InvitationNotFound:
+            request.send_error(404, "Connection request not found")
+            return True
+        except (InvitationAlreadyUsed, InvitationExpired):
+            request.send_error(409, "Connection request is no longer pending")
+            return True
+        except InvitationError:
+            request.send_error(400, "Connection decision is invalid")
+            return True
+        except Exception:
+            request.send_error(503, "CONNECT storage is unavailable")
+            return True
+        _send(request, 200, {"request": _public_request(record), "approved_scopes": sorted(record.approved_scopes)})
+        return True
+
+    revoke_prefix = "/api/connect/invitations/"
+    revoke_suffix = "/revoke"
+    if path.startswith(revoke_prefix) and path.endswith(revoke_suffix):
+        try:
+            owner = _owner_id(context)
+        except PermissionError:
+            request.send_error(401, "A trusted authenticated account session is required")
+            return True
+        invitation_id = path[len(revoke_prefix):-len(revoke_suffix)]
+        if not _ID_RE.fullmatch(invitation_id):
+            request.send_error(404, "Invitation not found")
+            return True
+        if payload:
+            request.send_error(400, "Revocation accepts an empty JSON object only")
+            return True
+        try:
+            registry.revoke_invitation(owner_id=owner, invitation_id=invitation_id)
+        except InvitationNotFound:
+            request.send_error(404, "Invitation not found")
+            return True
+        except InvitationAlreadyUsed:
+            request.send_error(409, "Invitation is no longer pending")
+            return True
+        except Exception:
+            request.send_error(503, "CONNECT storage is unavailable")
+            return True
+        _send(request, 200, {"revoked": True, "invitation_id": invitation_id})
+        return True
+
+    return False
