@@ -36,10 +36,19 @@ def _set_neutral(morphs):
         for block,_keys in entries: block.value=0.0
 
 def _render(bpy,scene,path):
-    scene.render.filepath=str(path); bpy.ops.render.render(write_still=True)
-    image=bpy.data.images.get("Render Result")
-    if image is None or not image.size[0] or not image.size[1]: raise RuntimeError("No valid Blender Render Result")
-    return array("f",image.pixels[:])
+    scene.render.filepath=str(path)
+    bpy.ops.render.render(write_still=True)
+    if not path.is_file():
+        raise RuntimeError(f"Blender render did not produce an image file: {path}")
+    # In background Blender runs, the transient Render Result datablock may be
+    # unavailable after write_still=True. Read the persisted PNG instead.
+    image=bpy.data.images.load(str(path),check_existing=False)
+    try:
+        if not image.size[0] or not image.size[1]:
+            raise RuntimeError(f"Blender render produced an empty image: {path}")
+        return array("f",image.pixels[:])
+    finally:
+        bpy.data.images.remove(image)
 
 def main():
     import bpy
