@@ -64,7 +64,7 @@
 
   function setBusy(value) {
     busy = value;
-    ui.create.disabled = value;
+    ui.create.disabled = value || Boolean(invitationId);
     ui.refresh.disabled = value;
     ui.copy.disabled = value;
     ui.revoke.disabled = value;
@@ -155,6 +155,10 @@
 
   async function createInvitation() {
     if (busy) return;
+    if (invitationId) {
+      feedback('Revoke the current invitation before creating another one.', 'error');
+      return;
+    }
     setBusy(true);
     ui.result.hidden = true;
     feedback('Creating a one-time invitation…');
