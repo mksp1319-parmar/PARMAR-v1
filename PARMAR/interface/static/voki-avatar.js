@@ -140,6 +140,7 @@
         : 'UNKNOWN';
       const expression = lifecycleExpressions[lifecycle];
       this.lifecycle = lifecycle;
+      this.runtime3D?.setLifecycleState(lifecycle);
       this.root.dataset.lifecycleState = lifecycle;
       this.root.dataset.expression = expression;
       this.root.setAttribute('aria-label', `VOKKI visual identity, ${expression.replaceAll('-', ' ')}`);
