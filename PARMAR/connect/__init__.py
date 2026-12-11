@@ -1,4 +1,4 @@
-"""PARMAR CONNECT protocol, transport, invitation, storage, and link foundations."""
+"""PARMAR CONNECT protocol, transport, invitation, OAuth, and storage foundations."""
 from .client_auth import VerifiedClientIdentity
 from .http import HTTPResponse, StreamableHTTPTransport
 from .invitation_links import build_invitation_url, extract_invitation_token_from_fragment
@@ -13,6 +13,14 @@ from .invitations import (
     InvalidInvitation,
 )
 from .mcp import AuthorizationContext, MCPProtocolError, PARMARMCPServer
+from .oauth import (
+    OAuthAuthorizationError,
+    OAuthAuthorizationRequest,
+    OAuthClientRegistration,
+    OAuthClientRegistry,
+    validate_authorization_request,
+    verify_pkce_s256,
+)
 from .protocol import (
     PROTOCOL_VERSION,
     ProtocolValidationError,
@@ -34,6 +42,10 @@ __all__ = [
     "InvitationRegistry",
     "InvalidInvitation",
     "MCPProtocolError",
+    "OAuthAuthorizationError",
+    "OAuthAuthorizationRequest",
+    "OAuthClientRegistration",
+    "OAuthClientRegistry",
     "PARMARMCPServer",
     "PROTOCOL_VERSION",
     "ProtocolValidationError",
@@ -45,4 +57,6 @@ __all__ = [
     "extract_invitation_token_from_fragment",
     "validate_request",
     "validate_response",
+    "validate_authorization_request",
+    "verify_pkce_s256",
 ]
