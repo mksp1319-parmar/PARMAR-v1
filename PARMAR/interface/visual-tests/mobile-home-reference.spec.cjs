@@ -71,6 +71,7 @@ for (const viewport of [
     fs.mkdirSync(screenshotDirectory, { recursive: true });
     const home = await openMobileHome(page, viewport.width, viewport.height);
     const layout = await measureMobileLayers(home);
+    console.log('MOBILE_HOME_REFERENCE_LAYOUT', viewport.name, JSON.stringify(layout));
 
     expect(layout.document.width).toBeLessThanOrEqual(layout.viewport.width);
     expect(layout.status.display).toBe('grid');
@@ -113,6 +114,7 @@ test('Mobile Home composer remains reachable when the visual viewport is reduced
   await page.setViewportSize({ width: 390, height: 560 });
 
   const layout = await measureMobileLayers(home);
+  console.log('MOBILE_HOME_REFERENCE_KEYBOARD_LAYOUT', JSON.stringify(layout));
   expect(await input.evaluate((element) => document.activeElement === element)).toBe(true);
   expect(layout.composer.position).toBe('fixed');
   expect(layout.dock.position).toBe('fixed');
