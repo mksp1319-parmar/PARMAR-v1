@@ -1,5 +1,6 @@
 """PARMAR CONNECT protocol, transport, invitation, OAuth, and storage foundations."""
 from .client_auth import VerifiedClientIdentity
+from .discovery import OAuthDiscovery, OAuthDiscoveryDocument, OAuthDiscoveryError
 from .http import HTTPResponse, StreamableHTTPTransport
 from .invitation_links import build_invitation_url, extract_invitation_token_from_fragment
 from .invitations import (
@@ -51,6 +52,9 @@ __all__ = [
     "InvalidInvitation",
     "MCPProtocolError",
     "OAuthAuthorizationError",
+    "OAuthDiscovery",
+    "OAuthDiscoveryDocument",
+    "OAuthDiscoveryError",
     "OAuthAuthorizationRequest",
     "OAuthClientRegistration",
     "OAuthClientRegistry",
