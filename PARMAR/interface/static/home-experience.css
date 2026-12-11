@@ -2544,3 +2544,24 @@ body[data-active-section="home"] .topbar .global-search {
     width: 300px;
   }
 }
+
+
+/* H-12 — consistent keyboard focus visibility across Home controls. */
+#section-home.home-5000 :is(
+  button,
+  a,
+  input,
+  textarea,
+  select,
+  [tabindex]:not([tabindex="-1"])
+):focus-visible {
+  outline: 2px solid #d0a77a;
+  outline-offset: 3px;
+  scroll-margin-block: 12px;
+}
+
+#section-home.home-5000 .home-command-surface textarea:focus-visible,
+#section-home.home-5000 .home-command-search input:focus-visible {
+  outline: 2px solid #d0a77a;
+  outline-offset: 3px;
+}
