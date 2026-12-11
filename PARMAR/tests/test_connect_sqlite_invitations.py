@@ -107,3 +107,25 @@ def test_database_does_not_store_raw_invitation_token(registry):
     with registry._connect() as db:
         rows = db.execute("SELECT * FROM connect_invitations").fetchall()
     assert created.token not in repr([dict(row) for row in rows])
+
+
+
+def test_expired_invitation_state_is_persisted(registry):
+    from datetime import timedelta
+    from PARMAR.connect.invitations import InvitationExpired
+
+    created = create(registry)
+    with pytest.raises(InvitationExpired):
+        registry.submit_request(
+            invitation_token=created.token,
+            client_id="verified-client",
+            client_name="AI Client",
+            requested_scopes={"connect.tools.read"},
+            now=created.expires_at,
+        )
+    with registry._connect() as db:
+        row = db.execute(
+            "SELECT status FROM connect_invitations WHERE invitation_id=?",
+            (created.invitation_id,),
+        ).fetchone()
+    assert row["status"] == "expired"
