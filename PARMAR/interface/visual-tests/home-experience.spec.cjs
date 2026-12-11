@@ -215,3 +215,43 @@ test('Home records browser errors and local-only loading evidence', async ({ pag
     contentType: 'application/json',
   });
 });
+
+
+test('Home controls expose a visible keyboard focus indicator', async ({ page }) => {
+  const home = await openHome(page, 1366, 900);
+  const selectors = [
+    '#home-command-plus',
+    '#home-chat-input',
+    '#home-command-voice',
+    '.home-command-send',
+    '[data-home-mode-button="presence"]',
+    '[data-home-mode-button="exploration"]',
+    '[data-home-mode-button="mission"]',
+  ];
+
+  for (const selector of selectors) {
+    const control = home.locator(selector);
+    await control.focus();
+    await expect(control).toBeFocused();
+    const outline = await control.evaluate((element) => {
+      const style = getComputedStyle(element);
+      return { style: style.outlineStyle, width: style.outlineWidth, color: style.outlineColor };
+    });
+    expect(outline.style).toBe('solid');
+    expect(outline.width).toBe('2px');
+    expect(outline.color).toBe('rgb(208, 167, 122)');
+  }
+});
+
+test('Home command menu maintains accessible expanded state', async ({ page }) => {
+  const home = await openHome(page, 390, 844);
+  const trigger = home.locator('#home-command-plus');
+  const menu = home.locator('#home-command-menu');
+
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  await trigger.focus();
+  await page.keyboard.press('Enter');
+  await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+  await expect(menu).toBeVisible();
+  await expect(menu.locator('[role="menuitem"]:not([disabled])')).toHaveCount(4);
+});
