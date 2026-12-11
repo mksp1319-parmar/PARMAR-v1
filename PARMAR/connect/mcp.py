@@ -199,5 +199,3 @@ class PARMARMCPServer:
             "isError": True,
         })
 
-
-PARMARMCPServer = PARMARMCPServer
