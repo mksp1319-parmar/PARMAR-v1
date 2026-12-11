@@ -161,22 +161,8 @@ class VOKKI3DRuntime {
       this.camera.aspect = Math.max(1, this.host.clientWidth) / Math.max(1, this.host.clientHeight);
       this.camera.updateMatrixWorld(true);
       this.camera.updateProjectionMatrix();
-      // Fit each desktop character to the actual stage width. The GLBs have
-      // different arm/hand spans, so a single global X scale clips some models.
-      for (const item of this.characters.values()) {
-        item.model.updateMatrixWorld(true);
-        const bounds = new THREE.Box3().setFromObject(item.model);
-        const projectedX = [bounds.min.x, bounds.max.x].flatMap(x => (
-          [bounds.min.y, bounds.max.y].flatMap(y => (
-            [bounds.min.z, bounds.max.z].map(z => new THREE.Vector3(x, y, z).project(this.camera).x)
-          ))
-        ));
-        const maxHorizontalExtent = Math.max(...projectedX.map(value => Math.abs(value)));
-        const fitFactor = maxHorizontalExtent > 0.80 ? 0.80 / maxHorizontalExtent : 1;
-        item.horizontalScale *= fitFactor;
-        item.model.scale.x *= fitFactor;
-        item.model.updateMatrixWorld(true);
-      }
+      // Fit against the current desktop stage dimensions.
+      this.fitCharactersToStageWidth();
       const framingReports = [...this.characters.entries()].map(([name, item]) => {
         const bounds = new THREE.Box3().setFromObject(item.model);
         const height = bounds.max.y - bounds.min.y;
@@ -381,6 +367,29 @@ class VOKKI3DRuntime {
     }
   }
 
+  fitCharactersToStageWidth() {
+    if (!this.camera) return;
+    // Rebuild from the uncompressed baseline on every resize. This avoids
+    // cumulative X distortion and keeps each model inside the stage at
+    // different desktop aspect ratios.
+    for (const item of this.characters.values()) {
+      const scale = item.baseScale * item.targetScale;
+      item.model.scale.set(scale * 0.68, scale, scale);
+      item.model.updateMatrixWorld(true);
+      const bounds = new THREE.Box3().setFromObject(item.model);
+      const projectedX = [bounds.min.x, bounds.max.x].flatMap(x => (
+        [bounds.min.y, bounds.max.y].flatMap(y => (
+          [bounds.min.z, bounds.max.z].map(z => new THREE.Vector3(x, y, z).project(this.camera).x)
+        ))
+      ));
+      const maxHorizontalExtent = Math.max(...projectedX.map(value => Math.abs(value)));
+      const fitFactor = maxHorizontalExtent > 0.80 ? 0.80 / maxHorizontalExtent : 1;
+      item.horizontalScale = 0.68 * fitFactor;
+      item.model.scale.x = scale * item.horizontalScale;
+      item.model.updateMatrixWorld(true);
+    }
+  }
+
   resize() {
     if (!this.renderer || !this.host) return;
     const fallbackImage = this.host.querySelector('.voki-avatar-default-image');
@@ -403,6 +412,7 @@ class VOKKI3DRuntime {
     this.renderer.setSize(width, height, false);
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
+    this.fitCharactersToStageWidth();
     this.canvas.hidden = false;
     if (fallbackImage) {
       fallbackImage.hidden = false;
