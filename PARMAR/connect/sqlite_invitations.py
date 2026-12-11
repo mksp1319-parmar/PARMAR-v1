@@ -146,6 +146,36 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                     ON connect_oauth_codes(request_id) WHERE status='issued';
                 CREATE INDEX IF NOT EXISTS idx_connect_oauth_owner_client
                     ON connect_oauth_codes(owner_id, client_id, status);
+                CREATE TABLE IF NOT EXISTS connect_oauth_families (
+                    family_id TEXT PRIMARY KEY,
+                    owner_id TEXT NOT NULL,
+                    client_id TEXT NOT NULL,
+                    resource TEXT NOT NULL,
+                    scopes_json TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    expires_at TEXT NOT NULL,
+                    status TEXT NOT NULL CHECK (status IN ('active', 'revoked'))
+                );
+                CREATE TABLE IF NOT EXISTS connect_oauth_access_tokens (
+                    token_id TEXT PRIMARY KEY,
+                    family_id TEXT NOT NULL REFERENCES connect_oauth_families(family_id),
+                    token_digest TEXT NOT NULL UNIQUE,
+                    created_at TEXT NOT NULL,
+                    expires_at TEXT NOT NULL,
+                    status TEXT NOT NULL CHECK (status IN ('active', 'revoked'))
+                );
+                CREATE INDEX IF NOT EXISTS idx_connect_oauth_access_digest
+                    ON connect_oauth_access_tokens(token_digest, status);
+                CREATE TABLE IF NOT EXISTS connect_oauth_refresh_tokens (
+                    refresh_id TEXT PRIMARY KEY,
+                    family_id TEXT NOT NULL REFERENCES connect_oauth_families(family_id),
+                    token_digest TEXT NOT NULL UNIQUE,
+                    created_at TEXT NOT NULL,
+                    expires_at TEXT NOT NULL,
+                    status TEXT NOT NULL CHECK (status IN ('active', 'used', 'revoked', 'expired'))
+                );
+                CREATE INDEX IF NOT EXISTS idx_connect_oauth_refresh_digest
+                    ON connect_oauth_refresh_tokens(token_digest, status);
             """)
 
     @staticmethod
@@ -505,3 +535,268 @@ class SQLiteInvitationRegistry(InvitationRegistry):
             except Exception:
                 db.rollback()
                 raise
+
+
+    @staticmethod
+    def _oauth_secret_digest(value: str) -> str:
+        return hashlib.sha256(value.encode("ascii")).hexdigest()
+
+    def exchange_authorization_code(
+        self,
+        *,
+        code: str,
+        client_id: str,
+        redirect_uri: str,
+        code_verifier: str,
+        resource: str,
+        access_ttl_seconds: int = 900,
+        refresh_ttl_seconds: int = 2592000,
+        now: datetime | None = None,
+    ) -> dict[str, object]:
+        """Atomically consume a code and create opaque access/refresh tokens."""
+        current = self._now(now)
+        if not isinstance(code, str) or not code or len(code) > 256:
+            raise AuthorizationCodeError("Authorization code is invalid.")
+        safe_client = self._identity(client_id, "client_id")
+        if not isinstance(redirect_uri, str) or not redirect_uri or len(redirect_uri) > 2048:
+            raise AuthorizationCodeError("Authorization code is invalid.")
+        if not isinstance(resource, str) or not resource.startswith("https://") or len(resource) > 2048:
+            raise AuthorizationCodeError("A configured HTTPS resource identifier is required.")
+        if type(access_ttl_seconds) is not int or not 60 <= access_ttl_seconds <= 3600:
+            raise AuthorizationCodeError("Access-token lifetime is outside policy.")
+        if type(refresh_ttl_seconds) is not int or not 3600 <= refresh_ttl_seconds <= 2592000:
+            raise AuthorizationCodeError("Refresh-token lifetime is outside policy.")
+
+        code_digest = self._oauth_secret_digest(code)
+        family_id = secrets.token_urlsafe(24)
+        access_token = secrets.token_urlsafe(32)
+        refresh_token = secrets.token_urlsafe(48)
+        access_digest = self._oauth_secret_digest(access_token)
+        refresh_digest = self._oauth_secret_digest(refresh_token)
+        access_expiry = current + timedelta(seconds=access_ttl_seconds)
+        refresh_expiry = current + timedelta(seconds=refresh_ttl_seconds)
+
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            try:
+                row = db.execute(
+                    "SELECT * FROM connect_oauth_codes WHERE code_digest=?",
+                    (code_digest,),
+                ).fetchone()
+                if row is None or row["status"] != "issued":
+                    raise AuthorizationCodeError("Authorization code is invalid or already used.")
+                if current >= self._dt(row["expires_at"]):
+                    db.execute(
+                        "UPDATE connect_oauth_codes SET status='expired' WHERE code_id=?",
+                        (row["code_id"],),
+                    )
+                    db.commit()
+                    raise AuthorizationCodeError("Authorization code has expired.")
+                if row["client_id"] != safe_client or row["redirect_uri"] != redirect_uri:
+                    raise AuthorizationCodeError("Authorization code is invalid.")
+                if not verify_pkce_s256(code_verifier, row["code_challenge"]):
+                    raise AuthorizationCodeError("Authorization code is invalid.")
+
+                db.execute(
+                    """INSERT INTO connect_oauth_families
+                    (family_id, owner_id, client_id, resource, scopes_json,
+                     created_at, expires_at, status)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, 'active')""",
+                    (
+                        family_id, row["owner_id"], row["client_id"], resource,
+                        row["scopes_json"], current.isoformat(),
+                        refresh_expiry.isoformat(),
+                    ),
+                )
+                db.execute(
+                    """INSERT INTO connect_oauth_access_tokens
+                    (token_id, family_id, token_digest, created_at, expires_at, status)
+                    VALUES (?, ?, ?, ?, ?, 'active')""",
+                    (secrets.token_urlsafe(18), family_id, access_digest,
+                     current.isoformat(), access_expiry.isoformat()),
+                )
+                db.execute(
+                    """INSERT INTO connect_oauth_refresh_tokens
+                    (refresh_id, family_id, token_digest, created_at, expires_at, status)
+                    VALUES (?, ?, ?, ?, ?, 'active')""",
+                    (secrets.token_urlsafe(18), family_id, refresh_digest,
+                     current.isoformat(), refresh_expiry.isoformat()),
+                )
+                db.execute(
+                    "UPDATE connect_oauth_codes SET status='consumed' WHERE code_id=? AND status='issued'",
+                    (row["code_id"],),
+                )
+                if db.execute("SELECT changes()").fetchone()[0] != 1:
+                    raise AuthorizationCodeError("Authorization code is invalid or already used.")
+                db.commit()
+                return {
+                    "access_token": access_token,
+                    "refresh_token": refresh_token,
+                    "token_type": "Bearer",
+                    "expires_in": access_ttl_seconds,
+                    "scope": " ".join(sorted(self._json_scopes(row["scopes_json"]))),
+                    "resource": resource,
+                }
+            except Exception:
+                db.rollback()
+                raise
+
+    def rotate_refresh_token(
+        self,
+        *,
+        refresh_token: str,
+        client_id: str,
+        resource: str,
+        access_ttl_seconds: int = 900,
+        now: datetime | None = None,
+    ) -> dict[str, object]:
+        """Rotate a refresh token; reuse of an old token revokes its entire family."""
+        current = self._now(now)
+        if not isinstance(refresh_token, str) or not refresh_token or len(refresh_token) > 256:
+            raise AuthorizationCodeError("Refresh token is invalid.")
+        safe_client = self._identity(client_id, "client_id")
+        if not isinstance(resource, str) or not resource.startswith("https://") or len(resource) > 2048:
+            raise AuthorizationCodeError("A configured HTTPS resource identifier is required.")
+        if type(access_ttl_seconds) is not int or not 60 <= access_ttl_seconds <= 3600:
+            raise AuthorizationCodeError("Access-token lifetime is outside policy.")
+
+        digest = self._oauth_secret_digest(refresh_token)
+        next_access = secrets.token_urlsafe(32)
+        next_refresh = secrets.token_urlsafe(48)
+        next_access_digest = self._oauth_secret_digest(next_access)
+        next_refresh_digest = self._oauth_secret_digest(next_refresh)
+        access_expiry = current + timedelta(seconds=access_ttl_seconds)
+
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            try:
+                row = db.execute(
+                    "SELECT * FROM connect_oauth_refresh_tokens WHERE token_digest=?",
+                    (digest,),
+                ).fetchone()
+                if row is None:
+                    raise AuthorizationCodeError("Refresh token is invalid.")
+                family = db.execute(
+                    "SELECT * FROM connect_oauth_families WHERE family_id=?",
+                    (row["family_id"],),
+                ).fetchone()
+                if family is None or family["client_id"] != safe_client or family["resource"] != resource:
+                    raise AuthorizationCodeError("Refresh token is invalid.")
+                if row["status"] == "used":
+                    db.execute(
+                        "UPDATE connect_oauth_families SET status='revoked' WHERE family_id=?",
+                        (row["family_id"],),
+                    )
+                    db.execute(
+                        "UPDATE connect_oauth_access_tokens SET status='revoked' WHERE family_id=?",
+                        (row["family_id"],),
+                    )
+                    db.execute(
+                        "UPDATE connect_oauth_refresh_tokens SET status='revoked' WHERE family_id=?",
+                        (row["family_id"],),
+                    )
+                    db.commit()
+                    raise AuthorizationCodeError("Refresh-token reuse detected; token family revoked.")
+                if (
+                    row["status"] != "active"
+                    or family["status"] != "active"
+                    or current >= self._dt(row["expires_at"])
+                    or current >= self._dt(family["expires_at"])
+                ):
+                    db.execute(
+                        "UPDATE connect_oauth_refresh_tokens SET status='expired' WHERE refresh_id=? AND status='active'",
+                        (row["refresh_id"],),
+                    )
+                    db.commit()
+                    raise AuthorizationCodeError("Refresh token has expired or been revoked.")
+
+                db.execute(
+                    "UPDATE connect_oauth_refresh_tokens SET status='used' WHERE refresh_id=? AND status='active'",
+                    (row["refresh_id"],),
+                )
+                if db.execute("SELECT changes()").fetchone()[0] != 1:
+                    raise AuthorizationCodeError("Refresh token is invalid.")
+                db.execute(
+                    """INSERT INTO connect_oauth_access_tokens
+                    (token_id, family_id, token_digest, created_at, expires_at, status)
+                    VALUES (?, ?, ?, ?, ?, 'active')""",
+                    (secrets.token_urlsafe(18), row["family_id"], next_access_digest,
+                     current.isoformat(), access_expiry.isoformat()),
+                )
+                db.execute(
+                    """INSERT INTO connect_oauth_refresh_tokens
+                    (refresh_id, family_id, token_digest, created_at, expires_at, status)
+                    VALUES (?, ?, ?, ?, ?, 'active')""",
+                    (secrets.token_urlsafe(18), row["family_id"], next_refresh_digest,
+                     current.isoformat(), family["expires_at"]),
+                )
+                db.commit()
+                return {
+                    "access_token": next_access,
+                    "refresh_token": next_refresh,
+                    "token_type": "Bearer",
+                    "expires_in": access_ttl_seconds,
+                    "scope": " ".join(sorted(self._json_scopes(family["scopes_json"]))),
+                    "resource": resource,
+                }
+            except Exception:
+                db.rollback()
+                raise
+
+    def resolve_access_token(
+        self,
+        *,
+        access_token: str,
+        resource: str,
+        now: datetime | None = None,
+    ) -> dict[str, object] | None:
+        """Resolve an opaque bearer token to active, resource-bound grant data."""
+        current = self._now(now)
+        if not isinstance(access_token, str) or not access_token or len(access_token) > 256:
+            return None
+        if not isinstance(resource, str) or not resource.startswith("https://"):
+            return None
+        digest = self._oauth_secret_digest(access_token)
+        with self._connect() as db:
+            row = db.execute(
+                """SELECT a.*, f.owner_id, f.client_id, f.resource,
+                          f.scopes_json, f.status AS family_status,
+                          f.expires_at AS family_expires_at
+                   FROM connect_oauth_access_tokens a
+                   JOIN connect_oauth_families f ON f.family_id=a.family_id
+                   WHERE a.token_digest=?""",
+                (digest,),
+            ).fetchone()
+        if (
+            row is None or row["status"] != "active"
+            or row["family_status"] != "active"
+            or row["resource"] != resource
+            or current >= self._dt(row["expires_at"])
+            or current >= self._dt(row["family_expires_at"])
+        ):
+            return None
+        return {
+            "owner_id": row["owner_id"],
+            "client_id": row["client_id"],
+            "resource": row["resource"],
+            "scopes": self._json_scopes(row["scopes_json"]),
+            "expires_at": self._dt(row["expires_at"]),
+        }
+
+    def revoke_oauth_token_family(self, *, family_id: str) -> bool:
+        """Revoke a token family and all descendant access/refresh tokens."""
+        key = self._identity(family_id, "family_id")
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            family = db.execute(
+                "SELECT family_id FROM connect_oauth_families WHERE family_id=?",
+                (key,),
+            ).fetchone()
+            if family is None:
+                db.rollback()
+                return False
+            db.execute("UPDATE connect_oauth_families SET status='revoked' WHERE family_id=?", (key,))
+            db.execute("UPDATE connect_oauth_access_tokens SET status='revoked' WHERE family_id=?", (key,))
+            db.execute("UPDATE connect_oauth_refresh_tokens SET status='revoked' WHERE family_id=?", (key,))
+            db.commit()
+        return True
