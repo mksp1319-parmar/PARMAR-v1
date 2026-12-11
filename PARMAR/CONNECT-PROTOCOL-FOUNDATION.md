@@ -49,6 +49,36 @@ application data directory with restrictive filesystem permissions and
 appropriate backup/retention controls. It is not wired to PARMAR's user
 database, does not create authenticated routes, and does not send notifications.
 
+## Owner-facing HTTP integration
+
+`PARMAR/interface/futuristic_app.py` mounts these owner-side routes behind the
+existing server-resolved session, canonical trusted-account check, same-origin
+POST validation, and session CSRF validation:
+
+- `POST /api/connect/invitations` — create a one-time invitation.
+- `GET /api/connect/requests` — list pending requests for the signed-in owner.
+- `POST /api/connect/requests/{request_id}/decision` — accept a requested
+  permission subset or reject.
+- `POST /api/connect/invitations/{invitation_id}/revoke` — revoke an unused link.
+
+Configure `PARMAR_CONNECT_PUBLIC_BASE_URL` to the exact HTTPS PARMAR origin
+before creating share links. The server never derives it from the request Host
+header. `PARMAR_CONNECT_DB_PATH` optionally selects the private SQLite file;
+otherwise the local default is `~/.local/share/parmar/connect/invitations.sqlite3`.
+The database directory must be mode 0700 and the file mode 0600; symlinks are
+rejected. Only sessions with a current canonical PARMAR account identity can use
+these routes. Local development-auth identities are not accepted.
+
+## Client-side boundary and notifications
+
+Client redemption is not mounted. There is not yet a verified client identity
+or OAuth authorization server, so no untrusted client ID can be posted as if
+verified. The request inbox returns an empty list until a compatible client has
+a separately verified redemption channel. There is no push notification
+delivery; the owner inbox is an authenticated polling/read endpoint. An
+approved request is a recorded consent decision, not yet an active MCP
+credential/session.
+
 ## Critical trust boundary
 
 Owner and client identities must come from trusted server-side authentication
