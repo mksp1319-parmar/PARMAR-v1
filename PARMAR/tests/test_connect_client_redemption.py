@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 import pytest
 
 from PARMAR.connect.client_auth import VerifiedClientIdentity
-from PARMAR.connect.invitations import InvitationNotFound
+from PARMAR.connect.invitations import InvitationAlreadyUsed, InvitationNotFound
 from PARMAR.connect.sqlite_invitations import SQLiteInvitationRegistry
 
 
@@ -71,7 +71,7 @@ def test_sqlite_redemption_consumes_correct_invitation_and_persists_verified_ide
     assert request.status == "pending"
     assert request.client_id == "registered-client"
     assert request.client_name == "Trusted Connector"
-    with pytest.raises(Exception):
+    with pytest.raises(InvitationAlreadyUsed):
         registry.submit_request(
             invitation_token=invitation.token,
             invitation_id=invitation.invitation_id,
