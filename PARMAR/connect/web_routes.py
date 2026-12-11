@@ -7,8 +7,10 @@ from __future__ import annotations
 
 import json
 import re
+from typing import Callable
 from uuid import UUID
 
+from PARMAR.connect.client_auth import VerifiedClientIdentity
 from PARMAR.connect.invitation_links import build_invitation_url
 from PARMAR.connect.invitations import (
     CreatedInvitation,
@@ -87,7 +89,71 @@ def handle_connect_post(
     context: object,
     registry: SQLiteInvitationRegistry,
     public_base_url: str,
+    client_identity_resolver: Callable[[str], VerifiedClientIdentity] | None = None,
 ) -> bool:
+    if path == "/api/connect/redemptions":
+        if set(payload) != {"invitation_id", "invitation_token", "requested_scopes"}:
+            request.send_error(400, "Redemption requires invitation_id, invitation_token, and requested_scopes only")
+            return True
+        invitation_id = payload.get("invitation_id")
+        invitation_token = payload.get("invitation_token")
+        scopes = payload.get("requested_scopes")
+        if not isinstance(invitation_id, str) or not _ID_RE.fullmatch(invitation_id):
+            request.send_error(400, "Invitation identifier is invalid")
+            return True
+        if not isinstance(invitation_token, str) or not 32 <= len(invitation_token) <= 256:
+            request.send_error(400, "Invitation secret is invalid")
+            return True
+        if not isinstance(scopes, list) or not scopes or any(not isinstance(item, str) for item in scopes):
+            request.send_error(400, "Requested permissions must be a non-empty list of strings")
+            return True
+        if client_identity_resolver is None:
+            request.send_error(503, "Verified client authentication is not configured")
+            return True
+        headers = getattr(request, "headers", None)
+        authorization = headers.get("Authorization", "") if headers is not None else ""
+        match = re.fullmatch(r"Bearer ([A-Za-z0-9._~+/-]+=*)", authorization) if isinstance(authorization, str) else None
+        if match is None:
+            request.send_error(401, "A verified client bearer credential is required")
+            return True
+        try:
+            identity = client_identity_resolver(match.group(1))
+            if type(identity) is not VerifiedClientIdentity:
+                raise PermissionError("Client identity was not issued by trusted authentication middleware")
+        except Exception:
+            request.send_error(401, "Client authentication failed")
+            return True
+        try:
+            record = registry.submit_request(
+                invitation_token=invitation_token,
+                invitation_id=invitation_id,
+                client_id=identity.client_id,
+                client_name=identity.client_name,
+                requested_scopes=scopes,
+            )
+        except InvitationNotFound:
+            request.send_error(404, "Invitation is invalid or unavailable")
+            return True
+        except InvitationExpired:
+            request.send_error(410, "Invitation has expired")
+            return True
+        except InvitationAlreadyUsed:
+            request.send_error(409, "Invitation is no longer available")
+            return True
+        except InvitationError:
+            request.send_error(400, "Invitation or requested permissions are invalid")
+            return True
+        except Exception:
+            request.send_error(503, "CONNECT storage is unavailable")
+            return True
+        _send(request, 202, {
+            "request_id": record.request_id,
+            "status": "pending",
+            "owner_inbox": "available",
+            "notification_delivery": "not_configured",
+        })
+        return True
+
     if path == "/api/connect/invitations":
         try:
             owner = _owner_id(context)
