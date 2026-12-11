@@ -746,6 +746,10 @@ test('desktop 3D characters load and switch without changing the mobile presenta
   await expect(canvas).toBeVisible();
   const host = page.locator('#section-voki [data-voki-avatar-host]');
   await expect(host).toHaveAttribute('data-avatar-appearance', 'vokki-world-3d');
+  await expect(host).toHaveAttribute('data-speech-visemes', 'complete');
+  await expect(host).toHaveAttribute('data-eye-tracking', 'cursor-gaze-active');
+  await expect(host).toHaveAttribute('data-natural-blink', 'active');
+  await expect(host).toHaveAttribute('data-character-animation', 'available');
 
   for (const name of ['RIVEN', 'NYRA', 'ALTHEA']) {
     const option = controls.locator(`[data-voki-character="${name}"]`);
