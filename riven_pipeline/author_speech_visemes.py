@@ -142,7 +142,9 @@ def main():
 
     missing = [name for name in VISEMES if name not in names]
     if not missing:
-        print(json.dumps({"status": "already_complete", "visemes": len(VISEMES)}))
+        if output.resolve() != args.input.resolve():
+            output.write_bytes(args.input.read_bytes())
+        print(json.dumps({"status": "already_complete", "visemes": len(VISEMES), "output": str(output)}))
         return
 
     binary_out = bytearray(binary)
