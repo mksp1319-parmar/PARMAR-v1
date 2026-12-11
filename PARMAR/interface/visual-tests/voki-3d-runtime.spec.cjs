@@ -130,22 +130,48 @@ test('VOKKI renders and switches all three local 3D characters on mobile and des
   await expect(page.locator('[data-voki-character="riven"]')).toHaveAttribute('aria-pressed', 'true');
   await expect(avatar.locator('img')).toHaveCount(0);
 
+  const cameraProfiles = [];
+  const captureCameraProfile = async (character) => {
+    const profile = await avatar.evaluate((host) => ({
+      id: host.dataset.vokiCameraProfile,
+      fov: Number(host.dataset.vokiCameraFov),
+      distance: Number(host.dataset.vokiCameraDistance),
+      boundsHeight: Number(host.dataset.vokiCameraBoundsHeight),
+      targetY: Number(host.dataset.vokiCameraTargetY),
+    }));
+    expect(profile.id).toBe(character);
+    expect(profile.distance).toBeGreaterThan(0);
+    expect(profile.boundsHeight).toBeGreaterThan(0);
+    cameraProfiles.push({ character, ...profile });
+  };
+  await captureCameraProfile('riven');
+
   await page.locator('[data-voki-character="nyra"]').focus();
   await page.keyboard.press('Enter');
   await expect(avatar).toHaveAttribute('data-avatar-character', 'nyra', { timeout: 30_000 });
   await expect(avatar).toHaveAttribute('data-voki-camera-profile', 'nyra');
   await expect(page.locator('[data-voki-character="nyra"]')).toHaveAttribute('aria-pressed', 'true');
+  await captureCameraProfile('nyra');
   await page.locator('[data-voki-character="althea"]').click();
   await expect(avatar).toHaveAttribute('data-avatar-character', 'althea', { timeout: 30_000 });
   await expect(avatar).toHaveAttribute('data-voki-camera-profile', 'althea');
   await expect(page.locator('[data-voki-character="althea"]')).toHaveAttribute('aria-pressed', 'true');
+  await captureCameraProfile('althea');
+  const landscapeDistance = cameraProfiles.at(-1).distance;
   await page.screenshot({ path: testInfo.outputPath('voki-desktop-althea-1440.png') });
+
+  // Narrower desktop framing must account for its tighter horizontal FOV.
+  await page.setViewportSize({ width: 800, height: 1000 });
+  await expect(avatar).toHaveAttribute('data-voki-camera-profile', 'althea');
+  const narrowDesktopDistance = Number(await avatar.getAttribute('data-voki-camera-distance'));
+  expect(narrowDesktopDistance).toBeGreaterThan(landscapeDistance);
 
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(avatar).toHaveAttribute('data-voki-camera-profile', 'mobile-legacy');
   await expect(avatar).toHaveAttribute('data-voki-camera-fov', '30');
   await expect(avatar).toHaveAttribute('data-voki-camera-distance', '4.90');
   await expect(avatar).toHaveAttribute('data-voki-camera-bounds-height', '');
+  await expect(avatar).toHaveAttribute('data-voki-camera-target-y', '1.17');
   await expect(avatar.locator('[data-voki-3d-canvas]')).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('voki-mobile-althea-390.png') });
 
@@ -169,4 +195,18 @@ test('VOKKI renders and switches all three local 3D characters on mobile and des
   expect(failedRequests).toEqual([]);
   expect(externalRequests).toEqual([]);
   expect(browserErrors).toEqual([]);
+  await testInfo.attach('vokki-camera-profile-evidence', {
+    body: Buffer.from(JSON.stringify({
+      profiles: cameraProfiles,
+      landscapeDistance,
+      narrowDesktopDistance,
+      mobileCamera: {
+        profile: await avatar.getAttribute('data-voki-camera-profile'),
+        fov: await avatar.getAttribute('data-voki-camera-fov'),
+        distance: await avatar.getAttribute('data-voki-camera-distance'),
+        targetY: await avatar.getAttribute('data-voki-camera-target-y'),
+      },
+    }, null, 2)),
+    contentType: 'application/json',
+  });
 });
