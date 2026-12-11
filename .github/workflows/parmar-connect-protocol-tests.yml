@@ -28,4 +28,4 @@ jobs:
       - name: Install test runner
         run: python -m pip install --disable-pip-version-check pytest
       - name: Run CONNECT protocol contract tests
-        run: python -m pytest PARMAR/tests/test_connect_protocol.py -q
+        run: python -m pytest PARMAR/tests/test_connect_protocol.py PARMAR/tests/test_connect_mcp.py -q
