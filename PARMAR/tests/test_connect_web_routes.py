@@ -189,3 +189,24 @@ def test_unmatched_route_is_not_claimed(registry):
         context=context(),
         registry=registry,
     )
+
+
+@pytest.mark.parametrize("base_url", [
+    "http://parmar.example",
+    "https://user:pass@parmar.example",
+    "https://parmar.example?token=secret",
+    "https://parmar.example/#fragment",
+])
+def test_invalid_public_base_url_does_not_create_invitation(registry, base_url):
+    request = FakeRequest()
+    handle_connect_post(
+        request,
+        path="/api/connect/invitations",
+        payload={},
+        context=context(),
+        registry=registry,
+        public_base_url=base_url,
+    )
+    assert request.status == 503
+    with registry._connect() as db:
+        assert db.execute("SELECT COUNT(*) FROM connect_invitations").fetchone()[0] == 0
