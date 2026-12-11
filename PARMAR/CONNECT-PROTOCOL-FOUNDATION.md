@@ -4,8 +4,9 @@
 
 This milestone provides a provider-independent JSON contract, read-only MCP
 core, stateless Streamable HTTP adapter, invitation/consent state machine,
-transactional SQLite persistence, and safe invitation URL formatter. It does
-not mount a public endpoint, start a listener, provide OAuth, or deliver
+transactional SQLite persistence, safe invitation URL formatting, and a
+fail-closed client redemption handler contract. It does not configure client
+authentication/OAuth, activate a public client connection, or deliver push
 notifications.
 
 ## Invitation lifecycle
@@ -74,14 +75,24 @@ these routes. Local development-auth identities are not accepted.
 
 ## CONNECT dashboard and client-side boundary
 
-Client redemption is not mounted. There is not yet a verified client identity
-or OAuth authorization server, so no untrusted client ID can be posted as if
-verified. The request inbox returns an empty list until a compatible client has
-a separately verified redemption channel. There is no push notification
-delivery; the owner inbox refreshes through an authenticated read endpoint when
-the owner opens or manually refreshes the dashboard. An
-approved request is a recorded consent decision, not yet an active MCP
-credential/session.
+The `POST /api/connect/redemptions` handler contract now accepts an invitation
+identifier, one-time invitation secret, and requested scopes, plus a separate
+Bearer client credential. It calls only an injected server-side
+`client_identity_resolver`; client ID/name fields supplied in JSON are rejected.
+The resolver must verify issuer/signature, audience, expiry, revocation, client
+registration/binding, and authentication method before returning
+`VerifiedClientIdentity`. The SQLite redemption operation binds the invitation
+identifier to the token digest, consumes the invitation transactionally, and
+creates a pending owner request. The response contains no bearer or invitation
+secret.
+
+The host currently injects no client identity resolver, so this handler returns
+503 for redemption attempts. No OAuth authorization server, registered client
+credential issuance, or provider-specific client verifier exists yet. There is
+no push notification delivery; the owner inbox refreshes through an
+authenticated read endpoint. Owner approval remains a consent record, not an
+active MCP credential/session. Do not log Authorization headers, redemption
+bodies, or full invitation URLs/fragments.
 
 ## Critical trust boundary
 
