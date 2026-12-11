@@ -734,7 +734,7 @@ for (const viewport of viewports) {
   });
 }
 
-test('desktop 3D characters load and switch without changing the mobile presentation', async ({ page }) => {
+test('desktop 3D characters load and switch without changing the mobile presentation', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/');
