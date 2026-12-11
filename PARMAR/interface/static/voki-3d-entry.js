@@ -81,7 +81,7 @@ class VOKKI3DRuntime {
         const bounds = new THREE.Box3().setFromObject(model);
         const size = bounds.getSize(new THREE.Vector3());
         const center = bounds.getCenter(new THREE.Vector3());
-        const scale = 1.95 / Math.max(size.y, 0.1);
+        const scale = 2.25 / Math.max(size.y, 0.1);
         model.scale.set(scale * 0.68, scale, scale);
         model.position.set(0, -center.y * scale, 0);
         this.scene.add(model);
