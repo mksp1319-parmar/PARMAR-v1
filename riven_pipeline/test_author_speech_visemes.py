@@ -82,7 +82,7 @@ class SpeechVisemeAuthoringTests(unittest.TestCase):
                 self.assertEqual(accessor["componentType"], 5126)
                 self.assertEqual(accessor["type"], "VEC3")
                 self.assertEqual(accessor["count"], 4)
-                self.assertEqual(len(name), len("viseme_sil"))
+                self.assertIn(name, VISEMES)
             raw = output.read_bytes()
             self.assertEqual(struct.unpack_from("<I", raw, 8)[0], len(raw))
 
