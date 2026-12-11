@@ -99,6 +99,7 @@ class OAuthTokenEndpoint:
                     client_id=client_id,
                     redirect_uri=form["redirect_uri"],
                     code_verifier=form["code_verifier"],
+                    issuer=self._issuer,
                     resource=self._resource,
                     access_ttl_seconds=self._access_ttl,
                     refresh_ttl_seconds=self._refresh_ttl,
@@ -110,6 +111,7 @@ class OAuthTokenEndpoint:
                 result = self._registry.rotate_refresh_token(
                     refresh_token=form["refresh_token"],
                     client_id=client_id,
+                    issuer=self._issuer,
                     resource=self._resource,
                     access_ttl_seconds=self._access_ttl,
                     now=now,
