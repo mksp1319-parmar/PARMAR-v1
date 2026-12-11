@@ -240,7 +240,8 @@ def test_access_token_expiry_and_explicit_family_revocation(registry, endpoint):
     )
     with registry._connect() as db:
         family_id = db.execute("SELECT family_id FROM connect_oauth_families").fetchone()["family_id"]
-    assert registry.revoke_oauth_token_family(family_id=family_id) is True
+    assert registry.revoke_oauth_token_family(owner_id='wrong-owner', family_id=family_id) is False
+    assert registry.revoke_oauth_token_family(owner_id='owner-1', family_id=family_id) is True
     assert registry.resolve_access_token(
         access_token=access, issuer=ISSUER, resource=RESOURCE, now=NOW + timedelta(seconds=3)
     ) is None
