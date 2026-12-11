@@ -31,8 +31,8 @@ _RESPONSE_REQUIRED = {
 }
 _RESPONSE_OPTIONAL = {"error"}
 _RESPONSE_STATUSES = {"accepted", "completed", "failed", "cancelled", "blocked"}
-_ID_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}\\Z")
-_SCOPE_PATTERN = re.compile(r"[a-z][a-z0-9._:-]{0,63}\\Z")
+_ID_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}\Z")
+_SCOPE_PATTERN = re.compile(r"[a-z][a-z0-9._:-]{0,63}\Z")
 _SECRET_FIELD_PATTERN = re.compile(
     r"(?:api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|"
     r"password|authorization|cookie|private[_-]?key)",
