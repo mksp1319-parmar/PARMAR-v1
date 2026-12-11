@@ -86,10 +86,12 @@ identifier to the token digest, consumes the invitation transactionally, and
 creates a pending owner request. The response contains no bearer or invitation
 secret.
 
-The host currently injects no client identity resolver, so this handler returns
-503 for redemption attempts. No OAuth authorization server, registered client
-credential issuance, or provider-specific client verifier exists yet. There is
-no push notification delivery; the owner inbox refreshes through an
+The host does not yet dispatch this redemption path: its existing browser POST
+pipeline requires a PARMAR owner session and CSRF token, which must not be
+reused as external-client authentication. The standalone handler returns 503
+when no trusted resolver is injected. No OAuth authorization server,
+registered client credential issuance, or provider-specific client verifier
+exists yet. There is no push notification delivery; the owner inbox refreshes through an
 authenticated read endpoint. Owner approval remains a consent record, not an
 active MCP credential/session. Do not log Authorization headers, redemption
 bodies, or full invitation URLs/fragments.
