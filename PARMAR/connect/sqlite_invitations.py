@@ -150,6 +150,7 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                     family_id TEXT PRIMARY KEY,
                     owner_id TEXT NOT NULL,
                     client_id TEXT NOT NULL,
+                    issuer TEXT NOT NULL,
                     resource TEXT NOT NULL,
                     scopes_json TEXT NOT NULL,
                     created_at TEXT NOT NULL,
@@ -548,6 +549,7 @@ class SQLiteInvitationRegistry(InvitationRegistry):
         client_id: str,
         redirect_uri: str,
         code_verifier: str,
+        issuer: str,
         resource: str,
         access_ttl_seconds: int = 900,
         refresh_ttl_seconds: int = 2592000,
@@ -560,8 +562,11 @@ class SQLiteInvitationRegistry(InvitationRegistry):
         safe_client = self._identity(client_id, "client_id")
         if not isinstance(redirect_uri, str) or not redirect_uri or len(redirect_uri) > 2048:
             raise AuthorizationCodeError("Authorization code is invalid.")
-        if not isinstance(resource, str) or not resource.startswith("https://") or len(resource) > 2048:
-            raise AuthorizationCodeError("A configured HTTPS resource identifier is required.")
+        if (
+            not isinstance(issuer, str) or not issuer.startswith("https://") or len(issuer) > 2048
+            or not isinstance(resource, str) or not resource.startswith("https://") or len(resource) > 2048
+        ):
+            raise AuthorizationCodeError("Canonical HTTPS issuer and resource identifiers are required.")
         if type(access_ttl_seconds) is not int or not 60 <= access_ttl_seconds <= 3600:
             raise AuthorizationCodeError("Access-token lifetime is outside policy.")
         if type(refresh_ttl_seconds) is not int or not 3600 <= refresh_ttl_seconds <= 2592000:
@@ -599,11 +604,11 @@ class SQLiteInvitationRegistry(InvitationRegistry):
 
                 db.execute(
                     """INSERT INTO connect_oauth_families
-                    (family_id, owner_id, client_id, resource, scopes_json,
+                    (family_id, owner_id, client_id, issuer, resource, scopes_json,
                      created_at, expires_at, status)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, 'active')""",
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active')""",
                     (
-                        family_id, row["owner_id"], row["client_id"], resource,
+                        family_id, row["owner_id"], row["client_id"], issuer, resource,
                         row["scopes_json"], current.isoformat(),
                         refresh_expiry.isoformat(),
                     ),
@@ -646,6 +651,7 @@ class SQLiteInvitationRegistry(InvitationRegistry):
         *,
         refresh_token: str,
         client_id: str,
+        issuer: str,
         resource: str,
         access_ttl_seconds: int = 900,
         now: datetime | None = None,
@@ -655,8 +661,11 @@ class SQLiteInvitationRegistry(InvitationRegistry):
         if not isinstance(refresh_token, str) or not refresh_token or len(refresh_token) > 256:
             raise AuthorizationCodeError("Refresh token is invalid.")
         safe_client = self._identity(client_id, "client_id")
-        if not isinstance(resource, str) or not resource.startswith("https://") or len(resource) > 2048:
-            raise AuthorizationCodeError("A configured HTTPS resource identifier is required.")
+        if (
+            not isinstance(issuer, str) or not issuer.startswith("https://") or len(issuer) > 2048
+            or not isinstance(resource, str) or not resource.startswith("https://") or len(resource) > 2048
+        ):
+            raise AuthorizationCodeError("Canonical HTTPS issuer and resource identifiers are required.")
         if type(access_ttl_seconds) is not int or not 60 <= access_ttl_seconds <= 3600:
             raise AuthorizationCodeError("Access-token lifetime is outside policy.")
 
@@ -680,7 +689,10 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                     "SELECT * FROM connect_oauth_families WHERE family_id=?",
                     (row["family_id"],),
                 ).fetchone()
-                if family is None or family["client_id"] != safe_client or family["resource"] != resource:
+                if (
+                    family is None or family["client_id"] != safe_client
+                    or family["issuer"] != issuer or family["resource"] != resource
+                ):
                     raise AuthorizationCodeError("Refresh token is invalid.")
                 if row["status"] == "used":
                     db.execute(
@@ -747,6 +759,7 @@ class SQLiteInvitationRegistry(InvitationRegistry):
         self,
         *,
         access_token: str,
+        issuer: str,
         resource: str,
         now: datetime | None = None,
     ) -> dict[str, object] | None:
@@ -754,12 +767,15 @@ class SQLiteInvitationRegistry(InvitationRegistry):
         current = self._now(now)
         if not isinstance(access_token, str) or not access_token or len(access_token) > 256:
             return None
-        if not isinstance(resource, str) or not resource.startswith("https://"):
+        if (
+            not isinstance(issuer, str) or not issuer.startswith("https://")
+            or not isinstance(resource, str) or not resource.startswith("https://")
+        ):
             return None
         digest = self._oauth_secret_digest(access_token)
         with self._connect() as db:
             row = db.execute(
-                """SELECT a.*, f.owner_id, f.client_id, f.resource,
+                """SELECT a.*, f.owner_id, f.client_id, f.issuer, f.resource,
                           f.scopes_json, f.status AS family_status,
                           f.expires_at AS family_expires_at
                    FROM connect_oauth_access_tokens a
@@ -770,7 +786,7 @@ class SQLiteInvitationRegistry(InvitationRegistry):
         if (
             row is None or row["status"] != "active"
             or row["family_status"] != "active"
-            or row["resource"] != resource
+            or row["issuer"] != issuer or row["resource"] != resource
             or current >= self._dt(row["expires_at"])
             or current >= self._dt(row["family_expires_at"])
         ):
@@ -778,6 +794,7 @@ class SQLiteInvitationRegistry(InvitationRegistry):
         return {
             "owner_id": row["owner_id"],
             "client_id": row["client_id"],
+            "issuer": row["issuer"],
             "resource": row["resource"],
             "scopes": self._json_scopes(row["scopes_json"]),
             "expires_at": self._dt(row["expires_at"]),
