@@ -122,6 +122,7 @@ test('VOKKI renders and switches all three local 3D characters on mobile and des
   await expect(avatar).toHaveAttribute('data-avatar-character', 'riven');
   await expect(avatar).toHaveAttribute('data-voki-camera-profile', 'riven');
   await expect(avatar).toHaveAttribute('data-voki-camera-fov', '30');
+  await expect(avatar).toHaveAttribute('data-voki-facial-mode', 'desktop-gaze-blink');
   expect(Number(await avatar.getAttribute('data-voki-camera-distance'))).toBeGreaterThan(0);
   expect(Number(await avatar.getAttribute('data-voki-camera-bounds-height'))).toBeGreaterThan(0);
   await expect(avatar.locator('[data-voki-3d-canvas]')).toBeVisible();
@@ -188,6 +189,8 @@ test('VOKKI renders and switches all three local 3D characters on mobile and des
 
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(avatar).toHaveAttribute('data-voki-camera-profile', 'mobile-legacy');
+  await expect(avatar).toHaveAttribute('data-voki-facial-mode', 'mobile-legacy');
+  await expect(avatar).toHaveAttribute('data-voki-gaze', 'center');
   await expect(avatar).toHaveAttribute('data-voki-camera-fov', '30');
   await expect(avatar).toHaveAttribute('data-voki-camera-distance', '4.90');
   await expect(avatar).toHaveAttribute('data-voki-camera-bounds-height', '');
