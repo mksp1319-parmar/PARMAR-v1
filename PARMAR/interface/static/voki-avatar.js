@@ -43,8 +43,9 @@
     j: 'JH', q: 'K', x: 'K',
   });
 
-  function phonemeAtSpeechBoundary(spokenText, boundary) {
+  function phonemeAtSpeechBoundary(spokenText, boundary, language = 'en-US') {
     if (typeof spokenText !== 'string' || !Number.isInteger(boundary) || boundary < 0) return null;
+    if (typeof language !== 'string' || !/^en(?:-|$)/i.test(language.trim())) return null;
     const word = spokenText.slice(boundary).match(/^[\s\p{P}\p{S}]*([\p{L}]+)/u)?.[1]?.toLowerCase();
     if (!word) return null;
     for (const [letters, phoneme] of ORTHOGRAPHIC_PHONEME_PAIRS) {
@@ -115,13 +116,13 @@
       return this.runtime3D?.getSpeechVisemeAvailability() || null;
     }
 
-    setSpeechState(state, boundary = null, spokenText = '') {
+    setSpeechState(state, boundary = null, spokenText = '', language = 'en-US') {
       if (!this.runtime3D) return false;
       const normalized = String(state || 'IDLE').toUpperCase();
       if (normalized === 'SPEAKING') {
         const talking = this.runtime3D.playAnimation('talk');
         if (!talking?.played) this.runtime3D.playAnimation('look');
-        const phoneme = phonemeAtSpeechBoundary(spokenText, boundary);
+        const phoneme = phonemeAtSpeechBoundary(spokenText, boundary, language);
         if (phoneme) this.runtime3D.setPhoneme(phoneme, 0.72, 95);
         return true;
       }
