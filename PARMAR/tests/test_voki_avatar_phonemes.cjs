@@ -7,7 +7,7 @@ const { phonemeAtSpeechBoundary } = require('../interface/static/voki-avatar.js'
 test('word-boundary phoneme mapper recognizes common English consonant digraphs', () => {
   const cases = [
     ['think', 'TH'], ['chair', 'CH'], ['ship', 'SH'], ['phone', 'F'],
-    ['sing', 'NG'], ['judge', 'JH'],
+    ['sing', 'NG'], ['judge', 'JH'], ['cat', 'K'],
   ];
   for (const [word, expected] of cases) {
     assert.equal(phonemeAtSpeechBoundary(word, 0), expected, word);
@@ -16,9 +16,9 @@ test('word-boundary phoneme mapper recognizes common English consonant digraphs'
 
 test('word-boundary phoneme mapper recognizes common vowel teams', () => {
   const cases = [
-    ['see', 'IY'], ['bread', 'IY'], ['moon', 'UW'], ['house', 'AW'],
-    ['snow', 'AW'], ['rain', 'EY'], ['day', 'EY'], ['coin', 'OY'],
-    ['boy', 'OY'], ['her', 'ER'], ['car', 'AA'], ['short', 'AO'],
+    ['eel', 'IY'], ['each', 'IY'], ['ooze', 'UW'], ['out', 'AW'],
+    ['owl', 'AW'], ['aim', 'EY'], ['oil', 'OY'], ['oy', 'OY'],
+    ['er', 'ER'], ['art', 'AA'], ['or', 'AO'], ['urn', 'ER'],
   ];
   for (const [word, expected] of cases) {
     assert.equal(phonemeAtSpeechBoundary(word, 0), expected, word);
