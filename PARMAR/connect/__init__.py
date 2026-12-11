@@ -1,11 +1,8 @@
-"""PARMAR CONNECT protocol, MCP, HTTP transport, and invitation domain foundation.
-
-These components do not start a listener or provide production authentication.
-"""
+"""PARMAR CONNECT protocol, transport, invitation, and storage foundations."""
 from .http import HTTPResponse, StreamableHTTPTransport
 from .invitations import (
-    CreatedInvitation,
     ConnectionRequest,
+    CreatedInvitation,
     InvitationAlreadyUsed,
     InvitationError,
     InvitationExpired,
@@ -21,6 +18,7 @@ from .protocol import (
     validate_request,
     validate_response,
 )
+from .sqlite_invitations import SQLiteInvitationRegistry
 
 __all__ = [
     "AuthorizationContext",
@@ -37,6 +35,7 @@ __all__ = [
     "PARMARMCPServer",
     "PROTOCOL_VERSION",
     "ProtocolValidationError",
+    "SQLiteInvitationRegistry",
     "StreamableHTTPTransport",
     "canonical_json",
     "validate_request",
