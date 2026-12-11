@@ -13,6 +13,7 @@ on:
       - "PARMAR/tests/test_connect_invitations.py"
       - "PARMAR/tests/test_connect_sqlite_invitations.py"
       - "PARMAR/tests/test_connect_invitation_links.py"
+      - "PARMAR/tests/test_connect_web_routes.py"
       - ".github/workflows/parmar-connect-protocol-tests.yml"
 
 permissions:
@@ -32,4 +33,4 @@ jobs:
       - name: Install test runner
         run: python -m pip install --disable-pip-version-check pytest
       - name: Run CONNECT protocol contract tests
-        run: python -m pytest PARMAR/tests/test_connect_protocol.py PARMAR/tests/test_connect_mcp.py PARMAR/tests/test_connect_http.py PARMAR/tests/test_connect_invitations.py PARMAR/tests/test_connect_sqlite_invitations.py PARMAR/tests/test_connect_invitation_links.py -q
+        run: python -m pytest PARMAR/tests/test_connect_protocol.py PARMAR/tests/test_connect_mcp.py PARMAR/tests/test_connect_http.py PARMAR/tests/test_connect_invitations.py PARMAR/tests/test_connect_sqlite_invitations.py PARMAR/tests/test_connect_invitation_links.py PARMAR/tests/test_connect_web_routes.py -q
