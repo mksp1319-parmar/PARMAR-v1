@@ -157,3 +157,30 @@ code storage and refresh-token rotation/reuse detection, bind tokens to the
 PARMAR issuer/resource/client/scopes, and provide revocation plus key lifecycle
 controls. These pieces require dedicated security review before any live route
 is enabled. Runtime NO-GO and human consent remain unchanged.
+
+
+## OAuth authorization-code persistence (CONNECT-24)
+
+The SQLite CONNECT registry now stores short-lived authorization-code records
+in the same private database as invitation and owner-consent records:
+
+- A code can be issued only for an existing request whose status is
+  `approved`; the owner identity must match the approved request.
+- Issuance revalidates the authorization request against the trusted static
+  client registry, exact redirect URI, mandatory PKCE S256, and the approved
+  scope subset.
+- Codes are high-entropy, single-use, and expire after 30–300 seconds
+  (120 seconds by default). Only a SHA-256 digest is stored.
+- The code is bound to request, owner, client, exact redirect URI, PKCE
+  challenge, and approved scopes.
+- Redemption uses `BEGIN IMMEDIATE`, checks client/redirect/PKCE, and changes
+  the code to consumed atomically. Concurrent replay cannot redeem twice.
+- Expired codes are marked terminal. Invalid client, redirect, or PKCE attempts
+  do not consume a valid code.
+
+This is a storage and grant-validation primitive only. No authorization or
+token HTTP endpoint is mounted; no access/refresh tokens are issued; no signing
+keys, JWKS, discovery metadata, token revocation, or refresh-token rotation are
+implemented. A successful code redemption returns grant context only and is
+not an authenticated MCP session. The external-client route remains disabled,
+and Runtime NO-GO plus human approval boundaries remain unchanged.
