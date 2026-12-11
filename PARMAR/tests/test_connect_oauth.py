@@ -115,6 +115,7 @@ def test_pkce_s256_verifier_matches_and_is_constant_time_safe():
     assert verify_pkce_s256(VERIFIER + "x", CHALLENGE) is False
     assert verify_pkce_s256("short", CHALLENGE) is False
     assert verify_pkce_s256(VERIFIER, "not-a-challenge") is False
+    assert verify_pkce_s256(VERIFIER, CHALLENGE + "x") is False
 
 
 def test_authorization_request_is_validation_only_not_a_grant():
