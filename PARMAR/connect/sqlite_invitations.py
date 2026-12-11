@@ -182,6 +182,8 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                         "UPDATE connect_invitations SET status='expired' WHERE invitation_id=?",
                         (invitation["invitation_id"],),
                     )
+                    # Persist the terminal expiry state before surfacing the error.
+                    db.commit()
                     raise InvitationExpired("Invitation has expired.")
                 invitation_scopes = self._json_scopes(invitation["scopes_json"])
                 if not scopes.issubset(invitation_scopes):
