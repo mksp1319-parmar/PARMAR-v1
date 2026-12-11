@@ -2089,6 +2089,16 @@ textarea::placeholder {
   filter: saturate(0.85);
 }
 
+/* Desktop/tablet stage: fill the portrait frame without altering mobile VOKKI. */
+@media (min-width: 821px) {
+  #section-voki .voki-presence-stage .voki-avatar-default-image {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: center top;
+  }
+}
+
 @media (min-width: 921px) {
   .voki-presence-stage {
     height: min(68vh, 680px);
