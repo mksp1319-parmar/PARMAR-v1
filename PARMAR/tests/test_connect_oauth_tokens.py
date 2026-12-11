@@ -118,6 +118,12 @@ def test_authorization_code_exchange_issues_opaque_resource_bound_tokens(registr
         resource="https://other.example/mcp",
         now=NOW + timedelta(seconds=2),
     ) is None
+    assert registry.resolve_access_token(
+        access_token=body["access_token"],
+        issuer="https://attacker.example",
+        resource=RESOURCE,
+        now=NOW + timedelta(seconds=2),
+    ) is None
 
 
 def test_only_token_digests_are_persisted(registry, endpoint):
@@ -185,7 +191,7 @@ def test_refresh_token_reuse_revokes_entire_token_family(registry, endpoint):
     assert reuse.status_code == 400
     assert reuse.body["error"] == "invalid_grant"
     assert registry.resolve_access_token(
-        access_token=old_access, resource=RESOURCE, now=NOW + timedelta(seconds=4)
+        access_token=old_access, issuer=ISSUER, resource=RESOURCE, now=NOW + timedelta(seconds=4)
     ) is None
     assert registry.resolve_access_token(
         access_token=rotated.body["access_token"], issuer=ISSUER, resource=RESOURCE, now=NOW + timedelta(seconds=4)
@@ -236,5 +242,5 @@ def test_access_token_expiry_and_explicit_family_revocation(registry, endpoint):
         family_id = db.execute("SELECT family_id FROM connect_oauth_families").fetchone()["family_id"]
     assert registry.revoke_oauth_token_family(family_id=family_id) is True
     assert registry.resolve_access_token(
-        access_token=access, resource=RESOURCE, now=NOW + timedelta(seconds=3)
+        access_token=access, issuer=ISSUER, resource=RESOURCE, now=NOW + timedelta(seconds=3)
     ) is None
