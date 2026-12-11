@@ -1,18 +1,46 @@
-# PARMAR CONNECT — Protocol Foundation
+# PARMAR CONNECT — Protocol and Invitation Foundation
 
 ## Scope
 
 This milestone adds a provider-independent, versioned JSON message contract,
-a read-only MCP JSON-RPC core, and a stateless Streamable HTTP transport
-adapter. It does not mount a public endpoint, start a listener, or provide a
-production authorization server.
+a read-only MCP JSON-RPC core, a stateless Streamable HTTP transport adapter,
+and a process-local invitation/consent domain state machine. It does not mount
+a public endpoint, start a listener, provide an OAuth authorization server,
+or deliver push notifications.
 
-It does **not** implement:
-- a mounted or externally reachable MCP endpoint;
-- OAuth authorization-server endpoints, account linking, or token issuance;
-- provider adapters, provider calls, or subscription access;
-- memory access, consequential tool execution, task orchestration, or autonomous actions;
-- server-initiated SSE streams or stateful MCP sessions.
+## Invitation and consent lifecycle
+
+\`PARMAR/connect/invitations.py\` implements the domain lifecycle:
+
+1. An authenticated PARMAR user creates an invitation with an explicit scope
+   allowlist and a short expiry (30–1,800 seconds; default 600 seconds).
+2. A high-entropy, one-time token is returned once. Only its SHA-256 digest is
+   retained by the registry.
+3. A compatible, independently verified client redeems the token and submits
+   a connection request. The requested scopes must be a subset of the
+   invitation's scopes. Redemption consumes the invitation.
+4. The request appears in the owner's pending-request inbox query.
+5. The owner explicitly accepts a subset of the requested scopes or rejects
+   the request. Decisions are final in this state machine.
+
+The owner and client identities passed to this domain service must come from
+trusted server-side authentication middleware. Never accept either identity
+from an invitation URL, browser form, or unverified AI client payload.
+The initial scope catalogue intentionally contains only
+\`connect.tools.read\`; no memory, write, provider-inference, or consequential
+action scopes are exposed.
+
+**Important limitations:** \`InvitationRegistry\` is an in-memory reference
+implementation for domain tests and integration work. It is not durable,
+multi-process safe, or production storage. It does not itself send a mobile
+notification, create a hosted URL, authenticate an AI client, issue OAuth
+tokens, or establish an active MCP connection. Production requires a
+transactional persistent repository, authenticated user/client routes,
+notification delivery, OAuth authorization-code flow with PKCE where
+applicable, and server-side token/grant validation. A user sharing a link
+with ChatGPT/Claude/Gemini does not make that platform connect automatically:
+the specific AI client must support an integration or tool flow that can
+redeem the invitation and complete authorization.
 
 ## MCP core
 
