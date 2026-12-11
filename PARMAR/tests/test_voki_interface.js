@@ -1241,6 +1241,7 @@ test('SPEAKING begins only on the real speech start event and ends at the contra
   assert.equal(root.elements['[data-voki-presence]'].elements['[data-voki-avatar]'].dataset.expression, 'resolved');
   utterance.onboundary({ charIndex: 5, name: 'word' });
   assert.equal(root.dataset.speechBoundary, '5');
+  assert.equal(harness.changes.at(-1).language, 'en-US');
 
   utterance.onend();
   assert.equal(root.dataset.speechState, 'ENDED');
@@ -1257,6 +1258,16 @@ test('SPEAKING begins only on the real speech start event and ends at the contra
   assert.equal(root.dataset.speechState, 'CANCELLED');
   assert.equal(harness.synthesis.cancelCount, 1);
   assert.equal(root.elements['[data-voki-presence]'].dataset.lifecycleState, 'RELEASED');
+});
+
+test('speech word-boundary events preserve the selected utterance locale', () => {
+  const harness = makeSpeechHarness({ getLanguage: () => 'hi' });
+  harness.adapter.setEnabled(true);
+  assert.equal(harness.adapter.speakReleasedResponse(releasedResponse()), true);
+  harness.utterance.onstart();
+  harness.utterance.onboundary({ charIndex: 0, name: 'word' });
+  assert.equal(harness.changes.at(-1).state, 'SPEAKING');
+  assert.equal(harness.changes.at(-1).language, 'hi-IN');
 });
 
 test('regular released-response speech stops when VOKKI is hidden or the page is left', () => {
