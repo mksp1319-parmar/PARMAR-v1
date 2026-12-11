@@ -30,6 +30,12 @@ test('word-boundary phoneme mapper reads the word at the supplied text offset', 
   assert.equal(phonemeAtSpeechBoundary('PARMAR says hello', 7), 'S');
 });
 
+test('word-boundary phoneme mapper skips speech-event whitespace and punctuation', () => {
+  assert.equal(phonemeAtSpeechBoundary('Hello,   think again', 6), 'TH');
+  assert.equal(phonemeAtSpeechBoundary('Hello... chair', 5), 'CH');
+  assert.equal(phonemeAtSpeechBoundary('  ship', 0), 'SH');
+});
+
 test('word-boundary phoneme mapper handles soft c and g and rejects invalid input', () => {
   assert.equal(phonemeAtSpeechBoundary('city', 0), 'S');
   assert.equal(phonemeAtSpeechBoundary('gentle', 0), 'JH');
