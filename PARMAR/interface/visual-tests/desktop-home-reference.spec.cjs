@@ -4,7 +4,13 @@ const { test, expect } = require('@playwright/test');
 
 const screenshotDirectory = path.join(__dirname, 'artifacts', 'desktop-home-reference');
 
-// Cover wide, standard and compact desktop compositions; mobile is tested separately.\nfor (const viewport of [\n  { width: 1920, height: 1080 },\n  { width: 1440, height: 1000 },\n  { width: 1280, height: 800 },\n  { width: 1024, height: 768 },\n]) {
+// Cover wide, standard and compact desktop compositions; mobile is tested separately.
+for (const viewport of [
+  { width: 1920, height: 1080 },
+  { width: 1440, height: 1000 },
+  { width: 1280, height: 800 },
+  { width: 1024, height: 768 },
+]) {
   test(`Desktop Home reference layers fit ${viewport.width}x${viewport.height}`, async ({ page }) => {
     await page.setViewportSize(viewport);
     await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -22,6 +28,7 @@ const screenshotDirectory = path.join(__dirname, 'artifacts', 'desktop-home-refe
     await expect(home.locator('.home-intelligence-field')).toBeVisible();
     await expect(home.locator('.home-reference-status')).toBeVisible();
     await expect(home.locator('.home-reference-dock')).toBeVisible();
+    await expect(home.locator('.home-command-surface')).toBeVisible();
     await expect(home.locator('#home-chat-composer')).toBeVisible();
 
     const metrics = await home.evaluate((section) => {
@@ -43,7 +50,9 @@ const screenshotDirectory = path.join(__dirname, 'artifacts', 'desktop-home-refe
         intelligence: box('.home-intelligence-field'),
         status: box('.home-reference-status'),
         dock: box('.home-reference-dock'),
-        composer: box('#home-chat-composer'),\n        command: box('.home-command-surface'),
+        composer: box('#home-chat-composer'),
+        command: box('.home-command-surface'),
+        command: box('.home-command-surface'),
       };
     });
 
@@ -54,6 +63,11 @@ const screenshotDirectory = path.join(__dirname, 'artifacts', 'desktop-home-refe
       expect(metrics[key]).not.toBeNull();
       expect(metrics[key].display).not.toBe('none');
     }
+
+    // Keep the command surface clear of the Knot and the dock centred.
+    expect(metrics.command.x).toBeGreaterThanOrEqual(metrics.core.right + 12);
+    const dockCenter = metrics.dock.x + metrics.dock.width / 2;
+    expect(Math.abs(dockCenter - metrics.viewportWidth / 2)).toBeLessThanOrEqual(12);
 
     fs.mkdirSync(screenshotDirectory, { recursive: true });
     await page.screenshot({
