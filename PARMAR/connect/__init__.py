@@ -28,10 +28,17 @@ from .protocol import (
     validate_request,
     validate_response,
 )
-from .sqlite_invitations import SQLiteInvitationRegistry
+from .sqlite_invitations import (
+    AuthorizationCodeAlreadyIssued,
+    AuthorizationCodeError,
+    RedeemedAuthorizationCode,
+    SQLiteInvitationRegistry,
+)
 
 __all__ = [
     "AuthorizationContext",
+    "AuthorizationCodeAlreadyIssued",
+    "AuthorizationCodeError",
     "ConnectionRequest",
     "CreatedInvitation",
     "HTTPResponse",
@@ -48,6 +55,7 @@ __all__ = [
     "OAuthClientRegistry",
     "PARMARMCPServer",
     "PROTOCOL_VERSION",
+    "RedeemedAuthorizationCode",
     "ProtocolValidationError",
     "SQLiteInvitationRegistry",
     "StreamableHTTPTransport",
