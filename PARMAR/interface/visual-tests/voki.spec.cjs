@@ -757,6 +757,19 @@ test('desktop 3D characters load and switch without changing the mobile presenta
   await expect(host).toHaveAttribute('data-character-animation', 'available');
   await expect(host).toHaveAttribute('data-character-framing', 'stomach-up');
 
+  // Exercise the live resize path at narrow desktop breakpoints, then verify
+  // every character's projected hand/body bounds remain within the safe frame.
+  for (const width of [1200, 1025, 1440]) {
+    await page.setViewportSize({ width, height: 1000 });
+    await expect.poll(async () => {
+      const raw = await host.getAttribute('data-character-framing-evidence');
+      const reports = JSON.parse(raw || '[]');
+      return reports.length === 3 && reports.every((report) => (
+        report.modelLeftNdc > -0.82 && report.modelRightNdc < 0.82
+      ));
+    }, { message: `all character bounds refit at desktop width ${width}` }).toBe(true);
+  }
+
   for (const name of ['RIVEN', 'NYRA', 'ALTHEA']) {
     const option = controls.locator(`[data-voki-character="${name}"]`);
     await expect(option).toBeEnabled();
