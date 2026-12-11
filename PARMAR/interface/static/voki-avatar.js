@@ -45,7 +45,7 @@
 
   function phonemeAtSpeechBoundary(spokenText, boundary) {
     if (typeof spokenText !== 'string' || !Number.isInteger(boundary) || boundary < 0) return null;
-    const word = spokenText.slice(boundary).match(/^\p{L}+/u)?.[0]?.toLowerCase();
+    const word = spokenText.slice(boundary).match(/^[\s\p{P}\p{S}]*([\p{L}]+)/u)?.[1]?.toLowerCase();
     if (!word) return null;
     for (const [letters, phoneme] of ORTHOGRAPHIC_PHONEME_PAIRS) {
       if (word.startsWith(letters)) return phoneme;
