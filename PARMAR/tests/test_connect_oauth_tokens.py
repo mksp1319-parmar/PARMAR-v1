@@ -245,3 +245,20 @@ def test_access_token_expiry_and_explicit_family_revocation(registry, endpoint):
     assert registry.resolve_access_token(
         access_token=access, issuer=ISSUER, resource=RESOURCE, now=NOW + timedelta(seconds=3)
     ) is None
+
+
+def test_malformed_unicode_secrets_fail_closed_without_encoding_errors(registry, endpoint):
+    bad_code = endpoint.handle(code_form("秘密"), now=NOW)
+    assert bad_code.status_code == 400
+    assert bad_code.body["error"] == "invalid_grant"
+    bad_refresh = endpoint.handle({
+        "grant_type": "refresh_token",
+        "client_id": CLIENT.client_id,
+        "refresh_token": "秘密",
+        "resource": RESOURCE,
+    }, now=NOW)
+    assert bad_refresh.status_code == 400
+    assert bad_refresh.body["error"] == "invalid_grant"
+    assert registry.resolve_access_token(
+        access_token="秘密", issuer=ISSUER, resource=RESOURCE, now=NOW
+    ) is None
