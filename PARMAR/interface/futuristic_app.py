@@ -8,6 +8,7 @@ import json
 import os
 import socket
 import ssl
+import threading
 from copy import deepcopy
 from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -17,6 +18,8 @@ from urllib.parse import parse_qsl, unquote, urlparse, urlsplit
 from uuid import UUID
 
 from PARMAR.chat.context import MAX_RECENT_MESSAGES, ChatContext
+from PARMAR.connect.sqlite_invitations import SQLiteInvitationRegistry
+from PARMAR.connect.web_routes import handle_connect_get, handle_connect_post
 from PARMAR.chat.orchestration import SINGLE_PROVIDER, VERIFIED_MULTI_MODEL
 from PARMAR.chat.service import ChatService
 from PARMAR.audit.decision_logs import DecisionLogManager
@@ -143,6 +146,25 @@ _PERSISTENT_CONVERSATIONS = SQLiteConversationRepository.from_environment()
 CONVERSATION_REPOSITORY: ConversationRepository = _PERSISTENT_CONVERSATIONS
 MESSAGE_REPOSITORY: MessageRepository = _PERSISTENT_CONVERSATIONS
 MEMORY_REPOSITORY: MemoryRepository = SQLiteMemoryRepository.from_environment()
+_CONNECT_REGISTRY: SQLiteInvitationRegistry | None = None
+_CONNECT_REGISTRY_LOCK = threading.Lock()
+
+
+def _connect_invitation_registry() -> SQLiteInvitationRegistry:
+    global _CONNECT_REGISTRY
+    if _CONNECT_REGISTRY is None:
+        with _CONNECT_REGISTRY_LOCK:
+            if _CONNECT_REGISTRY is None:
+                configured = os.environ.get("PARMAR_CONNECT_DB_PATH")
+                path = (
+                    Path(configured).expanduser()
+                    if configured is not None and configured.strip()
+                    else Path.home() / ".local" / "share" / "parmar" / "connect" / "invitations.sqlite3"
+                )
+                if configured is not None and not configured.strip():
+                    raise ValueError("PARMAR_CONNECT_DB_PATH must not be empty.")
+                _CONNECT_REGISTRY = SQLiteInvitationRegistry(path)
+    return _CONNECT_REGISTRY
 IDENTITY_REPOSITORY = SQLiteIdentityRepository.from_environment()
 if SESSION_MANAGER is not None:
     SESSION_MANAGER.set_account_status_lookup(IDENTITY_REPOSITORY.is_account_active)
@@ -1532,6 +1554,22 @@ class PARMARRequestHandler(BaseHTTPRequestHandler):
         if parsed.path == "/api" or parsed.path.startswith("/api/"):
             if _reject_client_identity(self, parsed) or not _resolve_request_context(self):
                 return
+        if parsed.path == "/api/connect/requests":
+            if not _has_trusted_account_context(self.request_context):
+                self.send_error(401, "A trusted authenticated account session is required")
+                return
+            try:
+                registry = _connect_invitation_registry()
+            except Exception:
+                self.send_error(503, "CONNECT storage is unavailable")
+                return
+            if handle_connect_get(
+                self,
+                path=parsed.path,
+                context=self.request_context,
+                registry=registry,
+            ):
+                return
         if parsed.path == "/api/session":
             context = self.request_context
             development_auth_available = _development_auth_available(self)
@@ -1833,6 +1871,29 @@ class PARMARRequestHandler(BaseHTTPRequestHandler):
             return
         if not _require_csrf(self, parsed):
             return
+
+        if parsed.path == "/api/connect/invitations" or parsed.path.startswith("/api/connect/requests/") or parsed.path.startswith("/api/connect/invitations/"):
+            if not _has_trusted_account_context(self.request_context):
+                self.send_error(401, "A trusted authenticated account session is required")
+                return
+            if self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower() != "application/json":
+                self.send_error(415, "CONNECT routes require application/json")
+                return
+            try:
+                registry = _connect_invitation_registry()
+            except Exception:
+                self.send_error(503, "CONNECT storage is unavailable")
+                return
+            public_base_url = os.environ.get("PARMAR_CONNECT_PUBLIC_BASE_URL", "").strip()
+            if handle_connect_post(
+                self,
+                path=parsed.path,
+                payload=payload,
+                context=self.request_context,
+                registry=registry,
+                public_base_url=public_base_url,
+            ):
+                return
 
         if parsed.path == "/api/auth/oidc/start":
             if (
