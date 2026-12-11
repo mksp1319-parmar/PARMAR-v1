@@ -2,15 +2,27 @@
 
 ## Scope
 
-This milestone adds a provider-independent, versioned JSON message contract for
-PARMAR CONNECT requests and responses. It is a data-validation foundation only.
+This milestone adds a provider-independent, versioned JSON message contract and a
+transport-agnostic, read-only MCP JSON-RPC core. It is not an externally reachable
+MCP endpoint or a production-ready authorization server.
 
 It does **not** implement:
-- an MCP server or client;
-- HTTP endpoints, streaming transport, or webhooks;
+- an externally reachable MCP server or client transport;
+- HTTP endpoints, Streamable HTTP transport, or webhooks;
 - OAuth, account linking, authentication, or authorization;
 - provider adapters, provider calls, or subscription access;
 - memory access, tool execution, task orchestration, or autonomous actions.
+
+## MCP core
+
+`PARMAR/connect/mcp.py` handles the MCP initialize handshake, ping, tool discovery,
+and read-only tool calls. It exposes only `parmar.get_capabilities` and
+`parmar.get_status`. Tool calls require an `AuthorizationContext` carrying the
+`connect.tools.read` scope. That context must be constructed exclusively by a
+future server-side authentication middleware from verified credentials; never
+from request JSON. No HTTP listener, OAuth flow, provider call, memory access,
+or consequential action is implemented. The current status tool reports
+external transport and provider execution as disabled.
 
 ## Request contract
 
