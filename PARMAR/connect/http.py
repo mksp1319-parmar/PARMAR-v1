@@ -11,6 +11,7 @@ import json
 import re
 from dataclasses import dataclass
 from typing import Callable, Mapping
+from urllib.parse import urlsplit
 
 from .mcp import (
     MCP_PROTOCOL_VERSION,
@@ -53,10 +54,9 @@ class StreamableHTTPTransport:
         if authorization_resolver is not None and not callable(authorization_resolver):
             raise TypeError("authorization_resolver must be callable.")
         if type(allowed_origins) is not frozenset or any(
-            not isinstance(origin, str) or not origin.startswith(("https://", "http://"))
-            for origin in allowed_origins
+            not self._is_valid_origin(origin) for origin in allowed_origins
         ):
-            raise TypeError("allowed_origins must be a frozenset of explicit HTTP(S) origins.")
+            raise TypeError("allowed_origins must be a frozenset of exact HTTP(S) origins.")
         self._server = server or PARMARMCPServer()
         self._authorization_resolver = authorization_resolver
         self._max_request_bytes = max_request_bytes
@@ -86,6 +86,10 @@ class StreamableHTTPTransport:
         if content_length is not None:
             if not content_length.isascii() or not content_length.isdecimal():
                 return self._response(400, {"error": "Invalid Content-Length."})
+            if len(content_length) > len(str(self._max_request_bytes)):
+                return self._response(413, {"error": "MCP request body is too large."})
+            if int(content_length) > self._max_request_bytes:
+                return self._response(413, {"error": "MCP request body is too large."})
             if int(content_length) != len(body):
                 return self._response(400, {"error": "Content-Length does not match the received body."})
 
@@ -168,6 +172,25 @@ class StreamableHTTPTransport:
         )
 
     @staticmethod
+    def _is_valid_origin(origin: object) -> bool:
+        if not isinstance(origin, str):
+            return False
+        try:
+            parsed = urlsplit(origin)
+            _ = parsed.port
+        except ValueError:
+            return False
+        return (
+            parsed.scheme in {"http", "https"}
+            and bool(parsed.hostname)
+            and parsed.username is None
+            and parsed.password is None
+            and parsed.path == ""
+            and not parsed.query
+            and not parsed.fragment
+        )
+
+    @staticmethod
     def _normalize_headers(headers: Mapping[str, str]) -> dict[str, str]:
         if not isinstance(headers, Mapping):
             return {}
@@ -184,11 +207,20 @@ class StreamableHTTPTransport:
 
     @staticmethod
     def _accepts_required_types(value: str) -> bool:
-        accepted = {
-            item.split(";", 1)[0].strip().lower()
-            for item in value.split(",")
-            if item.strip()
-        }
+        accepted: set[str] = set()
+        for item in value.split(","):
+            parts = [part.strip() for part in item.split(";")]
+            media_type = parts[0].lower()
+            quality = 1.0
+            for parameter in parts[1:]:
+                if parameter.lower().startswith("q="):
+                    try:
+                        quality = float(parameter[2:])
+                    except ValueError:
+                        quality = 0.0
+                    break
+            if 0.0 < quality <= 1.0:
+                accepted.add(media_type)
         return {"application/json", "text/event-stream"}.issubset(accepted)
 
     @staticmethod
