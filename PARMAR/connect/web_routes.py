@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import json
 import re
-from datetime import datetime, timezone
 from uuid import UUID
 
 from PARMAR.connect.invitation_links import build_invitation_url
@@ -20,6 +19,7 @@ from PARMAR.connect.invitations import (
     InvalidInvitation,
 )
 from PARMAR.connect.sqlite_invitations import SQLiteInvitationRegistry
+from urllib.parse import urlsplit
 
 _ID_RE = re.compile(
     r"^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
@@ -107,6 +107,22 @@ def handle_connect_post(
             return True
         if not public_base_url:
             request.send_error(503, "CONNECT public base URL is not configured")
+            return True
+        try:
+            parsed_base = urlsplit(public_base_url)
+            _ = parsed_base.port
+        except ValueError:
+            request.send_error(503, "CONNECT public base URL is invalid")
+            return True
+        if (
+            parsed_base.scheme != "https"
+            or not parsed_base.hostname
+            or parsed_base.username is not None
+            or parsed_base.password is not None
+            or parsed_base.query
+            or parsed_base.fragment
+        ):
+            request.send_error(503, "CONNECT public base URL is invalid")
             return True
         try:
             created = registry.create(owner_id=owner, scopes=scopes, ttl_seconds=ttl)
