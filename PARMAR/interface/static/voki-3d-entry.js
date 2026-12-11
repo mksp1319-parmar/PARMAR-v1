@@ -38,6 +38,7 @@ class VOKKI3DRuntime {
       );
     };
     this.onPointerLeave = () => this.setGaze(0, 0);
+    this.onViewportResize = () => this.resize();
   }
 
   async start() {
@@ -149,6 +150,7 @@ class VOKKI3DRuntime {
       this.host.dataset.speechVisemeCount = String(visemeReports.length ? Math.min(...visemeReports.map(report => report.available.length)) : 0);
       this.host.addEventListener('pointermove', this.onPointerMove, { passive: true });
       this.host.addEventListener('pointerleave', this.onPointerLeave, { passive: true });
+      window.addEventListener('resize', this.onViewportResize, { passive: true });
       this.host.dataset.eyeTracking = this.eyeTrackingAvailable ? 'cursor-gaze-active' : 'unavailable';
       this.host.dataset.naturalBlink = this.blinkAvailable ? 'active' : 'unavailable';
       this.host.dataset.characterAnimation = [...this.characters.values()].every(item => item.animation?.getAvailability().available)
@@ -356,11 +358,27 @@ class VOKKI3DRuntime {
 
   resize() {
     if (!this.renderer || !this.host) return;
+    const fallbackImage = this.host.querySelector('.voki-avatar-default-image');
+    const desktop = window.matchMedia('(min-width: 901px)').matches;
+    if (!desktop) {
+      if (this.frame) cancelAnimationFrame(this.frame);
+      this.frame = 0;
+      this.canvas.hidden = true;
+      if (fallbackImage) fallbackImage.hidden = false;
+      this.host.dataset.avatarKind = 'local-default';
+      this.host.dataset.avatarAppearance = 'local-default';
+      return;
+    }
     const width = Math.max(1, this.host.clientWidth);
     const height = Math.max(1, this.host.clientHeight);
     this.renderer.setSize(width, height, false);
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
+    this.canvas.hidden = false;
+    if (fallbackImage) fallbackImage.hidden = true;
+    this.host.dataset.avatarKind = 'vokki-world-3d';
+    this.host.dataset.avatarAppearance = 'vokki-world-3d';
+    this.syncActivity();
   }
 
   syncActivity() {
@@ -381,7 +399,7 @@ class VOKKI3DRuntime {
 
   animate() {
     this.frame = 0;
-    if (this.disposed || !this.renderer || !this.isVisible || document.visibilityState !== 'visible' || !this.motionAllowed) return;
+    if (this.disposed || !this.renderer || !this.isVisible || document.visibilityState !== 'visible' || !this.motionAllowed || !window.matchMedia('(min-width: 901px)').matches) return;
     this.frame = requestAnimationFrame(() => this.animate());
     const delta = Math.min(this.clock.getDelta(), 0.05);
     for (const item of this.characters.values()) {
@@ -403,6 +421,7 @@ class VOKKI3DRuntime {
     this.resizeObserver?.disconnect();
     this.host?.removeEventListener('pointermove', this.onPointerMove);
     this.host?.removeEventListener('pointerleave', this.onPointerLeave);
+    window.removeEventListener('resize', this.onViewportResize);
     document.removeEventListener('visibilitychange', this.onDocumentVisibilityChange);
     for (const item of this.characters.values()) item.animation?.dispose();
     for (const item of this.characters.values()) item.mixer?.stopAllAction();
