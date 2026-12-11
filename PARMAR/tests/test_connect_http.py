@@ -162,6 +162,21 @@ def test_notification_returns_202_without_body():
     assert response.body == b""
 
 
+def test_browser_origin_is_denied_unless_exactly_allowlisted():
+    denied = post(transport(), request("ping"), {"Origin": "https://untrusted.example"})
+    assert denied.status == 403
+    allowed_client = StreamableHTTPTransport(allowed_origins=frozenset({"https://parmar.example"}))
+    allowed = post(allowed_client, request("ping"), {"Origin": "https://parmar.example"})
+    assert allowed.status == 200
+
+
+def test_unknown_json_rpc_envelope_fields_are_rejected():
+    body = json.dumps({"jsonrpc": "2.0", "method": "ping", "id": 1, "authorization": "Bearer leaked"}).encode()
+    response = post(transport(), body)
+    assert response.status == 400
+    assert json.loads(response.body)["error"]["code"] == -32600
+
+
 def test_get_and_delete_are_disabled_without_session_or_sse_support():
     client = transport()
     get_response = client.handle_get()
