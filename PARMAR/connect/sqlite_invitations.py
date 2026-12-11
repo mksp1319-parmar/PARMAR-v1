@@ -7,6 +7,7 @@ middleware. Database files must be stored in a private application data area.
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
@@ -32,16 +33,30 @@ class SQLiteInvitationRegistry(InvitationRegistry):
         if self.database_path == ":memory:":
             raise ValueError("A file-backed SQLite path is required for persistence.")
         path = Path(self.database_path).expanduser()
-        path.parent.mkdir(parents=True, exist_ok=True)
+        if not path.is_absolute():
+            path = Path.cwd() / path
+        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        if path.is_symlink():
+            raise ValueError("CONNECT database must not be a symbolic link.")
+        if not path.exists():
+            descriptor = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+            os.close(descriptor)
+        if not path.is_file():
+            raise ValueError("CONNECT database path must be a regular file.")
+        os.chmod(path, 0o600)
         self.database_path = str(path)
         self._initialize()
 
     def _connect(self) -> sqlite3.Connection:
+        path = Path(self.database_path)
+        if path.is_symlink() or not path.is_file():
+            raise OSError("CONNECT database file is unavailable.")
         connection = sqlite3.connect(
             self.database_path,
             timeout=10.0,
             isolation_level=None,
         )
+        os.chmod(path, 0o600)
         connection.row_factory = sqlite3.Row
         connection.execute("PRAGMA foreign_keys = ON")
         connection.execute("PRAGMA busy_timeout = 10000")
