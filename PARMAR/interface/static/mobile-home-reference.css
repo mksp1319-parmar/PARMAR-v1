@@ -50,3 +50,11 @@
  #section-home.home-5000 .home-command-surface{bottom:calc(76px + env(safe-area-inset-bottom))}
 }
 @media(prefers-reduced-motion:reduce){#section-home.home-5000 .home-reference-dock button{transition:none}}
+
+/* Keep the two oversight cards clear of the fixed composer and launch dock. */
+@media(max-width:760px){
+ #section-home.home-5000 .home-reference-status{bottom:calc(180px + env(safe-area-inset-bottom));}
+}
+@media(max-height:720px) and (max-width:760px){
+ #section-home.home-5000 .home-reference-status{bottom:calc(180px + env(safe-area-inset-bottom));}
+}
