@@ -243,15 +243,33 @@ test('Home controls expose a visible keyboard focus indicator', async ({ page })
   }
 });
 
-test('Home command menu maintains accessible expanded state', async ({ page }) => {
+test('Home command menu supports arrow-key navigation and Escape return', async ({ page }) => {
   const home = await openHome(page, 390, 844);
   const trigger = home.locator('#home-command-plus');
   const menu = home.locator('#home-command-menu');
+  const items = menu.locator('[role="menuitem"]:not(:disabled)');
 
   await expect(trigger).toHaveAttribute('aria-expanded', 'false');
   await trigger.focus();
   await page.keyboard.press('Enter');
   await expect(trigger).toHaveAttribute('aria-expanded', 'true');
   await expect(menu).toBeVisible();
-  await expect(menu.locator('[role="menuitem"]:not([disabled])')).toHaveCount(4);
+  await expect(items).toHaveCount(4);
+  await expect(items.nth(0)).toBeFocused();
+
+  await page.keyboard.press('ArrowDown');
+  await expect(items.nth(1)).toBeFocused();
+  await page.keyboard.press('ArrowUp');
+  await expect(items.nth(0)).toBeFocused();
+  await page.keyboard.press('End');
+  await expect(items.nth(3)).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(items.nth(0)).toBeFocused();
+  await page.keyboard.press('Home');
+  await expect(items.nth(0)).toBeFocused();
+
+  await page.keyboard.press('Escape');
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  await expect(menu).toBeHidden();
+  await expect(trigger).toBeFocused();
 });
