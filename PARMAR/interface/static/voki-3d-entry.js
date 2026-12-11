@@ -35,10 +35,12 @@ class VOKKI3DRuntime {
           ? (horizontal < 0 ? 'left' : 'right')
           : (vertical < 0 ? 'up' : 'down');
       this.setGaze(direction);
+      if (!this.motion) this.primaryRecord()?.expression.update(1);
       this.host.dataset.vokiGaze = direction;
     };
     this.onPointerLeave = () => {
       this.setGaze('center');
+      if (!this.motion) this.primaryRecord()?.expression.update(1);
       this.host.dataset.vokiGaze = 'center';
     };
     this.onContextLost = (event) => {
