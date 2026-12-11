@@ -262,3 +262,27 @@ def test_malformed_unicode_secrets_fail_closed_without_encoding_errors(registry,
     assert registry.resolve_access_token(
         access_token="秘密", issuer=ISSUER, resource=RESOURCE, now=NOW
     ) is None
+
+
+def test_access_token_expiry_is_enforced(registry, endpoint):
+    response = endpoint.handle(code_form(issue_code(registry)), now=NOW + timedelta(seconds=1))
+    assert response.status_code == 200
+    assert registry.resolve_access_token(
+        access_token=response.body["access_token"],
+        issuer=ISSUER,
+        resource=RESOURCE,
+        now=NOW + timedelta(seconds=902),
+    ) is None
+
+
+def test_refresh_token_expiry_is_enforced(endpoint):
+    response = endpoint.handle(code_form(issue_code(endpoint._registry)), now=NOW + timedelta(seconds=1))
+    assert response.status_code == 200
+    expired = endpoint.handle({
+        "grant_type": "refresh_token",
+        "client_id": CLIENT.client_id,
+        "refresh_token": response.body["refresh_token"],
+        "resource": RESOURCE,
+    }, now=NOW + timedelta(seconds=3602))
+    assert expired.status_code == 400
+    assert expired.body["error"] == "invalid_grant"
