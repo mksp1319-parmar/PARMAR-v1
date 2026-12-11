@@ -171,6 +171,7 @@ class SQLiteInvitationRegistry(InvitationRegistry):
         client_id: str,
         client_name: str,
         requested_scopes: Iterable[str],
+        invitation_id: str | None = None,
         now: datetime | None = None,
     ) -> ConnectionRequest:
         current = self._now(now)
@@ -191,6 +192,8 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                     (digest,),
                 ).fetchone()
                 if invitation is None:
+                    raise InvitationNotFound("Invitation is invalid or unavailable.")
+                if invitation_id is not None and invitation["invitation_id"] != self._identity(invitation_id, "invitation_id"):
                     raise InvitationNotFound("Invitation is invalid or unavailable.")
                 if invitation["status"] != "pending":
                     raise InvitationAlreadyUsed("Invitation is no longer available.")
