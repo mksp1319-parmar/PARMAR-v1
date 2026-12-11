@@ -149,6 +149,7 @@ class VOKKI3DRuntime {
       const visemeReports = [...this.characters.values()].map(item => item.visemes.getAvailability());
       this.host.dataset.speechVisemes = visemeReports.length && visemeReports.every(report => report.complete) ? 'complete' : 'incomplete';
       this.host.dataset.speechVisemeCount = String(visemeReports.length ? Math.min(...visemeReports.map(report => report.available.length)) : 0);
+      this.syncActiveSpeechVisemeStatus();
       this.host.addEventListener('pointermove', this.onPointerMove, { passive: true });
       this.host.addEventListener('pointerleave', this.onPointerLeave, { passive: true });
       window.addEventListener('resize', this.onViewportResize, { passive: true });
@@ -318,11 +319,21 @@ class VOKKI3DRuntime {
     return this.characters.get(name)?.visemes.getAvailability() || null;
   }
 
+  syncActiveSpeechVisemeStatus(name = this.activeCharacter) {
+    const availability = this.getSpeechVisemeAvailability(name);
+    if (!availability || !this.host) return false;
+    this.host.dataset.activeSpeechVisemes = availability.complete ? 'complete' : 'incomplete';
+    this.host.dataset.activeSpeechVisemeCount = String(availability.available.length);
+    this.host.dataset.activeSpeechVisemesMissing = availability.missing.join(',');
+    return true;
+  }
+
   setActiveCharacter(name) {
     if (!this.characters.has(name) || this.disposed) return false;
     this.activeCharacter = name;
     this.layoutCharacters();
     this.host.dataset.activeCharacter = name;
+    this.syncActiveSpeechVisemeStatus(name);
     this.playAnimation('idle', name);
     return true;
   }
