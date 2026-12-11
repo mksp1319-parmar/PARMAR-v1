@@ -4,6 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from PARMAR.connect.client_auth import VerifiedClientIdentity
 from PARMAR.connect.sqlite_invitations import SQLiteInvitationRegistry
 from PARMAR.connect.web_routes import handle_connect_get, handle_connect_post
 
@@ -211,3 +212,98 @@ def test_invalid_public_base_url_does_not_create_invitation(registry, base_url):
     assert request.status == 503
     with registry._connect() as db:
         assert db.execute("SELECT COUNT(*) FROM connect_invitations").fetchone()[0] == 0
+
+
+def redeem(registry, created, *, resolver, authorization="Bearer verified-client-token", payload_overrides=None):
+    request = FakeRequest()
+    request.headers = {"Authorization": authorization}
+    payload = {
+        "invitation_id": created.invitation_id,
+        "invitation_token": created.token,
+        "requested_scopes": ["connect.tools.read"],
+    }
+    payload.update(payload_overrides or {})
+    handled = handle_connect_post(
+        request,
+        path="/api/connect/redemptions",
+        payload=payload,
+        context=context(),
+        registry=registry,
+        public_base_url="https://parmar.example",
+        client_identity_resolver=resolver,
+    )
+    assert handled is True
+    return request
+
+
+def test_client_redemption_fails_closed_when_verified_auth_is_not_configured(registry):
+    created = registry.create(owner_id="owner-1", scopes={"connect.tools.read"})
+    request = redeem(registry, created, resolver=None)
+    assert request.status == 503
+    assert registry.pending_for_owner(owner_id="owner-1") == ()
+
+
+def test_client_redemption_requires_bearer_credential_before_resolver(registry):
+    created = registry.create(owner_id="owner-1", scopes={"connect.tools.read"})
+    seen = []
+    request = redeem(
+        registry, created,
+        resolver=lambda token: seen.append(token) or VerifiedClientIdentity("client-1", "Verified Client"),
+        authorization="",
+    )
+    assert request.status == 401
+    assert seen == []
+
+
+def test_client_redemption_uses_only_server_verified_client_identity(registry):
+    created = registry.create(owner_id="owner-1", scopes={"connect.tools.read"})
+    seen = []
+    request = redeem(
+        registry, created,
+        resolver=lambda token: seen.append(token) or VerifiedClientIdentity("registered-client-7", "Trusted AI Connector"),
+        payload_overrides={"client_id": "attacker-controlled", "client_name": "Fake Client"},
+    )
+    assert request.status == 400
+    assert seen == []
+
+
+def test_client_redemption_creates_owner_request_from_verified_identity(registry):
+    created = registry.create(owner_id="owner-1", scopes={"connect.tools.read"})
+    seen = []
+    request = redeem(
+        registry, created,
+        resolver=lambda token: seen.append(token) or VerifiedClientIdentity("registered-client-7", "Trusted AI Connector"),
+    )
+    assert request.status == 202
+    assert seen == ["verified-client-token"]
+    body = decode(request)
+    assert body["status"] == "pending"
+    assert body["owner_inbox"] == "available"
+    assert body["notification_delivery"] == "not_configured"
+    pending = registry.pending_for_owner(owner_id="owner-1")
+    assert len(pending) == 1
+    assert pending[0].client_id == "registered-client-7"
+    assert pending[0].client_name == "Trusted AI Connector"
+
+
+def test_client_redemption_rejects_invitation_id_token_mismatch(registry):
+    created = registry.create(owner_id="owner-1", scopes={"connect.tools.read"})
+    import uuid
+    request = redeem(
+        registry, created,
+        resolver=lambda _token: VerifiedClientIdentity("registered-client-7", "Trusted AI Connector"),
+        payload_overrides={"invitation_id": str(uuid.uuid4())},
+    )
+    assert request.status == 404
+    assert registry.pending_for_owner(owner_id="owner-1") == ()
+
+
+def test_client_redemption_does_not_expose_token_or_bearer_in_response(registry):
+    created = registry.create(owner_id="owner-1", scopes={"connect.tools.read"})
+    request = redeem(
+        registry, created,
+        resolver=lambda _token: VerifiedClientIdentity("registered-client-7", "Trusted AI Connector"),
+    )
+    response = request.body.getvalue()
+    assert created.token.encode() not in response
+    assert b"verified-client-token" not in response
