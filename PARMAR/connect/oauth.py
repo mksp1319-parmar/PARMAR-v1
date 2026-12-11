@@ -114,6 +114,10 @@ class OAuthClientRegistry:
     def get(self, client_id: str) -> OAuthClientRegistration | None:
         return self._clients.get(client_id)
 
+    def all_clients(self) -> tuple[OAuthClientRegistration, ...]:
+        """Return immutable registered client records for static metadata."""
+        return tuple(self._clients.values())
+
 
 @dataclass(frozen=True)
 class OAuthAuthorizationRequest:
