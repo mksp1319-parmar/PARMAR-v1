@@ -30,11 +30,14 @@ malformed invitation IDs, and malformed tokens.
 The fragment parser is intended for a compatible AI client/connector that
 explicitly receives the copied link and redeems the invitation through its
 supported integration. Merely opening the link does not create a connection,
-send a notification, authenticate an AI client, or grant access. The host
-application must still implement an authenticated invitation-creation route,
-a landing/hand-off experience, client verification, and a request-redemption
-route. Do not log full copied invitation URLs; redact fragments in client-side
-telemetry and support diagnostics.
+send a notification, authenticate an AI client, or grant access. The host application now provides an authenticated owner invitation-creation
+route and an owner inbox/decision/revocation API. The browser dashboard is
+implemented in `PARMAR/interface/static/connect-dashboard.js` and
+`connect-dashboard.css`. It obtains a CSRF token from the current server-side
+session, sends same-origin requests, and renders request content through safe
+DOM text nodes. The dashboard does not implement client redemption or push
+notifications. Do not log full copied invitation URLs; redact fragments in
+client-side telemetry and support diagnostics.
 
 ## SQLite persistence adapter
 
@@ -69,13 +72,14 @@ The database directory must be mode 0700 and the file mode 0600; symlinks are
 rejected. Only sessions with a current canonical PARMAR account identity can use
 these routes. Local development-auth identities are not accepted.
 
-## Client-side boundary and notifications
+## CONNECT dashboard and client-side boundary
 
 Client redemption is not mounted. There is not yet a verified client identity
 or OAuth authorization server, so no untrusted client ID can be posted as if
 verified. The request inbox returns an empty list until a compatible client has
 a separately verified redemption channel. There is no push notification
-delivery; the owner inbox is an authenticated polling/read endpoint. An
+delivery; the owner inbox refreshes through an authenticated read endpoint when
+the owner opens or manually refreshes the dashboard. An
 approved request is a recorded consent decision, not yet an active MCP
 credential/session.
 
