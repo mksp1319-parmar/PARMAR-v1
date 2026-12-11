@@ -2078,3 +2078,60 @@ body[data-active-section="home"] .topbar .global-search {
     animation: none;
   }
 }
+
+/* H-05 — central platform machining and bevel-depth pass.
+   Adds restrained concentric tooling detail and layered edge response;
+   preserves the existing platform footprint, ring geometry and placement. */
+#section-home.home-5000 .home-platform-detail::before {
+  background:
+    radial-gradient(ellipse at 50% 42%, rgba(204, 216, 212, .15), transparent 35%),
+    repeating-radial-gradient(
+      ellipse at 50% 50%,
+      rgba(196, 207, 204, .026) 0 1px,
+      transparent 1px 5px
+    ),
+    radial-gradient(ellipse at 50% 55%,
+      rgba(5, 9, 12, .97) 0 39%,
+      rgba(25, 31, 33, .93) 53%,
+      rgba(8, 12, 14, .72) 64%,
+      rgba(5, 8, 10, .12) 74%,
+      transparent 76%);
+  box-shadow:
+    0 12px 20px rgba(0, 0, 0, .58),
+    0 1px 0 rgba(220, 230, 225, .08),
+    inset 0 2px 5px rgba(226, 233, 229, .15),
+    inset 0 -9px 14px rgba(0, 0, 0, .78);
+}
+#section-home.home-5000 .home-platform-detail::after {
+  border-color: rgba(211, 221, 216, .15);
+  box-shadow:
+    0 0 0 1px rgba(1, 4, 6, .52),
+    0 0 0 5px rgba(4, 7, 9, .4),
+    0 0 0 6px rgba(183, 143, 107, .13),
+    inset 0 1px 4px rgba(226, 234, 228, .13),
+    inset 0 -2px 5px rgba(0, 0, 0, .42);
+}
+#section-home.home-5000 .home-platform-ring-outer {
+  border-color: rgba(205, 218, 216, .34);
+  box-shadow:
+    0 0 0 1px rgba(2, 5, 7, .42),
+    0 0 20px rgba(181, 204, 207, .1),
+    inset 0 1px 3px rgba(224, 232, 227, .1),
+    inset 0 0 18px rgba(193, 210, 211, .05);
+}
+#section-home.home-5000 .home-platform-ring-middle {
+  border-color: rgba(221, 226, 218, .35);
+  box-shadow:
+    0 0 0 1px rgba(3, 6, 8, .35),
+    0 0 15px rgba(207, 216, 210, .09),
+    inset 0 1px 3px rgba(229, 235, 226, .12),
+    inset 0 -2px 5px rgba(0, 0, 0, .3);
+}
+#section-home.home-5000 .home-platform-ring-inner {
+  border-color: rgba(190, 147, 108, .38);
+  box-shadow:
+    0 0 0 1px rgba(5, 7, 8, .45),
+    0 0 22px rgba(184, 137, 94, .13),
+    inset 0 1px 3px rgba(226, 194, 160, .13),
+    inset 0 -2px 5px rgba(0, 0, 0, .35);
+}
