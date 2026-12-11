@@ -46,7 +46,7 @@ for (const viewport of [
         emblemLoaded: Boolean(emblem && emblem.complete && emblem.naturalWidth > 0),
         earthLoaded: (() => { const earth = section.querySelector('.home-planet-globe'); return Boolean(earth && earth.complete && earth.naturalWidth > 0); })(),
         presence: box('[data-home-mode-panel="presence"]'),
-        core: box('.home-core-stage'),
+        knot: box('.home-knot-object'),
         platform: box('.home-platform-detail'),
         intelligence: box('.home-intelligence-field'),
         status: box('.home-reference-status'),
@@ -59,17 +59,17 @@ for (const viewport of [
     expect(metrics.documentWidth).toBeLessThanOrEqual(metrics.viewportWidth);
     expect(metrics.emblemLoaded).toBe(true);
     expect(metrics.earthLoaded).toBe(true);
-    for (const key of ['core', 'platform', 'intelligence', 'status', 'dock', 'composer', 'command']) {
+    for (const key of ['knot', 'platform', 'intelligence', 'status', 'dock', 'composer', 'command']) {
       expect(metrics[key]).not.toBeNull();
       expect(metrics[key].display).not.toBe('none');
     }
 
     // Keep the command surface clear of the Knot and the dock centred.
-    const commandOverlapsCore = metrics.command.x < metrics.core.right &&
-      metrics.command.right > metrics.core.x &&
-      metrics.command.y < metrics.core.bottom &&
-      metrics.command.bottom > metrics.core.y;
-    expect(commandOverlapsCore).toBe(false);
+    const commandOverlapsKnot = metrics.command.x < metrics.knot.right &&
+      metrics.command.right > metrics.knot.x &&
+      metrics.command.y < metrics.knot.bottom &&
+      metrics.command.bottom > metrics.knot.y;
+    expect(commandOverlapsKnot).toBe(false);
     const dockCenter = metrics.dock.x + metrics.dock.width / 2;
     const presenceCenter = metrics.presence.x + metrics.presence.width / 2;
     expect(Math.abs(dockCenter - presenceCenter)).toBeLessThanOrEqual(12);
