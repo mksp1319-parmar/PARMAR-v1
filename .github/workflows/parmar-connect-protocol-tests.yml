@@ -8,6 +8,7 @@ on:
     paths:
       - "PARMAR/connect/**"
       - "PARMAR/tests/test_connect_protocol.py"
+      - "PARMAR/tests/test_connect_mcp.py"
       - ".github/workflows/parmar-connect-protocol-tests.yml"
 
 permissions:
