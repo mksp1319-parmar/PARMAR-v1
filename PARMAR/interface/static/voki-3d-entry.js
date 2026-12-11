@@ -419,7 +419,8 @@ class VOKKI3DRuntime {
     const delta = Math.min(this.clock.getDelta(), 0.05);
     for (const record of this.records.values()) {
       record.animation.update(delta);
-      record.expression.update(delta);
+      // Facial gaze/blink enhancements are desktop-only; preserve mobile presentation.
+      if (!this.isSmallViewport) record.expression.update(delta);
     }
     if (this.cameraGoalPosition && this.cameraGoalTarget) {
       const damping = 1 - Math.exp(-delta * 7);
