@@ -2135,3 +2135,96 @@ body[data-active-section="home"] .topbar .global-search {
     inset 0 1px 3px rgba(226, 194, 160, .13),
     inset 0 -2px 5px rgba(0, 0, 0, .35);
 }
+
+/* H-06 — architectural shell material and pillar depth refinement.
+   Keep the arch footprint and all foreground scene coordinates unchanged. */
+#section-home.home-5000 .home-reference-architecture {
+  background:
+    radial-gradient(ellipse at 50% 6%, rgba(193, 207, 207, .085), transparent 39%),
+    radial-gradient(ellipse at 8% 48%, rgba(154, 170, 173, .045), transparent 27%),
+    radial-gradient(ellipse at 92% 48%, rgba(154, 170, 173, .045), transparent 27%),
+    linear-gradient(180deg,
+      rgba(2, 5, 7, .08) 0%,
+      rgba(3, 7, 9, .025) 34%,
+      rgba(2, 5, 7, .18) 68%,
+      rgba(1, 3, 5, .78) 100%),
+    repeating-linear-gradient(90deg,
+      transparent 0 15.7%,
+      rgba(194, 207, 204, .032) 15.82%,
+      rgba(3, 7, 9, .18) 16.02%,
+      transparent 16.18% 33.05%,
+      rgba(194, 207, 204, .022) 33.17%,
+      transparent 33.34% 66.56%,
+      rgba(194, 207, 204, .022) 66.68%,
+      transparent 66.85% 83.82%,
+      rgba(194, 207, 204, .032) 83.94%,
+      rgba(3, 7, 9, .18) 84.08%,
+      transparent 84.2%);
+}
+#section-home.home-5000 .home-architecture-arch {
+  border-color: rgba(213, 222, 216, .23);
+  background:
+    linear-gradient(180deg,
+      rgba(222, 230, 224, .075) 0%,
+      rgba(114, 129, 132, .025) 18%,
+      rgba(4, 8, 10, .16) 54%,
+      rgba(2, 5, 7, .28) 100%),
+    radial-gradient(ellipse at 50% 0%, rgba(210, 221, 214, .075), transparent 67%);
+  box-shadow:
+    0 0 0 1px rgba(1, 4, 6, .68),
+    0 0 0 10px rgba(210, 220, 213, .016),
+    0 0 0 24px rgba(210, 190, 164, .012),
+    0 0 0 58px rgba(210, 190, 164, .008),
+    inset 0 2px 0 rgba(229, 235, 227, .12),
+    inset 0 30px 62px rgba(210, 220, 213, .038),
+    0 0 38px rgba(195, 205, 195, .06);
+}
+#section-home.home-5000 .home-architecture-arch::before,
+#section-home.home-5000 .home-architecture-arch::after {
+  width: 3px;
+  background:
+    linear-gradient(90deg,
+      rgba(1, 4, 6, .5),
+      rgba(205, 216, 211, .16) 34%,
+      rgba(223, 229, 220, .22) 52%,
+      rgba(184, 137, 94, .12) 72%,
+      rgba(1, 4, 6, .35)),
+    linear-gradient(180deg,
+      transparent,
+      rgba(202, 212, 207, .2) 16%,
+      rgba(184, 137, 94, .13) 52%,
+      rgba(202, 212, 207, .065) 82%,
+      transparent);
+  box-shadow:
+    0 0 0 1px rgba(2, 5, 7, .5),
+    0 0 15px rgba(192, 204, 200, .075),
+    0 0 34px rgba(184, 137, 94, .035);
+}
+#section-home.home-5000 .home-architecture-horizon {
+  background: linear-gradient(90deg,
+    transparent,
+    rgba(195, 207, 204, .085) 13%,
+    rgba(201, 155, 109, .16) 34%,
+    rgba(220, 224, 215, .2) 50%,
+    rgba(201, 155, 109, .16) 66%,
+    rgba(195, 207, 204, .085) 87%,
+    transparent);
+  box-shadow:
+    0 0 24px rgba(195, 207, 204, .07),
+    0 0 52px rgba(201, 155, 109, .04);
+}
+@media (max-width: 760px) {
+  #section-home.home-5000 .home-architecture-arch {
+    border-color: rgba(211, 218, 210, .14);
+    box-shadow:
+      0 0 0 12px rgba(210, 220, 213, .011),
+      0 0 0 28px rgba(210, 190, 164, .008),
+      inset 0 1px 0 rgba(229, 235, 227, .08),
+      inset 0 20px 38px rgba(210, 220, 213, .027);
+  }
+  #section-home.home-5000 .home-architecture-arch::before,
+  #section-home.home-5000 .home-architecture-arch::after {
+    width: 2px;
+    box-shadow: 0 0 9px rgba(192, 204, 200, .06);
+  }
+}
