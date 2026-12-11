@@ -9,6 +9,7 @@ function createMixer() {
   const listeners = new Map();
   return {
     actions,
+    listeners,
     addEventListener(name, listener) {
       if (!listeners.has(name)) listeners.set(name, new Set());
       listeners.get(name).add(listener);
