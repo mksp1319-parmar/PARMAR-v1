@@ -7,7 +7,7 @@ const { phonemeAtSpeechBoundary } = require('../interface/static/voki-avatar.js'
 test('word-boundary phoneme mapper recognizes common English consonant digraphs', () => {
   const cases = [
     ['think', 'TH'], ['chair', 'CH'], ['ship', 'SH'], ['phone', 'F'],
-    ['sing', 'NG'], ['judge', 'JH'], ['cat', 'K'],
+    ['ngoma', 'NG'], ['judge', 'JH'], ['cat', 'K'],
   ];
   for (const [word, expected] of cases) {
     assert.equal(phonemeAtSpeechBoundary(word, 0), expected, word);
