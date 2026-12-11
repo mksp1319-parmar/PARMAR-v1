@@ -1434,3 +1434,45 @@ body[data-active-section="home"] .topbar .global-search {
     display: none;
   }
 }
+
+
+/* 1024px compact-desktop refinement from screenshot review:
+   reduce the oversized Knot footprint and keep command copy, composer and
+   mode controls within the right-hand surface without wrapping collisions. */
+@media (min-width: 901px) and (max-width: 1180px) {
+  #section-home.home-5000 .home-knot-object { width: 82%; }
+  #section-home.home-5000 .home-command-surface {
+    top: 40%;
+    width: 260px;
+    padding: 13px;
+    transform: translateY(-20%);
+  }
+  #section-home.home-5000 .home-command-surface::before {
+    margin-bottom: 9px;
+    font-size: 15px;
+    line-height: 1.34;
+    letter-spacing: .015em;
+  }
+  #section-home.home-5000 .home-command-surface textarea {
+    min-height: 36px;
+    padding-block: 7px;
+    font-size: 12px;
+  }
+  #section-home.home-5000 .home-command-footer {
+    gap: 5px;
+    flex-wrap: nowrap;
+  }
+  #section-home.home-5000 .home-mode-switcher {
+    min-width: 0;
+    gap: 3px;
+  }
+  #section-home.home-5000 .home-mode-switcher button {
+    padding-inline: 5px;
+    font-size: 8px;
+    letter-spacing: .04em;
+  }
+  #section-home.home-5000 #home-command-status {
+    white-space: nowrap;
+    font-size: 8px;
+  }
+}
