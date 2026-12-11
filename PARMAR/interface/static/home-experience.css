@@ -2528,3 +2528,19 @@ body[data-active-section="home"] .topbar .global-search {
     opacity: .24;
   }
 }
+
+
+/* H-11 — compact desktop composition guard.
+   The workspace rail reduces the usable canvas before the viewport reaches
+   the older 1180px breakpoint. Rebalance only this intermediate desktop band
+   so the command surface remains clear of the central Knot; mobile is untouched. */
+@media (max-width: 1360px) and (min-width: 1181px) {
+  #section-home.home-5000 .home-core-stage {
+    left: 43%;
+    width: 38vw;
+  }
+  #section-home.home-5000 .home-command-surface {
+    right: 18px;
+    width: 300px;
+  }
+}
