@@ -12,7 +12,7 @@ jobs:
   voki-visual-acceptance:
     name: VOKKI browser acceptance (Playwright 1.65.1)
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
 
@@ -40,8 +40,10 @@ jobs:
 
       - name: Run the actual local PARMAR interface at all required viewports
         working-directory: PARMAR/interface/visual-tests
+        timeout-minutes: 12
         env:
           CI: "true"
+          DEBUG: "pw:api"
         run: npm test
 
       - name: Retain screenshots, Playwright report, and visual acceptance report
