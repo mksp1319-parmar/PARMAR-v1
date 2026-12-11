@@ -385,6 +385,7 @@ class VOKKI3DRuntime {
     if (this.renderer.getPixelRatio() !== pixelRatio) this.renderer.setPixelRatio(pixelRatio);
     this.renderer.setSize(width, height, false);
     this.camera.aspect = width / height;
+    this.host.dataset.vokiCameraAspect = this.camera.aspect.toFixed(3);
     this.camera.updateProjectionMatrix();
     this.updateCameraFraming({ immediate: crossedCameraBreakpoint || !this.motion });
   }
