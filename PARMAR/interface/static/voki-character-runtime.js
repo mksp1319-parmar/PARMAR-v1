@@ -361,6 +361,14 @@
       this.expressionKeys = new Set(Object.keys(expressions));
       this.gazeKeys = new Set(Object.keys(gaze));
       this.currentExpression = null;
+      this.gazeTargets = new Map();
+      this.gazeCurrent = new Map();
+      for (const key of this.gazeKeys) {
+        if (!key.startsWith('blink')) {
+          this.gazeTargets.set(key, 0);
+          this.gazeCurrent.set(key, 0);
+        }
+      }
       this.blinkCountdown = 2.8;
       this.blinkElapsed = null;
       this.blinkDuration = 0.16;
@@ -368,8 +376,16 @@
     }
 
     update(deltaSeconds) {
-      if (!this.gazeKeys.has('blink')) return;
       const delta = Math.max(0, Number(deltaSeconds) || 0);
+      const gazeDamping = Math.min(1, delta * 12);
+      for (const [key, target] of this.gazeTargets) {
+        const current = this.gazeCurrent.get(key) || 0;
+        const next = current + ((target - current) * gazeDamping);
+        const settled = Math.abs(target - next) < 0.001 ? target : next;
+        if (settled !== current) this.set(key, settled);
+        this.gazeCurrent.set(key, settled);
+      }
+      if (!this.gazeKeys.has('blink')) return;
       if (this.blinkElapsed === null) {
         this.blinkCountdown -= delta;
         if (this.blinkCountdown > 0) return;
@@ -401,19 +417,18 @@
 
     setGaze(direction, intensity = 1) {
       if (direction === 'center' || direction === 'neutral') {
-        for (const key of this.gazeKeys) {
-          if (!key.startsWith('blink')) this.set(key, 0);
-        }
+        for (const key of this.gazeTargets.keys()) this.gazeTargets.set(key, 0);
         return true;
       }
       const key = this.gazeKeys.has(direction) ? direction : `look_${direction}`;
       if (!this.gazeKeys.has(key)) return false;
-      if (!key.startsWith('blink')) {
-        for (const gazeKey of this.gazeKeys) {
-          if (!gazeKey.startsWith('blink') && gazeKey !== key) this.set(gazeKey, 0);
-        }
+      if (key.startsWith('blink')) return this.set(key, intensity);
+      const weight = Math.max(0, Math.min(1, Number(intensity)));
+      if (!Number.isFinite(weight)) throw new TypeError('Gaze intensity must be a finite number.');
+      for (const gazeKey of this.gazeTargets.keys()) {
+        this.gazeTargets.set(gazeKey, gazeKey === key ? weight : 0);
       }
-      return this.set(key, intensity);
+      return true;
     }
   }
 
