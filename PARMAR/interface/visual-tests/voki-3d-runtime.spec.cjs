@@ -160,11 +160,19 @@ test('VOKKI renders and switches all three local 3D characters on mobile and des
   const landscapeDistance = cameraProfiles.at(-1).distance;
   await page.screenshot({ path: testInfo.outputPath('voki-desktop-althea-1440.png') });
 
-  // Narrower desktop framing must account for its tighter horizontal FOV.
-  await page.setViewportSize({ width: 800, height: 1000 });
-  await expect(avatar).toHaveAttribute('data-voki-camera-profile', 'althea');
+  // Force a portrait-shaped desktop render surface to exercise horizontal-FOV fitting.
+  const originalAvatarStyle = await avatar.getAttribute('style');
+  await avatar.evaluate((host) => {
+    host.style.width = '480px';
+    host.style.height = '720px';
+  });
+  await expect(avatar).toHaveAttribute('data-voki-camera-aspect', '0.667');
   const narrowDesktopDistance = Number(await avatar.getAttribute('data-voki-camera-distance'));
   expect(narrowDesktopDistance).toBeGreaterThan(landscapeDistance);
+  await avatar.evaluate((host, style) => {
+    if (style === null) host.removeAttribute('style');
+    else host.setAttribute('style', style);
+  }, originalAvatarStyle);
 
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(avatar).toHaveAttribute('data-voki-camera-profile', 'mobile-legacy');
@@ -172,6 +180,12 @@ test('VOKKI renders and switches all three local 3D characters on mobile and des
   await expect(avatar).toHaveAttribute('data-voki-camera-distance', '4.90');
   await expect(avatar).toHaveAttribute('data-voki-camera-bounds-height', '');
   await expect(avatar).toHaveAttribute('data-voki-camera-target-y', '1.17');
+  const mobileCamera = {
+    profile: await avatar.getAttribute('data-voki-camera-profile'),
+    fov: await avatar.getAttribute('data-voki-camera-fov'),
+    distance: await avatar.getAttribute('data-voki-camera-distance'),
+    targetY: await avatar.getAttribute('data-voki-camera-target-y'),
+  };
   await expect(avatar.locator('[data-voki-3d-canvas]')).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('voki-mobile-althea-390.png') });
 
@@ -200,12 +214,7 @@ test('VOKKI renders and switches all three local 3D characters on mobile and des
       profiles: cameraProfiles,
       landscapeDistance,
       narrowDesktopDistance,
-      mobileCamera: {
-        profile: await avatar.getAttribute('data-voki-camera-profile'),
-        fov: await avatar.getAttribute('data-voki-camera-fov'),
-        distance: await avatar.getAttribute('data-voki-camera-distance'),
-        targetY: await avatar.getAttribute('data-voki-camera-target-y'),
-      },
+      mobileCamera,
     }, null, 2)),
     contentType: 'application/json',
   });
