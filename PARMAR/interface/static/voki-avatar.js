@@ -119,7 +119,8 @@
       if (!this.runtime3D) return false;
       const normalized = String(state || 'IDLE').toUpperCase();
       if (normalized === 'SPEAKING') {
-        this.runtime3D.playAnimation('look');
+        const talking = this.runtime3D.playAnimation('talk');
+        if (!talking?.played) this.runtime3D.playAnimation('look');
         const phoneme = phonemeAtSpeechBoundary(spokenText, boundary);
         if (phoneme) this.runtime3D.setPhoneme(phoneme, 0.72, 95);
         return true;
