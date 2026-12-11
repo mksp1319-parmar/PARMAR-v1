@@ -7,6 +7,8 @@ on:
       - 'riven_pipeline/photorealism/**'
       - 'tools/voki/render_morph_diagnostics.py'
       - 'tests/test_render_morph_diagnostics.py'
+      - 'riven_pipeline/create_blend.py'
+      - 'riven_pipeline/create_character_blend.py'
       - '.github/workflows/voki-photorealism-benchmark.yml'
 permissions:
   contents: read
