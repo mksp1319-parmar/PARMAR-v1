@@ -6318,6 +6318,22 @@ function bindEvents() {
       setHomeCommandMenu(false);
     }
   });
+  dom.homeCommandMenu?.addEventListener('keydown', (event) => {
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+    const items = Array.from(
+      dom.homeCommandMenu.querySelectorAll('[role="menuitem"]:not(:disabled)'),
+    );
+    const currentIndex = items.indexOf(event.target.closest('[role="menuitem"]'));
+    if (!items.length || currentIndex < 0) return;
+
+    const nextIndex = event.key === 'Home'
+      ? 0
+      : event.key === 'End'
+        ? items.length - 1
+        : (currentIndex + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+    event.preventDefault();
+    items[nextIndex].focus();
+  });
   dom.homeCommandSearchInput?.addEventListener('keydown', (event) => {
     if (event.key !== 'Enter' || event.isComposing) return;
     event.preventDefault();
