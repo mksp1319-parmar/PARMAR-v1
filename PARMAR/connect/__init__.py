@@ -1,4 +1,5 @@
 """PARMAR CONNECT protocol, transport, invitation, storage, and link foundations."""
+from .client_auth import VerifiedClientIdentity
 from .http import HTTPResponse, StreamableHTTPTransport
 from .invitation_links import build_invitation_url, extract_invitation_token_from_fragment
 from .invitations import (
@@ -38,6 +39,7 @@ __all__ = [
     "ProtocolValidationError",
     "SQLiteInvitationRegistry",
     "StreamableHTTPTransport",
+    "VerifiedClientIdentity",
     "build_invitation_url",
     "canonical_json",
     "extract_invitation_token_from_fragment",
