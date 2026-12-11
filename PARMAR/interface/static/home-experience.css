@@ -2309,3 +2309,73 @@ body[data-active-section="home"] .topbar .global-search {
       0 0 24px rgba(175, 190, 183, .055);
   }
 }
+
+/* H-08 — command surface material and hierarchy refinement.
+   Keep the established desktop/mobile geometry, composer controls and actions.
+   Styling only; this does not claim provider connectivity or runtime readiness. */
+#section-home.home-5000 .home-command-surface {
+  border-color: rgba(205, 174, 139, .34);
+  background:
+    linear-gradient(132deg, rgba(42, 43, 39, .28), transparent 42%),
+    linear-gradient(145deg, rgba(24, 27, 26, .96), rgba(7, 10, 10, .97) 72%);
+  box-shadow:
+    0 26px 82px rgba(0, 0, 0, .52),
+    0 8px 28px rgba(0, 0, 0, .24),
+    inset 0 1px 0 rgba(239, 229, 211, .105),
+    inset 0 -1px 0 rgba(0, 0, 0, .62),
+    0 0 42px rgba(178, 132, 89, .065);
+}
+#section-home.home-5000 .home-command-surface::before {
+  color: rgba(235, 228, 216, .94);
+  text-shadow: 0 2px 18px rgba(0, 0, 0, .42);
+  letter-spacing: .035em;
+}
+#section-home.home-5000 .home-command-row {
+  border-top: 1px solid rgba(220, 211, 194, .075);
+  padding-top: 9px;
+}
+#section-home.home-5000 .home-command-surface textarea {
+  color: rgba(246, 243, 236, .96);
+  caret-color: #d3a878;
+}
+#section-home.home-5000 .home-command-surface textarea::placeholder {
+  color: rgba(193, 194, 187, .72);
+}
+#section-home.home-5000 .home-command-plus,
+#section-home.home-5000 .home-command-voice {
+  border-color: rgba(211, 215, 207, .18);
+  color: rgba(226, 225, 216, .9);
+  background: linear-gradient(145deg, rgba(39, 43, 41, .92), rgba(12, 16, 16, .98));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, .075),
+    0 3px 10px rgba(0, 0, 0, .2);
+}
+#section-home.home-5000 .home-command-plus:hover,
+#section-home.home-5000 .home-command-voice:hover,
+#section-home.home-5000 .home-command-plus:focus-visible,
+#section-home.home-5000 .home-command-voice:focus-visible {
+  border-color: rgba(207, 165, 119, .58);
+  background: linear-gradient(145deg, rgba(55, 47, 37, .96), rgba(17, 18, 16, .98));
+}
+#section-home.home-5000 .home-command-send {
+  border-color: rgba(239, 211, 174, .52);
+  background: linear-gradient(145deg, #ead2af, #bd8d60 88%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 249, 231, .52),
+    0 4px 13px rgba(0, 0, 0, .32),
+    0 0 18px rgba(190, 145, 99, .13);
+}
+#section-home.home-5000 .home-command-footer {
+  border-top-color: rgba(219, 214, 202, .105);
+}
+#section-home.home-5000 #home-command-status {
+  color: rgba(196, 200, 193, .64);
+}
+@media (max-width: 760px) {
+  #section-home.home-5000 .home-command-surface {
+    box-shadow:
+      0 18px 52px rgba(0, 0, 0, .48),
+      inset 0 1px 0 rgba(239, 229, 211, .085),
+      inset 0 -1px 0 rgba(0, 0, 0, .55);
+  }
+}
