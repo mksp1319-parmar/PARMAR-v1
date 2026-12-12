@@ -1,8 +1,12 @@
 name: PARMAR VOKKI - RIVEN 3D Build
+
+concurrency:
+  group: parmar-vokki-character-builds
+  cancel-in-progress: false
 on:
   workflow_dispatch:
   push:
-    branches: [parmar/vokki-riven-3d]
+    branches: [main]
     paths:
       - 'riven_pipeline/**'
       - '.github/workflows/riven-build.yml'
@@ -11,7 +15,7 @@ permissions:
 jobs:
   build-riven:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 75
     steps:
       - name: Checkout PARMAR
         uses: actions/checkout@v4
@@ -30,6 +34,8 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Test speech-viseme authoring
+        run: python -m unittest riven_pipeline.test_author_speech_visemes
       - name: Install browser dependencies
         run: |
           npm install --no-save playwright@1.56.1
@@ -53,7 +59,9 @@ jobs:
           CHARACTERCREATOR_DIR: ${{ github.workspace }}/upstream/CharacterCreator
           RIVEN_OUTPUT_DIR: ${{ github.workspace }}/dist
         run: node riven_pipeline/build_riven.mjs
-      - name: Validate GLB structure
+      - name: Author the 15 speech-viseme morph targets
+        run: python riven_pipeline/author_speech_visemes.py dist/RIVEN.glb --out dist/RIVEN.glb
+      - name: Validate GLB structure and speech visemes
         run: python riven_pipeline/validate_riven_glb.py dist/RIVEN.glb --out dist/RIVEN_validation.json
       - name: Create Blender project and render preview
         run: LIBGL_ALWAYS_SOFTWARE=1 PYTHONPATH=/tmp/blender-python-deps blender --background --python riven_pipeline/create_blend.py -- --input dist/RIVEN.glb --outdir dist
@@ -94,11 +102,17 @@ jobs:
               "blinkLeft": "blink_left",
               "blinkRight": "blink_right"
             },
-            "visemes": {},
+            "visemes": {
+              "sil": "viseme_sil", "PP": "viseme_PP", "FF": "viseme_FF",
+              "TH": "viseme_TH", "DD": "viseme_DD", "kk": "viseme_kk",
+              "CH": "viseme_CH", "SS": "viseme_SS", "nn": "viseme_nn",
+              "RR": "viseme_RR", "aa": "viseme_aa", "E": "viseme_E",
+              "I": "viseme_I", "O": "viseme_O", "U": "viseme_U"
+            },
             "verification": {
-              "glbStructure": "Validated by riven_pipeline/validate_riven_glb.py",
-              "browserRendering": "Not verified by the structural build workflow",
-              "speechVisemes": "Not present in the existing GLB"
+              "glbStructure": "PASS only after humanoid, animation and 15 speech-viseme validation",
+              "browserRendering": "Pending merged-runtime browser acceptance",
+              "speechVisemes": "15 procedural Body-mesh morph targets authored; audio timing and visual quality require separate acceptance"
             }
           }
           EOF
@@ -107,9 +121,9 @@ jobs:
           git add PARMAR/interface/static/assets/voki/riven/RIVEN.glb PARMAR/interface/static/assets/voki/riven/manifest.json
           if ! git diff --cached --quiet; then
             git commit -m "Add verified RIVEN GLB to VOKKI assets"
-            git fetch origin parmar/vokki-riven-3d
+            git fetch origin main
             git rebase FETCH_HEAD
-            git push origin HEAD:parmar/vokki-riven-3d
+            git push origin HEAD:main
           fi
       - name: Upload RIVEN deliverables
         uses: actions/upload-artifact@v4
