@@ -90,3 +90,40 @@ def test_audit_chain_detects_deleted_middle_event(tmp_path):
 def test_audit_query_rejects_invalid_limits(tmp_path, limit):
     with pytest.raises(ValueError):
         store(tmp_path).list_audit_events(limit=limit)
+
+
+def test_independent_checkpoint_detects_tail_truncation(tmp_path):
+    r=reg(tmp_path)
+    r.register(certificate_der=A,identity=I,now=NOW)
+    checkpoint=r.create_audit_checkpoint(now=NOW.replace(hour=1))
+    assert checkpoint.sequence == 1 and r.verify_audit_checkpoint(checkpoint)
+    with r._connect() as db:
+        db.execute("DELETE FROM connect_mtls_audit WHERE sequence=1")
+    assert not r.verify_audit_checkpoint(checkpoint)
+
+
+def test_checkpoint_verifies_prefix_after_newer_events(tmp_path):
+    r=reg(tmp_path)
+    r.register(certificate_der=A,identity=I,now=NOW)
+    checkpoint=r.create_audit_checkpoint(now=NOW.replace(hour=1))
+    r.register(certificate_der=B,identity=J,now=NOW.replace(hour=2))
+    assert r.verify_audit_checkpoint(checkpoint)
+
+
+def test_checkpoint_rejects_forged_or_future_timestamp(tmp_path):
+    from dataclasses import replace
+    r=reg(tmp_path)
+    r.register(certificate_der=A,identity=I,now=NOW)
+    checkpoint=r.create_audit_checkpoint(now=NOW.replace(hour=1))
+    assert not r.verify_audit_checkpoint(replace(checkpoint,event_hash="f"*64))
+    assert not r.verify_audit_checkpoint(replace(checkpoint,generated_at=NOW.replace(hour=0)))
+    assert not r.verify_audit_checkpoint(replace(checkpoint,sequence=True))
+
+
+def test_empty_checkpoint_is_valid_and_does_not_claim_history(tmp_path):
+    r=reg(tmp_path)
+    checkpoint=r.create_audit_checkpoint(now=NOW)
+    assert checkpoint.sequence == 0
+    assert r.verify_audit_checkpoint(checkpoint)
+    r.register(certificate_der=A,identity=I,now=NOW)
+    assert r.verify_audit_checkpoint(checkpoint)
