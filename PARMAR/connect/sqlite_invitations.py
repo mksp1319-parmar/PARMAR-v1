@@ -457,6 +457,30 @@ class SQLiteInvitationRegistry(InvitationRegistry):
         if not hmac.compare_digest(digest, expected):
             raise ValueError("CONNECT backup audit checkpoint digest mismatch.")
         return True
+    def verify_backup_key_audit_recovery(
+        self, candidate: dict[str, object], signed_trusted_checkpoint: dict[str, object],
+        key: bytes, expected_key_id: str
+    ) -> dict[str, object]:
+        """Verify an externally anchored checkpoint and its local chain continuity.
+
+        The caller retrieves the signed anchor from independent custody. Both the
+        trusted prefix and candidate must exist in this local event chain; this
+        establishes ancestry through the hash-chained rows rather than position alone.
+        No remote I/O or database restore is performed.
+        """
+        trusted = self.verify_signed_backup_key_audit_checkpoint(
+            signed_trusted_checkpoint, key, expected_key_id
+        )
+        self.verify_backup_key_audit_checkpoint_progress(candidate, trusted)
+        self.verify_backup_key_audit_checkpoint(trusted)
+        self.verify_backup_key_audit_checkpoint(candidate)
+        return {
+            "status": "verified",
+            "trusted_checkpoint_sha256": trusted["checkpoint_sha256"],
+            "candidate_checkpoint_sha256": candidate["checkpoint_sha256"],
+            "candidate_event_count": candidate["event_count"],
+            "candidate_head_event_id": candidate["head_event_id"],
+        }
     def verify_backup_key_audit_checkpoint_progress(
         self, candidate: dict[str, object], trusted: dict[str, object]
     ) -> bool:
