@@ -224,3 +224,69 @@ def test_signed_backup_manifest_requires_strong_caller_key(tmp_path):
         SQLiteInvitationRegistry.sign_database_backup_evidence(
             backup, b"short", "weak-key"
         )
+
+
+def test_backup_signing_key_registration_stores_metadata_not_key_material(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    record = registry.register_backup_signing_key("key-2026-a")
+
+    assert record["status"] == "active"
+    assert registry.get_backup_signing_key_status("key-2026-a") == record
+    with sqlite3.connect(registry.database_path) as db:
+        columns = {
+            row[1] for row in db.execute("PRAGMA table_info(connect_backup_signing_keys)")
+        }
+    assert "key_material" not in columns
+    assert "secret" not in columns
+
+
+def test_backup_signing_key_rotation_is_atomic_and_preserves_history(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    registry.register_backup_signing_key("key-old")
+    result = registry.rotate_backup_signing_key("key-new")
+
+    assert result["retired_key_id"] == "key-old"
+    assert result["active_key_id"] == "key-new"
+    assert registry.get_backup_signing_key_status("key-old")["status"] == "retired"
+    assert registry.get_backup_signing_key_status("key-new")["status"] == "active"
+
+
+def test_backup_signing_key_rotation_rejects_duplicate_or_missing_active_key(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    with pytest.raises(ValueError, match="No active"):
+        registry.rotate_backup_signing_key("key-new")
+
+    registry.register_backup_signing_key("key-a")
+    with pytest.raises(ValueError, match="already exists"):
+        registry.rotate_backup_signing_key("key-a")
+    assert registry.get_backup_signing_key_status("key-a")["status"] == "active"
+
+
+def test_historical_backup_manifest_verifies_with_retired_key(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    backup = registry.backup_database(tmp_path / "backups" / "historical.sqlite3")
+    key = b"H" * 32
+    registry.register_backup_signing_key("historic-key")
+    manifest = SQLiteInvitationRegistry.sign_database_backup_evidence(
+        backup, key, "historic-key"
+    )
+    registry.rotate_backup_signing_key("replacement-key")
+
+    assert registry.verify_historical_backup_manifest(backup, manifest, key)
+    assert registry.get_backup_signing_key_status("historic-key")["status"] == "retired"
+
+
+def test_revoked_backup_signing_key_is_rejected_for_historical_verification(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    backup = registry.backup_database(tmp_path / "backups" / "revoked.sqlite3")
+    key = b"R" * 32
+    registry.register_backup_signing_key("revoked-key")
+    manifest = SQLiteInvitationRegistry.sign_database_backup_evidence(
+        backup, key, "revoked-key"
+    )
+    assert registry.revoke_backup_signing_key("revoked-key")
+    assert registry.revoke_backup_signing_key("revoked-key")
+
+    with pytest.raises(ValueError, match="unknown or revoked"):
+        registry.verify_historical_backup_manifest(backup, manifest, key)
+    assert registry.get_backup_signing_key_status("revoked-key")["status"] == "revoked"
