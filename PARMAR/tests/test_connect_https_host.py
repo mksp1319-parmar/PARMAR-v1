@@ -165,7 +165,7 @@ def test_response_writer_replaces_invalid_status_and_discards_headers(invalid_st
         {"Location": "https://attacker.example/steal", "X-Adapter": "untrusted"},
         b"adapter body",
     )
-    head, body = connection.payload.split(b"\\r\\n\\r\\n", 1)
+    head, body = connection.payload.split(b"\r\n\r\n", 1)
     assert head.startswith(b"HTTP/1.1 500 Internal Server Error")
     assert b"Location:" not in head
     assert b"X-Adapter:" not in head
@@ -186,7 +186,7 @@ def test_response_writer_replaces_non_bytes_body_and_discards_redirect_headers()
         {"Location": "https://attacker.example/steal"},
         "not bytes",
     )
-    head, body = connection.payload.split(b"\\r\\n\\r\\n", 1)
+    head, body = connection.payload.split(b"\r\n\r\n", 1)
     assert head.startswith(b"HTTP/1.1 500 Internal Server Error")
     assert b"Location:" not in head
     assert body == b'{"error":"internal_error"}'
