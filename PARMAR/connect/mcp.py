@@ -36,11 +36,31 @@ class AuthorizationContext:
 
     subject: str
     scopes: frozenset[str]
+    owner_id: str
+    client_id: str
+    issuer: str
+    resource: str
+    expires_at: object
     authenticated: bool = True
 
     def __post_init__(self) -> None:
         if not isinstance(self.subject, str) or not self.subject.strip():
             raise ValueError("A verified subject is required.")
+        for value, label in (
+            (self.owner_id, "owner_id"),
+            (self.client_id, "client_id"),
+            (self.issuer, "issuer"),
+            (self.resource, "resource"),
+        ):
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError(f"A verified {label} is required.")
+        if self.subject != self.client_id:
+            raise ValueError("The verified subject must match the registered client.")
+        if not self.issuer.startswith("https://") or not self.resource.startswith("https://"):
+            raise ValueError("Verified issuer and resource must use HTTPS.")
+        from datetime import datetime
+        if not isinstance(self.expires_at, datetime) or self.expires_at.tzinfo is None:
+            raise ValueError("A timezone-aware access-token expiry is required.")
         if type(self.scopes) is not frozenset or any(
             not isinstance(scope, str) for scope in self.scopes
         ):
