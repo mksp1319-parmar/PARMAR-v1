@@ -1,4 +1,6 @@
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
+from threading import Barrier
 import base64
 import hashlib
 
@@ -149,3 +151,36 @@ def test_unexpired_issued_code_still_prevents_second_active_code(approved_grant)
             ttl_seconds=120,
             now=NOW + timedelta(seconds=10),
         )
+
+
+def test_concurrent_redemption_of_same_code_succeeds_exactly_once(approved_grant):
+    registry, request_id = approved_grant
+    code = registry.issue_authorization_code(
+        owner_id="owner-1",
+        request_id=request_id,
+        authorization_request=AUTHORIZATION,
+        clients=CLIENTS,
+        ttl_seconds=120,
+        now=NOW,
+    )
+    barrier = Barrier(2)
+
+    def redeem_once():
+        barrier.wait(timeout=5)
+        try:
+            grant = registry.redeem_authorization_code(
+                code=code,
+                client_id="expiry-client",
+                redirect_uri=AUTHORIZATION.redirect_uri,
+                code_verifier=VERIFIER,
+                now=NOW + timedelta(seconds=1),
+            )
+            return ("redeemed", grant.request_id)
+        except AuthorizationCodeError:
+            return ("rejected", None)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        outcomes = list(pool.map(lambda _index: redeem_once(), range(2)))
+
+    assert sorted(result for result, _request in outcomes) == ["redeemed", "rejected"]
+    assert next(request for result, request in outcomes if result == "redeemed") == request_id
