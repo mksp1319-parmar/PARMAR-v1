@@ -322,7 +322,10 @@
 
   class MorphTargetController {
     constructor(root, mappings) {
-      this.mappings = mappings;
+      this.mappings = Object.fromEntries(Object.entries(mappings || {}).map(([key, value]) => [
+        key,
+        Array.isArray(value) ? value.slice() : (typeof value === 'string' ? [value] : []),
+      ]));
       this.meshes = [];
       root?.traverse?.((object) => {
         if (object.morphTargetDictionary && object.morphTargetInfluences) this.meshes.push(object);
