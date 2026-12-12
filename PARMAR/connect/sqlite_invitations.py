@@ -518,13 +518,13 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                     },
                     "connect_oauth_families": {
                         "family_id", "owner_id", "client_id", "issuer", "resource",
-                        "scopes_json", "created_at", "expires_at",
+                        "scopes_json", "created_at", "expires_at", "status",
                     },
                     "connect_oauth_access_tokens": {
                         "token_id", "family_id", "token_digest", "created_at", "expires_at", "status",
                     },
                     "connect_oauth_refresh_tokens": {
-                        "token_id", "family_id", "token_digest", "created_at", "expires_at", "status",
+                        "refresh_id", "family_id", "token_digest", "created_at", "expires_at", "status",
                     },
                 }
                 missing_tables = set(required_columns) - tables
