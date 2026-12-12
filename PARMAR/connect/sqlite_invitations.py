@@ -226,7 +226,7 @@ class SQLiteInvitationRegistry(InvitationRegistry):
             except Exception:
                 db.rollback()
                 raise
-        return {"key_id": key_id, "status": "active", "created_at": created_at}
+        return {"key_id": key_id, "status": "active", "created_at": created_at, "retired_at": None, "revoked_at": None}
 
     def rotate_backup_signing_key(
         self, new_key_id: str, *, now: datetime | None = None
