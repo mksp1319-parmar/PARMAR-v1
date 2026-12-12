@@ -1202,6 +1202,8 @@ test('SPEAKING begins only on the real speech start event and ends at the contra
 
   instance.renderResult(releasedResponse());
   const utterance = harness.synthesis.spoken[0];
+  const avatarSpeechEvents = [];
+  instance.avatar.setSpeechState = (...args) => avatarSpeechEvents.push(args);
   assert.equal(root.elements['[data-voki-lifecycle]'].dataset.lifecycle, 'RELEASED');
   assert.equal(root.dataset.speechState, 'QUEUED');
   assert.equal(root.elements['[data-voki-presence]'].dataset.speechState, 'QUEUED');
@@ -1215,8 +1217,13 @@ test('SPEAKING begins only on the real speech start event and ends at the contra
   assert.equal(root.elements['[data-voki-presence]'].elements['[data-voki-avatar]'].dataset.expression, 'resolved');
   utterance.onboundary({ charIndex: 5, name: 'word' });
   assert.equal(root.dataset.speechBoundary, '5');
+  assert.deepEqual(avatarSpeechEvents, [
+    ['SPEAKING', null, 'Validated response.', 'en-US'],
+    ['SPEAKING', 5, 'Validated response.', 'en-US'],
+  ]);
 
   utterance.onend();
+  assert.deepEqual(avatarSpeechEvents.at(-1), ['ENDED', null, 'Validated response.', 'en-US']);
   assert.equal(root.dataset.speechState, 'ENDED');
   assert.equal(root.elements['[data-voki-presence]'].dataset.speechState, 'ENDED');
   assert.equal(root.elements['[data-voki-presence]'].dataset.lifecycleState, 'RELEASED');

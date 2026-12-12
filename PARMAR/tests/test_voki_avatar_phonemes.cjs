@@ -95,7 +95,7 @@ test('non-English speech keeps talk animation but does not guess English phoneme
   const presentation = new VOKKIAvatarPresentation({ root });
   const calls = [];
   presentation.runtime3D = {
-    playAnimation(intent) { calls.push(intent); return { played: true }; },
+    playAnimation(intent) { calls.push(intent); return true; },
     setPhoneme(phoneme) { calls.push(phoneme); return true; },
     clearViseme(durationMs) { calls.push({ clear: durationMs }); },
   };

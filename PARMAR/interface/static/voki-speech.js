@@ -185,6 +185,8 @@
       this.state = 'IDLE';
       this.token = 0;
       this.boundary = null;
+      this.text = '';
+      this.language = 'en-US';
       this.available = Boolean(
         synthesis
         && typeof synthesis.speak === 'function'
@@ -226,6 +228,8 @@
       const utterance = new this.Utterance(text);
       const language = this.getLanguage();
       utterance.lang = language === 'mix' ? 'en-IN' : (speechLanguageLocale(language) || 'en-US');
+      this.text = text;
+      this.language = utterance.lang;
       this.boundary = null;
       this.setState('QUEUED');
 
@@ -241,7 +245,7 @@
           && (event?.name === undefined || event.name === 'word')
         ) {
           this.boundary = event.charIndex;
-          this.onStateChange({ state: this.state, boundary: this.boundary });
+          this.setState(this.state);
         }
       };
       utterance.onend = () => {
@@ -285,7 +289,12 @@
 
     setState(state) {
       this.state = SPEECH_STATES.includes(state) ? state : 'ERROR';
-      this.onStateChange({ state: this.state, boundary: this.boundary });
+      this.onStateChange({
+        state: this.state,
+        boundary: this.boundary,
+        text: this.text,
+        language: this.language,
+      });
     }
   }
 

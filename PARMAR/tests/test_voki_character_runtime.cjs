@@ -181,11 +181,14 @@ test('gaze vector smoothly addresses both axes and clears stale directional morp
   });
 
   assert.equal(expression.setGazeVector(-0.5, 0.25, 0.4), true);
-  assert.deepEqual(mesh.morphTargetInfluences, [0.2, 0, 0, 0.1, 0, 0]);
+  const assertInfluences = (expected) => mesh.morphTargetInfluences.forEach((value, index) => {
+    assert.ok(Math.abs(value - expected[index]) < 1e-12, `morph ${index}: ${value} ≈ ${expected[index]}`);
+  });
+  assertInfluences([0.2, 0, 0, 0.1, 0, 0]);
   assert.equal(expression.setGazeVector(0.75, -0.5, 0.4), true);
-  assert.deepEqual(mesh.morphTargetInfluences, [0, 0.3, 0.2, 0, 0, 0]);
+  assertInfluences([0, 0.3, 0.2, 0, 0, 0]);
   expression.setGazeVector(0, 0, 0.4);
-  assert.deepEqual(mesh.morphTargetInfluences, [0, 0, 0, 0, 0, 0]);
+  assertInfluences([0, 0, 0, 0, 0, 0]);
 });
 
 test('natural blink smoothly closes and reopens both eyes and clears on disposal', () => {

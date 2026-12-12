@@ -431,7 +431,9 @@
       if (!Number.isFinite(delta) || delta < 0) throw new TypeError('Blink delta must be a non-negative finite number.');
       this.elapsed += Math.min(delta, 0.1);
       if (this.blinkStartedAt === null && this.elapsed >= this.nextBlinkAt) {
-        this.blinkStartedAt = this.elapsed;
+        // Anchor the blink to its scheduled start so the first frame includes
+        // elapsed time instead of introducing a one-frame delay.
+        this.blinkStartedAt = this.nextBlinkAt;
       }
 
       let weight = 0;
