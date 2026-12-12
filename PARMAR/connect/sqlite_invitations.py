@@ -180,6 +180,71 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                     ON connect_oauth_refresh_tokens(token_digest, status);
             """)
 
+    @staticmethod
+    def validate_database_backup(backup_path: str | Path) -> None:
+        """Validate a private, regular SQLite backup without modifying it."""
+        path = Path(backup_path).expanduser()
+        if path.is_symlink() or not path.is_file():
+            raise ValueError("CONNECT backup must be a regular, non-symlink file.")
+        if stat.S_IMODE(path.stat().st_mode) & 0o077:
+            raise ValueError("CONNECT backup file permissions must be private (0600).")
+        uri = path.resolve().as_uri() + "?mode=ro"
+        try:
+            with sqlite3.connect(uri, uri=True, timeout=10.0) as db:
+                integrity = tuple(str(row[0]) for row in db.execute("PRAGMA quick_check").fetchall())
+                if integrity != ("ok",):
+                    raise sqlite3.DatabaseError(
+                        "CONNECT backup quick_check failed: " + "; ".join(integrity[:8])
+                    )
+                foreign_keys = db.execute("PRAGMA foreign_key_check").fetchall()
+                if foreign_keys:
+                    summary = "; ".join(
+                        f"{row[0]} rowid={row[1]} parent={row[2]} fk={row[3]}"
+                        for row in foreign_keys[:8]
+                    )
+                    raise sqlite3.DatabaseError(
+                        "CONNECT backup foreign-key check failed: " + summary
+                    )
+                tables = {
+                    row[0] for row in db.execute(
+                        "SELECT name FROM sqlite_master WHERE type='table'"
+                    ).fetchall()
+                }
+                required = {
+                    "connect_invitations", "connect_requests", "connect_oauth_codes",
+                    "connect_oauth_families", "connect_oauth_access_tokens",
+                    "connect_oauth_refresh_tokens",
+                }
+                if not required.issubset(tables):
+                    raise sqlite3.DatabaseError("CONNECT backup schema is incomplete.")
+        except sqlite3.DatabaseError:
+            raise
+
+    def backup_database(self, destination: str | Path) -> Path:
+        """Create a consistent SQLite snapshot; never overwrite an existing path."""
+        target = Path(destination).expanduser()
+        if not target.is_absolute():
+            target = Path.cwd() / target
+        target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        if stat.S_IMODE(target.parent.stat().st_mode) & 0o077:
+            raise ValueError("CONNECT backup directory must be private (mode 0700).")
+        if target.is_symlink() or target.exists():
+            raise FileExistsError("CONNECT backup destination already exists or is unsafe.")
+        descriptor = os.open(target, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        os.close(descriptor)
+        try:
+            with self._connect() as source, sqlite3.connect(str(target), timeout=10.0) as backup:
+                source.backup(backup)
+            os.chmod(target, 0o600)
+            self.validate_database_backup(target)
+            return target
+        except Exception:
+            try:
+                target.unlink()
+            except OSError:
+                pass
+            raise
+
     def verify_database_integrity(self) -> None:
         """Raise DatabaseError if SQLite pages or persisted foreign keys are inconsistent.
 
