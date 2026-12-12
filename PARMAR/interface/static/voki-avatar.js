@@ -78,7 +78,7 @@
   function phonemeAtSpeechBoundary(text, offset, language = 'en-US') {
     if (typeof text !== 'string' || !Number.isInteger(offset) || offset < 0 || offset >= text.length) return null;
     const locale = typeof language === 'string' ? language.trim().toLowerCase() : '';
-    const hasDevanagari = /[\\u0900-\\u097F]/u.test(text);
+    const hasDevanagari = /[\u0900-\u097F]/u.test(text);
     if (hasDevanagari) {
       const devanagariVisemes = new Map([
         ['अ', 'AA'], ['आ', 'AA'], ['ा', 'AA'],
@@ -95,12 +95,24 @@
         ['य', 'Y'], ['र', 'R'], ['ल', 'L'], ['व', 'V'],
         ['श', 'SH'], ['ष', 'SH'], ['स', 'S'], ['ह', 'HH'],
       ]);
+      // SpeechSynthesis boundary offsets are UTF-16 indices. Read the base
+      // character and its attached marks as one grapheme-like cluster so a
+      // vowel sign (matra) can select the vowel mouth pose instead of being
+      // skipped in favour of the following consonant.
       let index = offset;
-      while (index < text.length && !/[\\p{L}\\p{M}]/u.test(text[index])) index += 1;
-      while (index < text.length && /\\p{M}/u.test(text[index])) index += 1;
-      const character = text[index];
-      const phoneme = devanagariVisemes.get(character);
-      return phoneme || null;
+      while (index < text.length && !/[\p{L}\p{M}]/u.test(text[index])) index += 1;
+      if (index >= text.length) return null;
+      const base = text[index];
+      let cursor = index + base.length;
+      let vowelSign = null;
+      while (cursor < text.length && /[\p{M}]/u.test(text[cursor])) {
+        const mark = text[cursor];
+        if (devanagariVisemes.has(mark)) vowelSign = mark;
+        // Virama/nukta and other marks stay attached to this base; they do
+        // not cause the mapper to jump to the next consonant.
+        cursor += mark.length;
+      }
+      return devanagariVisemes.get(vowelSign || base) || null;
     }
     if (locale !== 'en' && !locale.startsWith('en-')) return null;
 

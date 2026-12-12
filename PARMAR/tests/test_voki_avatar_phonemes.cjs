@@ -56,6 +56,24 @@ test('Hindi Devanagari speech boundaries map to supported mouth phonemes', () =>
   assert.equal(phonemeAtSpeechBoundary('  भारत', 0, 'hi-IN'), 'B');
 });
 
+test('Hindi matras select their vowel viseme on the same grapheme cluster', () => {
+  const cases = [
+    ['भा', 'AA'], ['कि', 'IH'], ['की', 'IY'], ['कु', 'UH'],
+    ['कू', 'UW'], ['के', 'EH'], ['कै', 'EY'], ['को', 'OW'],
+    ['कौ', 'AW'], ['कृ', 'ER'],
+  ];
+  for (const [word, expected] of cases) {
+    assert.equal(phonemeAtSpeechBoundary(word, 0, 'hi-IN'), expected, word);
+  }
+});
+
+test('Hindi mapper keeps consonant poses for inherent vowels and conjunct clusters', () => {
+  assert.equal(phonemeAtSpeechBoundary('भ', 0, 'hi-IN'), 'B');
+  assert.equal(phonemeAtSpeechBoundary('क्ष', 0, 'hi-IN'), 'K');
+  assert.equal(phonemeAtSpeechBoundary('अंक', 0, 'hi-IN'), 'AA');
+  assert.equal(phonemeAtSpeechBoundary('  भा', 0, 'hi-IN'), 'AA');
+});
+
 test('unsupported non-English Latin phoneme sets remain safely unmapped', () => {
   assert.equal(phonemeAtSpeechBoundary('bonjour', 0, 'fr-FR'), null);
 });
