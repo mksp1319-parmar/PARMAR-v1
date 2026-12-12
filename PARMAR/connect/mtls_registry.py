@@ -465,6 +465,8 @@ class SQLiteMTLSClientRegistry:
         no protection against a privileged database rewrite.
         """
         generated_at = self._now(now)
+        if not self.verify_audit_chain():
+            raise ValueError("Cannot checkpoint an invalid audit chain.")
         with self._connect() as db:
             row = db.execute(
                 "SELECT sequence,event_hash FROM connect_mtls_audit ORDER BY sequence DESC LIMIT 1"
