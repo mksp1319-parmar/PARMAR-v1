@@ -509,3 +509,130 @@ class RemoteAuditAnchorStore(AuditAnchorStore):
             return False
         value = self._json_response(response)
         return value.get("status") == "ok"
+
+
+class StandardLibraryHTTPSAuditTransport:
+    """Direct HTTPS transport with DNS pinning and public-address enforcement.
+
+    No environment proxy is used. Every resolved address must be globally
+    routable; the chosen address is pinned for the TLS connection while the
+    original hostname remains the TLS SNI and certificate-validation name.
+    """
+
+    def request(
+        self,
+        *,
+        method: str,
+        url: str,
+        headers: Mapping[str, str],
+        body: bytes | None,
+        timeout_seconds: float,
+        max_response_bytes: int,
+        allow_redirects: bool,
+    ) -> RemoteHTTPResponse:
+        import http.client
+        import ipaddress
+        import socket
+        import ssl
+
+        parsed = urlsplit(url)
+        if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password:
+            raise RemoteAuditTransportError("Transport accepts HTTPS URLs only.")
+        if parsed.query or parsed.fragment:
+            raise RemoteAuditTransportError("Transport does not accept query strings or fragments.")
+        if allow_redirects:
+            raise RemoteAuditTransportError("Redirects must remain disabled.")
+        if method not in {"GET", "PUT"}:
+            raise RemoteAuditTransportError("Unsupported remote audit HTTP method.")
+        if not 0 < timeout_seconds <= 10 or not 0 < max_response_bytes <= 65536:
+            raise RemoteAuditTransportError("Transport limits are outside the permitted range.")
+        if body is not None and len(body) > 4096:
+            raise RemoteAuditTransportError("Remote audit request exceeds the size limit.")
+        try:
+            port = parsed.port or 443
+            host = parsed.hostname
+            addresses = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+            resolved = []
+            for item in addresses:
+                address = item[4][0]
+                ip = ipaddress.ip_address(address.split("%", 1)[0])
+                if not ip.is_global:
+                    raise RemoteAuditTransportError("Remote audit destination resolved to a non-public address.")
+                if address not in resolved:
+                    resolved.append(address)
+            if not resolved:
+                raise RemoteAuditTransportError("Remote audit destination did not resolve.")
+            context = ssl.create_default_context()
+            last_error = None
+            response = None
+            for address in resolved:
+                connection = None
+                try:
+                    class PinnedHTTPSConnection(http.client.HTTPSConnection):
+                        def connect(self_nonlocal):
+                            raw = socket.create_connection((address, port), timeout=timeout_seconds)
+                            self_nonlocal.sock = context.wrap_socket(raw, server_hostname=host)
+
+                    connection = PinnedHTTPSConnection(host, port=port, timeout=timeout_seconds, context=context)
+                    path = parsed.path or "/"
+                    connection.request(method, path, body=body, headers=dict(headers))
+                    incoming = connection.getresponse()
+                    payload = incoming.read(max_response_bytes + 1)
+                    if len(payload) > max_response_bytes:
+                        raise RemoteAuditTransportError("Remote audit response exceeds the size limit.")
+                    response = RemoteHTTPResponse(
+                        status=incoming.status,
+                        headers={key: value for key, value in incoming.getheaders()},
+                        body=payload,
+                    )
+                    break
+                except RemoteAuditTransportError:
+                    raise
+                except (OSError, ssl.SSLError, http.client.HTTPException) as error:
+                    last_error = error
+                finally:
+                    if connection is not None:
+                        connection.close()
+            if response is None:
+                raise RemoteAuditTransportError("Remote audit HTTPS request failed.") from last_error
+            return response
+        except RemoteAuditTransportError:
+            raise
+        except (OSError, ValueError) as error:
+            raise RemoteAuditTransportError("Remote audit HTTPS request could not be completed.") from error
+
+
+@dataclass(frozen=True)
+class RemoteAuditSchedulerResult:
+    checked: int
+    delivered: int
+    pending: int
+    failed: int
+    health_ok: bool | None
+
+
+class RemoteAuditRetryScheduler:
+    """Single-invocation scheduler hook for cron or a host-managed worker.
+
+    This class creates no thread, timer, background process, or implicit
+    network activity. The host decides when run_once() is invoked.
+    """
+
+    def __init__(self, store: RemoteAuditAnchorStore, *, batch_limit: int = 100) -> None:
+        if not isinstance(store, RemoteAuditAnchorStore):
+            raise TypeError("A RemoteAuditAnchorStore instance is required.")
+        if isinstance(batch_limit, bool) or not isinstance(batch_limit, int) or not 1 <= batch_limit <= 1000:
+            raise ValueError("Scheduler batch limit must be between 1 and 1000.")
+        self.store = store
+        self.batch_limit = batch_limit
+
+    def run_once(self, *, now: datetime | None = None, check_health: bool = True) -> RemoteAuditSchedulerResult:
+        records = self.store.deliver_pending(limit=self.batch_limit, now=now)
+        health = self.store.health_check() if check_health else None
+        return RemoteAuditSchedulerResult(
+            checked=len(records),
+            delivered=sum(record.status == "delivered" for record in records),
+            pending=sum(record.status == "pending" for record in records),
+            failed=sum(record.status == "failed" for record in records),
+            health_ok=health,
+        )
