@@ -73,7 +73,7 @@ def _valid_host_authority(value: str) -> bool:
         if separator:
             port_text = port
         normalized = hostname[:-1] if hostname.endswith(".") else hostname
-        if not normalized or ".." in normalized:
+        if not normalized or len(normalized) > 253 or ".." in normalized:
             return False
         if any(not re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?", label) for label in normalized.split(".")):
             return False
@@ -140,7 +140,7 @@ def read_bounded_http_request(stream: BinaryIO) -> BoundedHTTPRequest:
         headers[name] = value
 
     host_value = headers.get("host")
-    if version == "HTTP/1.1" and not host_value:
+    if version == "HTTP/1.1" and host_value is None:
         raise ConnectHostProtocolError("HTTP/1.1 requires a Host header.")
     if host_value is not None and not _valid_host_authority(host_value):
         raise ConnectHostProtocolError("Invalid HTTP Host authority.")
