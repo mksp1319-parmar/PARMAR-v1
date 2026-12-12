@@ -7,6 +7,7 @@ on:
   pull_request:
     paths:
       - "PARMAR/connect/**"
+      - "PARMAR/tests/test_connect_compatibility.py"
       - "PARMAR/tests/test_connect_protocol.py"
       - "PARMAR/tests/test_connect_mcp.py"
       - "PARMAR/tests/test_connect_http.py"
@@ -57,4 +58,4 @@ jobs:
       - name: Run remote audit transport and scheduler tests
         run: python -m pytest PARMAR/tests/test_connect_remote_audit.py -q
       - name: Run CONNECT protocol contract tests
-        run: python -m pytest PARMAR/tests/test_connect_protocol.py PARMAR/tests/test_connect_mcp.py PARMAR/tests/test_connect_http.py PARMAR/tests/test_connect_invitations.py PARMAR/tests/test_connect_sqlite_invitations.py PARMAR/tests/test_connect_invitation_links.py PARMAR/tests/test_connect_web_routes.py PARMAR/tests/test_connect_client_redemption.py PARMAR/tests/test_connect_oauth.py PARMAR/tests/test_connect_oauth_codes.py PARMAR/tests/test_connect_oauth_tokens.py PARMAR/tests/test_connect_oauth_discovery.py PARMAR/tests/test_connect_resource_server.py PARMAR/tests/test_connect_oauth_http.py PARMAR/tests/test_connect_mtls_client_auth.py PARMAR/tests/test_connect_mtls_registry.py PARMAR/tests/test_connect_mtls_handshake.py PARMAR/tests/test_connect_mtls_audit.py PARMAR/tests/test_connect_mtls_incidents.py PARMAR/tests/test_connect_mtls_anchor.py PARMAR/tests/test_connect_remote_audit.py PARMAR/tests/test_connect_dashboard.py -q
+        run: python -m pytest PARMAR/tests/test_connect_compatibility.py PARMAR/tests/test_connect_protocol.py PARMAR/tests/test_connect_mcp.py PARMAR/tests/test_connect_http.py PARMAR/tests/test_connect_invitations.py PARMAR/tests/test_connect_sqlite_invitations.py PARMAR/tests/test_connect_invitation_links.py PARMAR/tests/test_connect_web_routes.py PARMAR/tests/test_connect_client_redemption.py PARMAR/tests/test_connect_oauth.py PARMAR/tests/test_connect_oauth_codes.py PARMAR/tests/test_connect_oauth_tokens.py PARMAR/tests/test_connect_oauth_discovery.py PARMAR/tests/test_connect_resource_server.py PARMAR/tests/test_connect_oauth_http.py PARMAR/tests/test_connect_mtls_client_auth.py PARMAR/tests/test_connect_mtls_registry.py PARMAR/tests/test_connect_mtls_handshake.py PARMAR/tests/test_connect_mtls_audit.py PARMAR/tests/test_connect_mtls_incidents.py PARMAR/tests/test_connect_mtls_anchor.py PARMAR/tests/test_connect_remote_audit.py PARMAR/tests/test_connect_dashboard.py -q
