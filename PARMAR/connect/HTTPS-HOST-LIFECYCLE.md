@@ -1,4 +1,4 @@
-# CONNECT HTTPS host lifecycle (CONNECT-60)
+# CONNECT HTTPS host lifecycle (CONNECT-62)
 
 Status: opt-in host class implemented; not started or mounted by PARMAR.
 
@@ -10,7 +10,7 @@ Status: opt-in host class implemented; not started or mounted by PARMAR.
 - Applies a bounded socket timeout before handshake and during request/response I/O.
 - Enforces a bounded concurrent-connection semaphore (configured maximum 1–128).
 - Provides an idempotent graceful `shutdown(wait=True, timeout=None)` lifecycle: stops new accepted sockets, optionally waits for in-flight requests to drain, and returns `False` when a bounded wait expires without cancelling active requests. Shutdown timeouts must be finite, non-negative numbers (or `None` for an unbounded wait). The embedding process remains responsible for closing its listener.
-- Parses exactly one HTTP/1.x origin-form request using the CONNECT-46 parser. The parser rejects raw control characters in request targets and header values (while permitting horizontal tab where HTTP field values allow it), before URL normalization or adapter dispatch.
+- Parses exactly one HTTP/1.x origin-form request using the CONNECT-46 parser. The parser rejects raw control characters in request targets and header values (while permitting horizontal tab where HTTP field values allow it), validates Host authorities as DNS/IPv4 or bracketed IPv6 with an optional numeric port in range, and rejects malformed authority syntax before adapter dispatch.
 - Resolves owner-session context only for the configured OAuth authorization path, using an injected host-owned resolver. The request headers and forwarded identity are not passed to that resolver.
 - Dispatches through `ConnectExternalHTTPAdapter`, writes a `Connection: close` response, and closes the socket.
 - Emits only a fixed route label in logs; raw request paths, query strings, authorization headers, and bodies are excluded. Logger failures do not change request authorization.
