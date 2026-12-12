@@ -12,6 +12,7 @@ import sqlite3
 import stat
 import tempfile
 import hashlib
+import hmac
 import secrets
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -253,6 +254,39 @@ class SQLiteInvitationRegistry(InvitationRegistry):
             "integrity": "ok",
             "foreign_keys": "ok",
         }
+
+    @staticmethod
+    def verify_database_backup_evidence(
+        backup_path: str | Path, expected_evidence: dict[str, object]
+    ) -> bool:
+        """Compare a backup against separately retained integrity evidence.
+
+        Evidence is an integrity baseline, not a digital signature. Its origin
+        must be protected by the operator's independent audit/storage system.
+        """
+        if not isinstance(expected_evidence, dict):
+            raise ValueError("CONNECT backup evidence must be a mapping.")
+        actual = SQLiteInvitationRegistry.database_backup_evidence(backup_path)
+        required = {
+            "format", "sha256", "size_bytes", "created_at", "schema_version",
+            "application_id", "tables", "integrity", "foreign_keys",
+        }
+        if set(expected_evidence) != required:
+            raise ValueError("CONNECT backup evidence fields are incomplete or unexpected.")
+        expected_digest = expected_evidence.get("sha256")
+        actual_digest = actual["sha256"]
+        if not isinstance(expected_digest, str) or not hmac.compare_digest(
+            expected_digest, str(actual_digest)
+        ):
+            raise ValueError("CONNECT backup SHA-256 evidence mismatch.")
+        for key in required - {"sha256"}:
+            expected_value = expected_evidence[key]
+            actual_value = actual[key]
+            if key == "tables":
+                expected_value = tuple(expected_value) if isinstance(expected_value, (list, tuple)) else expected_value
+            if expected_value != actual_value:
+                raise ValueError(f"CONNECT backup evidence mismatch: {key}.")
+        return True
 
     def backup_database(self, destination: str | Path) -> Path:
         """Create a consistent SQLite snapshot; never overwrite an existing path."""
