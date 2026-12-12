@@ -236,3 +236,16 @@ mounted. The endpoint URLs are planned protocol identifiers, not proof that
 the endpoints are reachable. The deployment owner must configure a stable
 HTTPS issuer/resource before a compatible client can use discovery. Runtime
 NO-GO, explicit owner consent, and no-paid-fallback rules remain unchanged.
+
+
+## Resource-server authorization (CONNECT-27)
+
+`PARMAR/connect/tokens.py` now provides `SQLiteAccessTokenResolver`, a server-side bridge from an opaque OAuth Bearer token to the MCP authorization context. It uses only the configured canonical HTTPS issuer/resource and the persisted token-family record:
+
+- The access-token digest must resolve to an active token in an active family. Token and family expiry, issuer, resource, explicit revocation, and refresh reuse revocation are enforced by the SQLite registry on each request.
+- The persisted client must still exist in the immutable static client registry, and every granted scope must remain within that client's current allowlist. Unknown clients, altered/invalid scope records, and malformed grant records fail closed.
+- The resulting immutable MCP authorization context carries the verified owner ID, client ID, issuer, resource, scopes, and access-token expiry. Its subject must equal the registered client ID. No identity is accepted from JSON-RPC parameters, HTTP body fields, invitation URL, or browser input.
+- The Streamable HTTP adapter can receive this resolver as its injected `authorization_resolver`. Missing/invalid Bearer credentials return 401; authorization infrastructure/storage failures return 503, never access.
+- The resolver does not create an HTTP listener or mount the adapter. It does not expose additional tools, memory, provider execution, or consequential actions. The MCP tool surface remains read-only and scope-gated.
+
+The new `PARMAR/tests/test_connect_resource_server.py` covers valid owner/client binding, wrong issuer/resource, token expiry, family revocation, refresh-token reuse, unregistered clients, altered scope grants, request identity spoofing, unsafe deployment configuration, and storage failure. This is a resource-server authorization foundation only; OAuth endpoint routing, public client authentication, production activation, and independent security review remain outstanding. Runtime NO-GO, human approval, and the ₹0/no-paid-fallback policy remain unchanged.
