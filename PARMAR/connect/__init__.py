@@ -29,7 +29,7 @@ from .protocol import (
     validate_request,
     validate_response,
 )
-from .tokens import OAuthTokenEndpoint, OAuthTokenEndpointResponse
+from .tokens import OAuthTokenEndpoint, OAuthTokenEndpointResponse, SQLiteAccessTokenResolver
 from .sqlite_invitations import (
     AuthorizationCodeAlreadyIssued,
     AuthorizationCodeError,
@@ -64,6 +64,7 @@ __all__ = [
     "PROTOCOL_VERSION",
     "RedeemedAuthorizationCode",
     "ProtocolValidationError",
+    "SQLiteAccessTokenResolver",
     "SQLiteInvitationRegistry",
     "StreamableHTTPTransport",
     "VerifiedClientIdentity",
