@@ -87,7 +87,7 @@ def handle_connect_post(
     context: object,
     registry: SQLiteInvitationRegistry,
     public_base_url: str,
-    client_identity_resolver: Callable[[str], VerifiedClientIdentity] | None = None,
+    client_identity_resolver: Callable[[object], VerifiedClientIdentity] | None = None,
 ) -> bool:
     if path == "/api/connect/redemptions":
         if set(payload) != {"invitation_id", "invitation_token", "requested_scopes"}:
@@ -108,14 +108,11 @@ def handle_connect_post(
         if client_identity_resolver is None:
             request.send_error(503, "Verified client authentication is not configured")
             return True
-        headers = getattr(request, "headers", None)
-        authorization = headers.get("Authorization", "") if headers is not None else ""
-        match = re.fullmatch(r"Bearer ([A-Za-z0-9._~+/-]+=*)", authorization) if isinstance(authorization, str) and len(authorization) <= 4096 else None
-        if match is None:
-            request.send_error(401, "A verified client bearer credential is required")
-            return True
+        # Identity comes only from the server's direct TLS connection object.
+        # Proxy-supplied certificate headers and request-body identities are ignored.
+        connection = getattr(request, "connection", None)
         try:
-            identity = client_identity_resolver(match.group(1))
+            identity = client_identity_resolver(connection)
             if type(identity) is not VerifiedClientIdentity:
                 raise PermissionError("Client identity was not issued by trusted authentication middleware")
         except Exception:
