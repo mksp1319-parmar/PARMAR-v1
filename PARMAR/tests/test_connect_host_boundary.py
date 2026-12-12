@@ -125,3 +125,44 @@ def test_allows_horizontal_tab_in_optional_header_value():
     )
     request = read_bounded_http_request(BytesIO(raw))
     assert request.headers["x-optional"] == "left\tright"
+
+@pytest.mark.parametrize(
+    "host",
+    [
+        "parmar.example",
+        "localhost",
+        "parmar.example:443",
+        "127.0.0.1:8443",
+        "[2001:db8::1]:443",
+    ],
+)
+def test_accepts_valid_http_host_authorities(host):
+    raw = f"GET / HTTP/1.1\\r\\nHost: {host}\\r\\n\\r\\n".encode("ascii")
+    request = read_bounded_http_request(BytesIO(raw))
+    assert request.headers["host"] == host
+
+
+@pytest.mark.parametrize(
+    "host",
+    [
+        "",
+        "parmar.example:",
+        "parmar.example:0",
+        "parmar.example:65536",
+        "parmar.example:abc",
+        "parmar.example/path",
+        "user@parmar.example",
+        "parmar..example",
+        "-bad.example",
+        "bad-.example",
+        "2001:db8::1",
+        "[not-ipv6]",
+        "[2001:db8::1",
+        "[2001:db8::1]extra",
+        "parmar.example,evil.example",
+    ],
+)
+def test_rejects_malformed_http_host_authorities(host):
+    raw = f"GET / HTTP/1.1\\r\\nHost: {host}\\r\\n\\r\\n".encode("ascii")
+    with pytest.raises(ConnectHostProtocolError, match="Host authority"):
+        read_bounded_http_request(BytesIO(raw))
