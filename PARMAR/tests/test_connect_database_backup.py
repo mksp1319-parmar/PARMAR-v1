@@ -108,3 +108,20 @@ def test_restore_rejects_invalid_backup_without_creating_destination(tmp_path):
     with pytest.raises(sqlite3.DatabaseError):
         SQLiteInvitationRegistry.restore_database(invalid, destination)
     assert not destination.exists()
+
+
+def test_backup_evidence_contains_hash_and_non_secret_integrity_metadata(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    created = registry.create(owner_id="owner-evidence", scopes={"connect.tools.read"})
+    backup = registry.backup_database(tmp_path / "backups" / "evidence.sqlite3")
+
+    evidence = SQLiteInvitationRegistry.database_backup_evidence(backup)
+
+    assert evidence["format"] == "parmar-connect-sqlite-backup-v1"
+    assert len(evidence["sha256"]) == 64
+    assert evidence["size_bytes"] == backup.stat().st_size
+    assert evidence["integrity"] == "ok"
+    assert evidence["foreign_keys"] == "ok"
+    assert "connect_invitations" in evidence["tables"]
+    assert "token_digest" not in str(evidence)
+    assert created.token not in str(evidence)
