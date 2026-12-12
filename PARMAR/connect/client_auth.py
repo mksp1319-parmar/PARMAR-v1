@@ -63,8 +63,8 @@ class MutualTLSClientIdentityResolver:
     def __init__(self, registry: MTLSClientRegistry) -> None:
         import ssl
 
-        if type(registry) is not MTLSClientRegistry:
-            raise TypeError("A trusted static mTLS client registry is required.")
+        if not callable(getattr(registry, "resolve_fingerprint", None)):
+            raise TypeError("A trusted certificate registry is required.")
         self._registry = registry
         self._ssl = ssl
 
@@ -73,6 +73,8 @@ class MutualTLSClientIdentityResolver:
             raise PermissionError("A direct TLS client connection is required.")
         if connection.context.verify_mode != self._ssl.CERT_REQUIRED:
             raise PermissionError("TLS client certificate verification is not required.")
+        if connection.version() not in {"TLSv1.2", "TLSv1.3"}:
+            raise PermissionError("A supported TLS protocol version is required.")
         certificate = connection.getpeercert(binary_form=True)
         metadata = connection.getpeercert()
         if not isinstance(certificate, bytes) or not certificate or not metadata:
