@@ -100,6 +100,17 @@ class SQLiteInvitationRegistry(InvitationRegistry):
         with self._connect() as db:
             db.execute("PRAGMA journal_mode = WAL")
             db.executescript("""
+                CREATE TABLE IF NOT EXISTS connect_backup_key_events (
+                    event_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    event_type TEXT NOT NULL,
+                    key_id TEXT NOT NULL,
+                    occurred_at TEXT NOT NULL,
+                    details_json TEXT NOT NULL,
+                    previous_hash TEXT NOT NULL,
+                    event_hash TEXT NOT NULL UNIQUE
+                );
+                CREATE INDEX IF NOT EXISTS idx_connect_backup_key_events_key
+                    ON connect_backup_key_events(key_id, event_id);
                 CREATE TABLE IF NOT EXISTS connect_backup_signing_keys (
                     key_id TEXT PRIMARY KEY,
                     status TEXT NOT NULL CHECK (status IN ('active', 'retired', 'revoked')),
@@ -192,6 +203,77 @@ class SQLiteInvitationRegistry(InvitationRegistry):
             """)
 
     @staticmethod
+    def _append_backup_key_event(
+        db: sqlite3.Connection, event_type: str, key_id: str,
+        occurred_at: str, details: dict[str, object] | None = None,
+    ) -> None:
+        details_json = json.dumps(
+            details or {}, sort_keys=True, separators=(",", ":"),
+            ensure_ascii=True, allow_nan=False,
+        )
+        previous = db.execute(
+            "SELECT event_hash FROM connect_backup_key_events ORDER BY event_id DESC LIMIT 1"
+        ).fetchone()
+        previous_hash = str(previous["event_hash"]) if previous else "0" * 64
+        event = {
+            "event_type": event_type, "key_id": key_id,
+            "occurred_at": occurred_at, "details_json": details_json,
+            "previous_hash": previous_hash,
+        }
+        event_hash = hashlib.sha256(
+            json.dumps(event, sort_keys=True, separators=(",", ":")).encode("ascii")
+        ).hexdigest()
+        db.execute(
+            """INSERT INTO connect_backup_key_events
+            (event_type, key_id, occurred_at, details_json, previous_hash, event_hash)
+            VALUES (?, ?, ?, ?, ?, ?)""",
+            (event_type, key_id, occurred_at, details_json, previous_hash, event_hash),
+        )
+
+    def verify_backup_key_audit_chain(self) -> bool:
+        """Verify local hash-chain consistency; this is not an external trust anchor."""
+        with self._connect() as db:
+            rows = db.execute(
+                "SELECT event_type, key_id, occurred_at, details_json, previous_hash, event_hash "
+                "FROM connect_backup_key_events ORDER BY event_id"
+            ).fetchall()
+        previous_hash = "0" * 64
+        for row in rows:
+            event = {
+                "event_type": row["event_type"], "key_id": row["key_id"],
+                "occurred_at": row["occurred_at"], "details_json": row["details_json"],
+                "previous_hash": row["previous_hash"],
+            }
+            expected = hashlib.sha256(
+                json.dumps(event, sort_keys=True, separators=(",", ":")).encode("ascii")
+            ).hexdigest()
+            if row["previous_hash"] != previous_hash or not hmac.compare_digest(
+                row["event_hash"], expected
+            ):
+                raise sqlite3.DatabaseError("CONNECT backup key audit chain integrity failure.")
+            previous_hash = row["event_hash"]
+        return True
+
+    def list_backup_key_audit_events(self, *, limit: int = 100) -> list[dict[str, object]]:
+        if type(limit) is not int or not 1 <= limit <= 1000:
+            raise ValueError("CONNECT backup audit event limit must be between 1 and 1000.")
+        with self._connect() as db:
+            rows = db.execute(
+                "SELECT event_id, event_type, key_id, occurred_at, details_json, "
+                "previous_hash, event_hash FROM connect_backup_key_events "
+                "ORDER BY event_id DESC LIMIT ?", (limit,)
+            ).fetchall()
+        return [
+            {
+                "event_id": row["event_id"], "event_type": row["event_type"],
+                "key_id": row["key_id"], "occurred_at": row["occurred_at"],
+                "details": json.loads(row["details_json"]),
+                "previous_hash": row["previous_hash"], "event_hash": row["event_hash"],
+            }
+            for row in rows
+        ]
+
+    @staticmethod
     def _backup_key_id(key_id: str) -> str:
         if (
             not isinstance(key_id, str)
@@ -222,6 +304,7 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                     "(key_id, status, created_at) VALUES (?, 'active', ?)",
                     (key_id, created_at),
                 )
+                self._append_backup_key_event(db, "key_registered", key_id, created_at)
                 db.commit()
             except Exception:
                 db.rollback()
@@ -259,6 +342,8 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                     "(key_id, status, created_at) VALUES (?, 'active', ?)",
                     (new_key_id, timestamp),
                 )
+                self._append_backup_key_event(db, "key_rotated_out", str(old["key_id"]), timestamp, {"replacement_key_id": new_key_id})
+                self._append_backup_key_event(db, "key_rotated_in", new_key_id, timestamp, {"retired_key_id": str(old["key_id"])})
                 db.commit()
             except Exception:
                 db.rollback()
@@ -292,6 +377,7 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                 "WHERE key_id=? AND status IN ('active', 'retired')",
                 (timestamp, key_id),
             )
+            self._append_backup_key_event(db, "key_revoked", key_id, timestamp, {"reason": "operator_revocation"})
             db.commit()
         return True
 
