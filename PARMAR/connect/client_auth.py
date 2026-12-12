@@ -6,6 +6,7 @@ client registration. It never trusts forwarded certificate headers or claims.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Protocol
 
 
 @dataclass(frozen=True)
@@ -21,6 +22,13 @@ class VerifiedClientIdentity:
                 raise ValueError(f"Verified {field_name} is invalid.")
             if value != value.strip():
                 raise ValueError(f"Verified {field_name} must be normalized.")
+
+
+class CertificateIdentityRegistry(Protocol):
+    """Trusted lookup contract implemented by in-memory and persistent stores."""
+
+    def resolve_fingerprint(self, fingerprint: str) -> VerifiedClientIdentity | None:
+        ...
 
 
 class MTLSClientRegistry:
@@ -60,7 +68,7 @@ class MutualTLSClientIdentityResolver:
     Forwarded certificate headers and bearer claims are never inspected.
     """
 
-    def __init__(self, registry: MTLSClientRegistry) -> None:
+    def __init__(self, registry: CertificateIdentityRegistry) -> None:
         import ssl
 
         if not callable(getattr(registry, "resolve_fingerprint", None)):
