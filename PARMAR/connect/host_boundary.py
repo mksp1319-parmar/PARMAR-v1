@@ -64,6 +64,10 @@ def read_bounded_http_request(stream: BinaryIO) -> BoundedHTTPRequest:
         raise ConnectHostProtocolError("Unsupported HTTP request line.")
     if not target.startswith("/") or target.startswith("//"):
         raise ConnectHostProtocolError("Only origin-form request targets are accepted.")
+    # Reject raw controls before urlsplit: its normalization behavior can
+    # otherwise erase selected control characters from untrusted targets.
+    if any(ord(char) <= 32 or ord(char) == 127 for char in target):
+        raise ConnectHostProtocolError("Control characters in request target are not allowed.")
     parsed_target = urlsplit(target)
     if parsed_target.scheme or parsed_target.netloc or parsed_target.fragment:
         raise ConnectHostProtocolError("Invalid request target.")
@@ -88,6 +92,8 @@ def read_bounded_http_request(stream: BinaryIO) -> BoundedHTTPRequest:
             value = raw_value.decode("latin-1").strip()
         except UnicodeDecodeError as exc:
             raise ConnectHostProtocolError("Malformed HTTP header.") from exc
+        if any((ord(char) < 32 and char != "\\t") or ord(char) == 127 for char in value):
+            raise ConnectHostProtocolError("Control characters in HTTP header values are not allowed.")
         if not _HEADER_NAME.fullmatch(name) or name in headers:
             raise ConnectHostProtocolError("Invalid or duplicate HTTP header.")
         headers[name] = value
