@@ -17,7 +17,7 @@ from .invitations import (
     InvitationRegistry,
     InvalidInvitation,
 )
-from .mtls_registry import MTLSAuditEvent, MTLSCertificateRecord, MTLSIncidentRecord, SQLiteMTLSClientRegistry
+from .mtls_registry import (AuditAnchor, AuditAnchorStore, AuditAnchorVerification, MTLSAuditEvent, MTLSCertificateRecord, MTLSIncidentRecord, SQLiteMTLSClientRegistry)
 from .mcp import AuthorizationContext, MCPProtocolError, PARMARMCPServer
 from .oauth_http import OAuthAuthorizationHTTPHandler, OAuthTokenHTTPHandler
 from .oauth import (
@@ -44,6 +44,9 @@ from .sqlite_invitations import (
 )
 
 __all__ = [
+    "AuditAnchor",
+    "AuditAnchorStore",
+    "AuditAnchorVerification",
     "AuthorizationContext",
     "AuthorizationCodeAlreadyIssued",
     "AuthorizationCodeError",
