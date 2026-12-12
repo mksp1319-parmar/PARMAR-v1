@@ -322,3 +322,107 @@ def test_external_adapter_rejects_ambiguous_or_oversized_http_framing(
 def test_external_adapter_rejects_non_bytes_body(adapter):
     response = adapter.handle("POST", "/oauth/token", "grant_type=invalid", {})
     assert response is not None and response.status == 400
+
+
+@pytest.mark.parametrize("redirect_query", [
+    "%63ode=attacker-value",
+    "%73tate=attacker-value",
+    "error=attacker-value",
+    "error_description=attacker-value",
+    "tenant=one&tenant=two",
+    "tenant=%ZZ",
+    "tenant=%FF",
+])
+def test_authorization_rejects_ambiguous_or_reserved_registered_redirect_queries(tmp_path, redirect_query):
+    redirect_uri = "https://client.example/callback?" + redirect_query
+    clients = OAuthClientRegistry((OAuthClientRegistration(
+        client_id="query-client",
+        redirect_uris=(redirect_uri,),
+        allowed_scopes=frozenset({"connect.tools.read"}),
+    ),))
+    registry = SQLiteInvitationRegistry(tmp_path / "redirect-query.sqlite3")
+    invitation = registry.create(owner_id="owner-1", scopes={"connect.tools.read"})
+    pending = registry.submit_request(
+        invitation_token=invitation.token,
+        client_id="query-client",
+        client_name="Query Client",
+        requested_scopes={"connect.tools.read"},
+    )
+    approved = registry.decide(
+        owner_id="owner-1",
+        request_id=pending.request_id,
+        decision="accept",
+        approved_scopes={"connect.tools.read"},
+    )
+    handler = OAuthAuthorizationHTTPHandler(
+        registry=registry,
+        clients=clients,
+        authorization_endpoint=ISSUER + "/oauth/authorize",
+    )
+    params = dict(AUTH_PARAMS)
+    params.update(client_id="query-client", redirect_uri=redirect_uri)
+    response = handler.handle_get(
+        params, owner_id="owner-1", approved_request_id=approved.request_id
+    )
+    assert response.status == 400
+    assert json.loads(response.body)["error"] == "invalid_request"
+
+
+def test_authorization_preserves_safe_registered_redirect_query_parameters(tmp_path):
+    redirect_uri = "https://client.example/callback?tenant=alpha&theme=dark"
+    clients = OAuthClientRegistry((OAuthClientRegistration(
+        client_id="query-client",
+        redirect_uris=(redirect_uri,),
+        allowed_scopes=frozenset({"connect.tools.read"}),
+    ),))
+    registry = SQLiteInvitationRegistry(tmp_path / "safe-redirect-query.sqlite3")
+    invitation = registry.create(owner_id="owner-1", scopes={"connect.tools.read"})
+    pending = registry.submit_request(
+        invitation_token=invitation.token,
+        client_id="query-client",
+        client_name="Query Client",
+        requested_scopes={"connect.tools.read"},
+    )
+    approved = registry.decide(
+        owner_id="owner-1",
+        request_id=pending.request_id,
+        decision="accept",
+        approved_scopes={"connect.tools.read"},
+    )
+    handler = OAuthAuthorizationHTTPHandler(
+        registry=registry,
+        clients=clients,
+        authorization_endpoint=ISSUER + "/oauth/authorize",
+    )
+    params = dict(AUTH_PARAMS)
+    params.update(client_id="query-client", redirect_uri=redirect_uri)
+    response = handler.handle_get(
+        params, owner_id="owner-1", approved_request_id=approved.request_id
+    )
+    assert response.status == 302
+    from urllib.parse import parse_qs, urlsplit
+    query = parse_qs(urlsplit(response.headers["Location"]).query)
+    assert query["tenant"] == ["alpha"]
+    assert query["theme"] == ["dark"]
+    assert query["state"] == [AUTH_PARAMS["state"]]
+    assert len(query["code"]) == 1
+
+
+@pytest.mark.parametrize("query_string", [
+    "response_type=code&response_type=code",
+    "response_type=code&client_id=%ZZ",
+    "response_type=code&client_id=%FF",
+    "response_type=code&",
+])
+def test_authorization_query_parser_rejects_duplicate_or_malformed_encoding(tmp_path, query_string):
+    registry = SQLiteInvitationRegistry(tmp_path / "strict-auth-query.sqlite3")
+    handler = OAuthAuthorizationHTTPHandler(
+        registry=registry,
+        clients=CLIENTS,
+        authorization_endpoint=ISSUER + "/oauth/authorize",
+    )
+    response = handler.handle_query_string(
+        query_string, owner_id="owner-1", approved_request_id="approved-request"
+    )
+    assert response.status == 400
+    assert json.loads(response.body)["error"] == "invalid_request"
