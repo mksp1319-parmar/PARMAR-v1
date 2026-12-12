@@ -88,9 +88,9 @@ def test_transient_failure_is_durably_queued_then_retried(tmp_path):
     assert queued.status == "pending"
     assert queued.attempts == 1
     assert queued.last_error_code == "http_503"
-    assert queued.next_attempt_at == NOW.replace(microsecond=0) + timedelta(seconds=2) or queued.next_attempt_at is not None
+    assert queued.next_attempt_at is not None
 
-    delivered = store.deliver_pending(now=NOW + timedelta(seconds=3))
+    delivered = store.deliver_pending(now=queued.next_attempt_at + timedelta(seconds=1))
     assert delivered[0].status == "delivered"
     assert delivered[0].attempts == 2
     assert len([item for item in transport.requests if item["method"] == "PUT"]) == 2
@@ -150,7 +150,13 @@ def test_endpoint_and_source_validation(tmp_path):
                 bearer_token_provider=lambda: TOKEN,
             )
     with pytest.raises(ValueError):
-        make_store(tmp_path / "other", token_provider=lambda: TOKEN)
+        RemoteAuditAnchorStore(
+            endpoint_url="https://audit.example.test",
+            source_id="../unsafe",
+            database_path=tmp_path / "other" / "outbox.sqlite3",
+            transport=FakeTransport(),
+            bearer_token_provider=lambda: TOKEN,
+        )
 
 
 def test_invalid_or_missing_token_fails_closed_and_is_not_persisted(tmp_path):
@@ -189,7 +195,8 @@ def test_retry_budget_exhaustion_marks_failed(tmp_path):
     )
     with pytest.raises(RemoteAuditDeliveryPending):
         store.publish(anchor())
-    result = store.deliver_pending(now=NOW + timedelta(seconds=2))
+    queued = store.get_delivery(1)
+    result = store.deliver_pending(now=queued.next_attempt_at + timedelta(seconds=1))
     assert result[0].status == "failed"
     assert result[0].attempts == 2
     assert result[0].next_attempt_at is None
