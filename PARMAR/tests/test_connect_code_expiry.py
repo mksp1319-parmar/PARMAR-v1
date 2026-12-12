@@ -85,7 +85,10 @@ def test_expired_issued_code_does_not_block_reissue(approved_grant):
             "SELECT code_digest, status FROM connect_oauth_codes ORDER BY created_at, code_id"
         ).fetchall()
     assert [row["status"] for row in rows] == ["expired", "issued"]
-    assert [row["code_digest"] for row in rows] == [\n        hashlib.sha256(first.encode("ascii")).hexdigest(),\n        hashlib.sha256(second.encode("ascii")).hexdigest(),\n    ]
+    assert [row["code_digest"] for row in rows] == [
+        hashlib.sha256(first.encode("ascii")).hexdigest(),
+        hashlib.sha256(second.encode("ascii")).hexdigest(),
+    ]
 
 
 def test_expired_code_cannot_be_redeemed_after_reissue(approved_grant):
