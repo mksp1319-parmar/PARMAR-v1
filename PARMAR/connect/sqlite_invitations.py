@@ -398,6 +398,59 @@ class SQLiteInvitationRegistry(InvitationRegistry):
             raise sqlite3.DatabaseError("CONNECT backup audit checkpoint head mismatch.")
         return True
 
+    def verify_backup_key_audit_checkpoint_progress(
+        self, candidate: dict[str, object], trusted: dict[str, object]
+    ) -> bool:
+        """Reject rollback against an independently retrieved trusted checkpoint.
+
+        This checks monotonic position and exact equality at the same position.
+        It does not prove ancestry between two different checkpoint heads; callers
+        must also verify the candidate against the local event chain and obtain
+        the trusted checkpoint from independent custody.
+        """
+        required = {"format", "event_count", "head_event_id", "head_hash", "checkpoint_sha256"}
+
+        def validate(value: dict[str, object]) -> tuple[int, int, str, str]:
+            if not isinstance(value, dict) or set(value) != required:
+                raise ValueError("CONNECT backup audit checkpoint shape is invalid.")
+            if value["format"] != "parmar-connect-backup-audit-checkpoint-v1":
+                raise ValueError("CONNECT backup audit checkpoint format is unsupported.")
+            count, head_id = value["event_count"], value["head_event_id"]
+            head_hash, digest = value["head_hash"], value["checkpoint_sha256"]
+            if (
+                type(count) is not int or count < 0
+                or type(head_id) is not int or head_id < 0
+                or not isinstance(head_hash, str) or len(head_hash) != 64
+                or any(ch not in "0123456789abcdef" for ch in head_hash)
+                or not isinstance(digest, str) or len(digest) != 64
+                or any(ch not in "0123456789abcdef" for ch in digest)
+                or (count == 0 and (head_id != 0 or head_hash != "0" * 64))
+                or (count > 0 and head_id == 0)
+            ):
+                raise ValueError("CONNECT backup audit checkpoint fields are invalid.")
+            expected = hashlib.sha256(
+                self._canonical_backup_key_checkpoint_payload(value)
+            ).hexdigest()
+            if not hmac.compare_digest(digest, expected):
+                raise ValueError("CONNECT backup audit checkpoint digest mismatch.")
+            return count, head_id, head_hash, digest
+
+        candidate_count, candidate_id, candidate_hash, candidate_digest = validate(candidate)
+        trusted_count, trusted_id, trusted_hash, trusted_digest = validate(trusted)
+        if candidate_count < trusted_count or candidate_id < trusted_id:
+            raise sqlite3.DatabaseError("CONNECT backup audit checkpoint rollback detected.")
+        if candidate_count == trusted_count:
+            if (
+                candidate_id != trusted_id
+                or not hmac.compare_digest(candidate_hash, trusted_hash)
+                or not hmac.compare_digest(candidate_digest, trusted_digest)
+            ):
+                raise sqlite3.DatabaseError("CONNECT backup audit checkpoint fork detected.")
+            return True
+        if candidate_id <= trusted_id:
+            raise sqlite3.DatabaseError("CONNECT backup audit checkpoint position is invalid.")
+        return True
+
     def enqueue_backup_key_audit_checkpoint(self) -> dict[str, object]:
         """Persist a checkpoint in a retry-safe outbox; performs no network I/O."""
         checkpoint = self.create_backup_key_audit_checkpoint()
