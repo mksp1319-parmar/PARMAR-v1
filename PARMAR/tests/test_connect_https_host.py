@@ -172,7 +172,7 @@ def server_certificate(tmp_path):
     return cert, key
 
 
-def _serve_tls_request(host, server_side, client_side, request):
+def _serve_tls_request(host, server_side, client_side, request, ca_cert):
     failures = []
 
     def serve():
@@ -184,10 +184,9 @@ def _serve_tls_request(host, server_side, client_side, request):
     thread = threading.Thread(target=serve, daemon=True)
     thread.start()
     client_context = ssl.create_default_context(
-        ssl.Purpose.SERVER_AUTH, cafile=None
+        ssl.Purpose.SERVER_AUTH, cafile=str(ca_cert)
     )
-    client_context.check_hostname = False
-    client_context.verify_mode = ssl.CERT_NONE
+    client_context.check_hostname = True
     client_context.minimum_version = ssl.TLSVersion.TLSv1_2
     response = b""
     try:
@@ -207,7 +206,7 @@ def _serve_tls_request(host, server_side, client_side, request):
     return response
 
 
-@pytest_tls
+@pytestmark_tls
 def test_real_tls_handshake_dispatches_discovery_through_external_adapter(
     tmp_path, server_certificate,
 ):
@@ -222,6 +221,7 @@ def test_real_tls_handshake_dispatches_discovery_through_external_adapter(
         host, server_side, client_side,
         b"GET /.well-known/oauth-authorization-server HTTP/1.1\r\n"
         b"Host: parmar.example\r\nConnection: close\r\n\r\n",
+        cert,
     )
     assert response.startswith(b"HTTP/1.1 200 OK\r\n")
     assert b'"issuer":"https://parmar.example"' in response
@@ -255,6 +255,7 @@ def test_real_tls_authorization_context_comes_from_host_resolver_not_headers(
         b"Host: parmar.example\r\n"
         b"X-Forwarded-For: 203.0.113.99\r\n"
         b"X-PARMAR-Owner: attacker\r\n\r\n",
+        cert,
     )
     assert response.startswith(b"HTTP/1.1 503 Service Unavailable\r\n")
     assert len(resolved) == 1
