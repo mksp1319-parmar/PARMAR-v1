@@ -231,7 +231,7 @@ def test_real_tls_handshake_dispatches_discovery_through_external_adapter(
     }]
 
 
-@pytest_tls
+@pytestmark_tls
 def test_real_tls_authorization_context_comes_from_host_resolver_not_headers(
     tmp_path, server_certificate,
 ):
