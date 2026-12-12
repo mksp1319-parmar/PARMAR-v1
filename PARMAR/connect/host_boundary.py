@@ -118,9 +118,9 @@ def read_bounded_http_request(stream: BinaryIO) -> BoundedHTTPRequest:
     except UnicodeDecodeError as exc:
         raise ConnectHostProtocolError("Request path is not valid UTF-8.") from exc
     if (
-        "\\\\" in parsed_target.path
+        "\\" in parsed_target.path
         or "//" in parsed_target.path
-        or "\\\\" in decoded_path
+        or "\\" in decoded_path
         or "//" in decoded_path
         or re.search(r"%(?:2f|5c|2e)", parsed_target.path, re.IGNORECASE)
         or any(ord(char) < 32 or ord(char) == 127 for char in decoded_path)
