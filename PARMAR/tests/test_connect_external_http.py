@@ -1,11 +1,12 @@
 import json
+from urllib.parse import urlencode
 import pytest
 
 from PARMAR.connect.discovery import OAuthDiscovery
 from PARMAR.connect.external_http import ConnectExternalHTTPAdapter
 from PARMAR.connect.http import StreamableHTTPTransport
 from PARMAR.connect.oauth import OAuthClientRegistration, OAuthClientRegistry
-from PARMAR.connect.oauth_http import OAuthTokenHTTPHandler
+from PARMAR.connect.oauth_http import OAuthAuthorizationHTTPHandler, OAuthTokenHTTPHandler
 from PARMAR.connect.sqlite_invitations import SQLiteInvitationRegistry
 from PARMAR.connect.tokens import OAuthTokenEndpoint
 
@@ -109,3 +110,86 @@ def test_token_route_preserves_issuer_path_prefix(tmp_path):
     )
     assert response is not None and response.status == 400
     assert adapter.handle("POST", "/oauth/token", b"", {}) is None
+
+def test_authorization_endpoint_requires_host_resolved_owner_and_approved_request(adapter):
+    response = adapter.handle(
+        "GET", "/oauth/authorize", b"", {}, query_string="client_id=test-client"
+    )
+    assert response is not None and response.status == 503
+    assert json.loads(response.body)["error"] == "authorization_not_configured"
+
+
+def test_authorization_endpoint_uses_only_trusted_host_context(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "auth-connect.sqlite3")
+    invitation = registry.create(owner_id="owner-1", scopes={"connect.tools.read"})
+    pending = registry.submit_request(
+        invitation_token=invitation.token,
+        client_id="test-client",
+        client_name="Test Client",
+        requested_scopes={"connect.tools.read"},
+    )
+    approved = registry.decide(
+        owner_id="owner-1",
+        request_id=pending.request_id,
+        decision="accept",
+        approved_scopes={"connect.tools.read"},
+    )
+    discovery = OAuthDiscovery(issuer=ISSUER, resource=RESOURCE, clients=CLIENTS)
+    token_service = OAuthTokenEndpoint(
+        registry=registry, clients=CLIENTS, issuer=ISSUER, resource=RESOURCE
+    )
+    authorization_handler = OAuthAuthorizationHTTPHandler(
+        registry=registry, clients=CLIENTS,
+        authorization_endpoint=ISSUER + "/oauth/authorize",
+    )
+    seen = []
+    trusted_session = object()
+
+    def resolve_host_context(context):
+        seen.append(context)
+        if context is not trusted_session:
+            raise PermissionError("No trusted owner session")
+        return "owner-1", approved.request_id
+
+    adapter = ConnectExternalHTTPAdapter(
+        discovery=discovery,
+        token_handler=OAuthTokenHTTPHandler(endpoint=token_service),
+        mcp_transport=StreamableHTTPTransport(),
+        authorization_handler=authorization_handler,
+        authorization_context_resolver=resolve_host_context,
+    )
+    from PARMAR.tests.test_connect_oauth_http import AUTH_PARAMS
+    from urllib.parse import urlencode, urlsplit, parse_qs
+    response = adapter.handle(
+        "GET", "/oauth/authorize", b"", {},
+        query_string=urlencode(AUTH_PARAMS),
+        host_context=trusted_session,
+    )
+    assert response is not None and response.status == 302
+    assert seen == [trusted_session]
+    assert parse_qs(urlsplit(response.headers["Location"]).query)["state"] == [AUTH_PARAMS["state"]]
+
+
+def test_authorization_endpoint_does_not_accept_approval_id_from_query(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "spoof-connect.sqlite3")
+    discovery = OAuthDiscovery(issuer=ISSUER, resource=RESOURCE, clients=CLIENTS)
+    token_service = OAuthTokenEndpoint(
+        registry=registry, clients=CLIENTS, issuer=ISSUER, resource=RESOURCE
+    )
+    handler = OAuthAuthorizationHTTPHandler(
+        registry=registry, clients=CLIENTS,
+        authorization_endpoint=ISSUER + "/oauth/authorize",
+    )
+    adapter = ConnectExternalHTTPAdapter(
+        discovery=discovery,
+        token_handler=OAuthTokenHTTPHandler(endpoint=token_service),
+        mcp_transport=StreamableHTTPTransport(),
+        authorization_handler=handler,
+        authorization_context_resolver=lambda _ctx: ("owner-1", "not-a-real-approved-request"),
+    )
+    response = adapter.handle(
+        "GET", "/oauth/authorize", b"", {},
+        query_string="client_id=test-client&request_id=attacker-selected",
+        host_context=object(),
+    )
+    assert response is not None and response.status == 400
