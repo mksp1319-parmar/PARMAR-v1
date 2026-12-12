@@ -45,20 +45,22 @@ def main():
       "missing_required_clips": sorted(REQUIRED_CLIPS - clip_names),
       "speech_viseme_names_found": sorted(names & SPEECH_VISEMES),
       "speech_viseme_names_missing": sorted(SPEECH_VISEMES - names),
+      "speech_viseme_count": len(names & SPEECH_VISEMES),
     }
     if not meshes: errors.append("No meshes exported")
     if not skins or joint_count < 40: errors.append(f"Expected humanoid skin with >=40 joints; found {joint_count}")
     if not has_skin_attrs: errors.append("No JOINTS_0 + WEIGHTS_0 attributes found")
     if target_slots < 70 or len(names) < 70: errors.append(f"Expected >=70 morph targets; slots={target_slots}, named={len(names)}")
     if REQUIRED_CLIPS - clip_names: errors.append("Missing expected CharacterCreator animation clips")
+    if SPEECH_VISEMES - names: errors.append("Missing required speech-viseme morph targets: " + ", ".join(sorted(SPEECH_VISEMES - names)))
     report["status"], report["errors"] = ("PASS" if not errors else "FAIL"), errors
     report["limitations"] = [
-      "Upstream includes body/face morphs, eyelid blink and gaze morphs, but not a complete speech-viseme set.",
-      "Speech lip-sync morph targets must be authored separately; this build does not claim speech-viseme support.",
+      "Speech-viseme morph targets are procedurally authored on the Body mesh; visual quality still requires rendered review.",
+      "Morph targets provide mouth shapes, not phoneme recognition or precise audio-to-viseme timing.",
       "Upstream documents generated outputs as CC0-1.0 when derived only from CC0 sources; upstream generator code is GPL-3.0-or-later."
     ]
     a.out.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
-    md = ["# RIVEN GLB validation", "", f"**Status: {report['status']}**", "", f"- File: {a.glb.name} ({len(raw):,} bytes)", f"- Meshes: {len(meshes)}", f"- Skins: {len(skins)}", f"- Joints: {joint_count}", f"- Named morph targets: {len(names)}", f"- Max morph slots: {target_slots}", f"- Animations: {len(anims)}", "", "## Animation clips", *[f"- {x}" for x in sorted(clip_names)], "", "## Limitations", *[f"- {x}" for x in report["limitations"]], "", "## Errors", *([f"- {x}" for x in errors] or ["- None"])]
+    md = ["# RIVEN GLB validation", "", f"**Status: {report['status']}**", "", f"- File: {a.glb.name} ({len(raw):,} bytes)", f"- Meshes: {len(meshes)}", f"- Skins: {len(skins)}", f"- Joints: {joint_count}", f"- Named morph targets: {len(names)}", f"- Max morph slots: {target_slots}", f"- Animations: {len(anims)}", "", "## Animation clips", *[f"- {x}" for x in sorted(clip_names)], "", "## Speech visemes", f"- Found: {report[\"speech_viseme_count\"]}/15", "", "## Limitations", *[f"- {x}" for x in report["limitations"]], "", "## Errors", *([f"- {x}" for x in errors] or ["- None"])]
     a.out.with_suffix(".md").write_text("\n".join(md) + "\n", encoding="utf-8")
     print(json.dumps(report, indent=2))
     if errors: raise SystemExit(2)
