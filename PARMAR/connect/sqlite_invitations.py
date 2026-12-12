@@ -648,7 +648,7 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                     "access_token": access_token,
                     "refresh_token": refresh_token,
                     "token_type": "Bearer",
-                    "expires_in": access_ttl_seconds,
+                    "expires_in": effective_access_ttl,
                     "scope": " ".join(sorted(self._json_scopes(row["scopes_json"]))),
                     "resource": resource,
                 }
@@ -719,19 +719,39 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                     )
                     db.commit()
                     raise AuthorizationCodeError("Refresh-token reuse detected; token family revoked.")
+                family_expiry = self._dt(family["expires_at"])
                 if (
                     row["status"] != "active"
                     or family["status"] != "active"
                     or current >= self._dt(row["expires_at"])
-                    or current >= self._dt(family["expires_at"])
+                    or current >= family_expiry
                 ):
-                    db.execute(
-                        "UPDATE connect_oauth_refresh_tokens SET status='expired' WHERE refresh_id=? AND status='active'",
-                        (row["refresh_id"],),
-                    )
+                    if current >= family_expiry:
+                        # The family lifetime is absolute: expire every still-live
+                        # refresh descendant together, not just the presented token.
+                        db.execute(
+                            "UPDATE connect_oauth_refresh_tokens SET status='expired' WHERE family_id=? AND status='active'",
+                            (row["family_id"],),
+                        )
+                    else:
+                        db.execute(
+                            "UPDATE connect_oauth_refresh_tokens SET status='expired' WHERE refresh_id=? AND status='active'",
+                            (row["refresh_id"],),
+                        )
                     db.commit()
                     raise AuthorizationCodeError("Refresh token has expired or been revoked.")
 
+                remaining_family_seconds = int((family_expiry - current).total_seconds())
+                if remaining_family_seconds < 60:
+                    db.execute(
+                        "UPDATE connect_oauth_refresh_tokens SET status='expired' WHERE family_id=? AND status='active'",
+                        (row["family_id"],),
+                    )
+                    db.commit()
+                    raise AuthorizationCodeError("Refresh-token family is too close to expiry.")
+
+                effective_access_ttl = min(access_ttl_seconds, remaining_family_seconds)
+                access_expiry = current + timedelta(seconds=effective_access_ttl)
                 db.execute(
                     "UPDATE connect_oauth_refresh_tokens SET status='used' WHERE refresh_id=? AND status='active'",
                     (row["refresh_id"],),
