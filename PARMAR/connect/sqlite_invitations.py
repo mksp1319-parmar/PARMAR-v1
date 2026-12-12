@@ -124,6 +124,11 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                 );
                 CREATE INDEX IF NOT EXISTS idx_connect_backup_checkpoint_outbox_status
                     ON connect_backup_checkpoint_outbox(status, created_at);
+                CREATE TABLE IF NOT EXISTS connect_backup_checkpoint_claims (
+                    checkpoint_sha256 TEXT PRIMARY KEY,
+                    claim_token TEXT NOT NULL,
+                    lease_expires_at TEXT NOT NULL
+                );
                 CREATE TABLE IF NOT EXISTS connect_backup_signing_keys (
                     key_id TEXT PRIMARY KEY,
                     status TEXT NOT NULL CHECK (status IN ('active', 'retired', 'revoked')),
@@ -427,7 +432,7 @@ class SQLiteInvitationRegistry(InvitationRegistry):
         self, checkpoint_sha256: str, transport: object, *,
         receipt_key: bytes, receipt_key_id: str
     ) -> dict[str, object]:
-        """Deliver once through an injected idempotent sink; never opens a network."""
+        """Deliver with a SQLite lease; stale workers cannot acknowledge newer claims."""
         if (
             not isinstance(checkpoint_sha256, str) or len(checkpoint_sha256) != 64
             or any(char not in "0123456789abcdef" for char in checkpoint_sha256)
@@ -438,7 +443,11 @@ class SQLiteInvitationRegistry(InvitationRegistry):
         receipt_key_id = self._backup_key_id(receipt_key_id)
         if not callable(getattr(transport, "store_checkpoint", None)):
             raise TypeError("CONNECT checkpoint transport must implement store_checkpoint.")
-        timestamp = datetime.now(timezone.utc).isoformat()
+
+        now = datetime.now(timezone.utc)
+        timestamp = now.isoformat()
+        lease_expiry = (now + timedelta(minutes=5)).isoformat()
+        claim_token = secrets.token_hex(32)
         with self._connect() as db:
             db.execute("BEGIN IMMEDIATE")
             row = db.execute(
@@ -455,6 +464,23 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                     "receipt_id": self._outbox_receipt(checkpoint_sha256),
                     "attempts": int(row["attempts"]),
                 }
+            claim = db.execute(
+                "SELECT lease_expires_at FROM connect_backup_checkpoint_claims "
+                "WHERE checkpoint_sha256=?", (checkpoint_sha256,)
+            ).fetchone()
+            if claim is not None and datetime.fromisoformat(claim["lease_expires_at"]) > now:
+                db.commit()
+                return {
+                    "status": "in_progress", "checkpoint_sha256": checkpoint_sha256,
+                    "retry_after_seconds": max(1, int((datetime.fromisoformat(claim["lease_expires_at"]) - now).total_seconds())),
+                }
+            db.execute(
+                """INSERT INTO connect_backup_checkpoint_claims
+                   (checkpoint_sha256, claim_token, lease_expires_at) VALUES (?, ?, ?)
+                   ON CONFLICT(checkpoint_sha256) DO UPDATE SET
+                   claim_token=excluded.claim_token, lease_expires_at=excluded.lease_expires_at""",
+                (checkpoint_sha256, claim_token, lease_expiry),
+            )
             checkpoint = json.loads(row["checkpoint_json"])
             db.execute(
                 "UPDATE connect_backup_checkpoint_outbox "
@@ -463,10 +489,9 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                 (timestamp, checkpoint_sha256),
             )
             db.commit()
+
         try:
-            receipt = transport.store_checkpoint(
-                checkpoint, idempotency_key=checkpoint_sha256
-            )
+            receipt = transport.store_checkpoint(checkpoint, idempotency_key=checkpoint_sha256)
             if not isinstance(receipt, dict):
                 raise ValueError("invalid_receipt")
             receipt_id = receipt.get("receipt_id")
@@ -480,7 +505,9 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                 or not isinstance(receipt.get("signature"), str)
             ):
                 raise ValueError("invalid_receipt")
-            expected_signature = hmac.new(receipt_key, self._checkpoint_receipt_payload(receipt), hashlib.sha256).hexdigest()
+            expected_signature = hmac.new(
+                receipt_key, self._checkpoint_receipt_payload(receipt), hashlib.sha256
+            ).hexdigest()
             if not hmac.compare_digest(receipt["signature"], expected_signature):
                 raise ValueError("invalid_receipt")
         except Exception as exc:
@@ -492,22 +519,46 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                     "WHERE checkpoint_sha256=? AND status='pending'",
                     (error_code, checkpoint_sha256),
                 )
+                db.execute(
+                    "DELETE FROM connect_backup_checkpoint_claims WHERE checkpoint_sha256=? AND claim_token=?",
+                    (checkpoint_sha256, claim_token),
+                )
                 db.commit()
             return {
                 "status": "pending", "checkpoint_sha256": checkpoint_sha256,
                 "error_code": error_code,
             }
+
         acknowledged_at = datetime.now(timezone.utc).isoformat()
         with self._connect() as db:
             db.execute("BEGIN IMMEDIATE")
-            db.execute(
+            claim = db.execute(
+                "SELECT claim_token FROM connect_backup_checkpoint_claims WHERE checkpoint_sha256=?",
+                (checkpoint_sha256,),
+            ).fetchone()
+            if claim is None or not hmac.compare_digest(claim["claim_token"], claim_token):
+                db.rollback()
+                return {
+                    "status": "stale_worker", "checkpoint_sha256": checkpoint_sha256,
+                    "error_code": "claim_lost",
+                }
+            updated = db.execute(
                 """UPDATE connect_backup_checkpoint_outbox
                    SET status='acknowledged', acknowledged_at=?, receipt_id=?,
                        last_error_code=NULL
                    WHERE checkpoint_sha256=? AND status='pending'""",
                 (acknowledged_at, receipt_id, checkpoint_sha256),
             )
+            db.execute(
+                "DELETE FROM connect_backup_checkpoint_claims WHERE checkpoint_sha256=? AND claim_token=?",
+                (checkpoint_sha256, claim_token),
+            )
             db.commit()
+        if updated.rowcount != 1:
+            return {
+                "status": "stale_worker", "checkpoint_sha256": checkpoint_sha256,
+                "error_code": "claim_lost",
+            }
         return {
             "status": "acknowledged", "checkpoint_sha256": checkpoint_sha256,
             "receipt_id": receipt_id,
