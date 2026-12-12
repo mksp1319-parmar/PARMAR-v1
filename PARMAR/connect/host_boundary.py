@@ -31,6 +31,10 @@ class BoundedHTTPRequest:
 class ConnectHostProtocolError(ValueError):
     """The raw HTTP request is malformed or exceeds a hard limit."""
 
+    def __init__(self, message: str, *, status_code: int = 400) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+
 
 def require_tls_connection(connection: object) -> ssl.SSLSocket:
     """Accept only a real, already-handshaken stdlib TLS socket."""
@@ -69,11 +73,11 @@ def read_bounded_http_request(stream: BinaryIO) -> BoundedHTTPRequest:
     while True:
         remaining = MAX_CONNECT_HEADER_BYTES - consumed
         if remaining <= 0:
-            raise ConnectHostProtocolError("HTTP headers are too large.")
+            raise ConnectHostProtocolError("HTTP headers are too large.", status_code=431)
         header_line = stream.readline(remaining + 1)
         consumed += len(header_line)
         if consumed > MAX_CONNECT_HEADER_BYTES or not header_line.endswith(b"\r\n"):
-            raise ConnectHostProtocolError("Invalid or oversized HTTP headers.")
+            raise ConnectHostProtocolError("Invalid or oversized HTTP headers.", status_code=431)
         if header_line == b"\r\n":
             break
         if header_line[:1] in {b" ", b"\t"} or b":" not in header_line:
@@ -96,7 +100,7 @@ def read_bounded_http_request(stream: BinaryIO) -> BoundedHTTPRequest:
     if not raw_length.isascii() or not raw_length.isdecimal():
         raise ConnectHostProtocolError("Invalid Content-Length.")
     if len(raw_length) > len(str(MAX_CONNECT_BODY_BYTES)):
-        raise ConnectHostProtocolError("HTTP body is too large.")
+        raise ConnectHostProtocolError("HTTP body is too large.", status_code=413)
     body_length = int(raw_length)
     if body_length > MAX_CONNECT_BODY_BYTES:
         raise ConnectHostProtocolError("HTTP body is too large.")
