@@ -403,3 +403,88 @@ def test_backup_key_audit_checkpoint_rejects_modified_or_malformed_checkpoint(tm
     malformed["unexpected"] = "field"
     with pytest.raises(ValueError, match="shape is invalid"):
         registry.verify_backup_key_audit_checkpoint(malformed)
+
+
+class _CheckpointSink:
+    def __init__(self, *, fail=False, bad_receipt=False):
+        self.fail = fail
+        self.bad_receipt = bad_receipt
+        self.calls = []
+
+    def store_checkpoint(self, checkpoint, *, idempotency_key):
+        self.calls.append((checkpoint, idempotency_key))
+        if self.fail:
+            raise OSError("private transport detail")
+        return {
+            "receipt_id": "receipt-001",
+            "checkpoint_sha256": "0" * 64 if self.bad_receipt else idempotency_key,
+            "idempotency_key": idempotency_key,
+        }
+
+
+def test_checkpoint_outbox_enqueue_is_idempotent_and_does_not_call_network(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    registry.register_backup_signing_key("outbox-key")
+    first = registry.enqueue_backup_key_audit_checkpoint()
+    second = registry.enqueue_backup_key_audit_checkpoint()
+
+    assert first["checkpoint_sha256"] == second["checkpoint_sha256"]
+    assert first["status"] == "pending"
+    assert second["attempts"] == 0
+    assert len(registry.list_backup_key_audit_checkpoint_outbox()) == 1
+
+
+def test_checkpoint_delivery_acknowledges_and_is_idempotent(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    registry.register_backup_signing_key("delivery-key")
+    item = registry.enqueue_backup_key_audit_checkpoint()
+    sink = _CheckpointSink()
+
+    result = registry.deliver_backup_key_audit_checkpoint(item["checkpoint_sha256"], sink)
+    again = registry.deliver_backup_key_audit_checkpoint(item["checkpoint_sha256"], sink)
+
+    assert result["status"] == "acknowledged"
+    assert again["status"] == "acknowledged"
+    assert result["receipt_id"] == "receipt-001"
+    assert len(sink.calls) == 1
+
+
+def test_checkpoint_delivery_failure_is_retryable_without_leaking_exception(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    registry.register_backup_signing_key("retry-key")
+    item = registry.enqueue_backup_key_audit_checkpoint()
+    failed = registry.deliver_backup_key_audit_checkpoint(
+        item["checkpoint_sha256"], _CheckpointSink(fail=True)
+    )
+    assert failed == {
+        "status": "pending",
+        "checkpoint_sha256": item["checkpoint_sha256"],
+        "error_code": "transport_error",
+    }
+    retry = registry.deliver_backup_key_audit_checkpoint(
+        item["checkpoint_sha256"], _CheckpointSink()
+    )
+    assert retry["status"] == "acknowledged"
+    record = registry.list_backup_key_audit_checkpoint_outbox()[0]
+    assert record["attempts"] == 2
+    assert record["last_error_code"] is None
+
+
+def test_checkpoint_delivery_rejects_bad_receipt_and_missing_transport(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    item = registry.enqueue_backup_key_audit_checkpoint()
+    result = registry.deliver_backup_key_audit_checkpoint(
+        item["checkpoint_sha256"], _CheckpointSink(bad_receipt=True)
+    )
+    assert result["status"] == "pending"
+    assert result["error_code"] == "invalid_receipt"
+    with pytest.raises(TypeError, match="store_checkpoint"):
+        registry.deliver_backup_key_audit_checkpoint(item["checkpoint_sha256"], object())
+
+
+def test_checkpoint_outbox_validates_digest_and_listing_limit(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    with pytest.raises(ValueError, match="digest is invalid"):
+        registry.deliver_backup_key_audit_checkpoint("bad", _CheckpointSink())
+    with pytest.raises(ValueError, match="between 1 and 500"):
+        registry.list_backup_key_audit_checkpoint_outbox(limit=501)
