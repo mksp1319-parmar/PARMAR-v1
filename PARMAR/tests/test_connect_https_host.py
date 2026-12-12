@@ -413,11 +413,11 @@ def test_repeated_authorization_resolver_failures_release_connection_accounting(
         server_side, client_side = socket.socketpair()
         response = _serve_tls_request(
             host, server_side, client_side,
-            b"GET /oauth/authorize?code=must-not-leak HTTP/1.1\\r\\n"
-            b"Host: parmar.example\\r\\n\\r\\n",
+            b"GET /oauth/authorize?code=must-not-leak HTTP/1.1\r\n"
+            b"Host: parmar.example\r\n\r\n",
             cert,
         )
-        assert response.startswith(b"HTTP/1.1 500 Internal Server Error\\r\\n")
+        assert response.startswith(b"HTTP/1.1 500 Internal Server Error\r\n")
         assert b"private resolver detail" not in response
         assert host._active_connections == 0
         assert len(resolver_calls) == attempt + 1
@@ -430,11 +430,11 @@ def test_repeated_authorization_resolver_failures_release_connection_accounting(
     followup_server, followup_client = socket.socketpair()
     followup = _serve_tls_request(
         host, followup_server, followup_client,
-        b"GET /.well-known/oauth-authorization-server HTTP/1.1\\r\\n"
-        b"Host: parmar.example\\r\\nConnection: close\\r\\n\\r\\n",
+        b"GET /.well-known/oauth-authorization-server HTTP/1.1\r\n"
+        b"Host: parmar.example\r\nConnection: close\r\n\r\n",
         cert,
     )
-    assert followup.startswith(b"HTTP/1.1 200 OK\\r\\n")
+    assert followup.startswith(b"HTTP/1.1 200 OK\r\n")
     assert host._active_connections == 0
 
 @pytestmark_tls
