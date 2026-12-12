@@ -103,3 +103,18 @@ def test_invalid_anchor_metadata_is_rejected(tmp_path):
     remote._anchor = AuditAnchor(-1, "x" * 64, NOW, "parmar")
     with pytest.raises(ValueError):
         r.verify_audit_anchor(remote)
+
+def test_external_anchor_verification_checks_entire_prefix_chain(tmp_path):
+    r = registry(tmp_path)
+    r.register(certificate_der=CERT, identity=IDENTITY, now=NOW)
+    r.revoke(fingerprint=r.fingerprint(CERT), now=NOW)
+    remote = MemoryAppendOnlyAnchorStore()
+    r.publish_audit_anchor(remote, source_id="parmar-mtls-prod", now=NOW)
+    with r._connect() as db:
+        db.execute(
+            "UPDATE connect_mtls_audit SET details_json=? WHERE sequence=1",
+            ('{"expires_at":"2099-01-01T00:00:00+00:00"}',),
+        )
+    result = r.verify_audit_anchor(remote)
+    assert not result.matches
+    assert result.reason == "local_hash_chain_invalid"
