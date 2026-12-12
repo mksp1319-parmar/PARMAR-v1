@@ -171,7 +171,7 @@ def test_browser_origin_is_denied_unless_exactly_allowlisted():
     denied = post(transport(), request("ping"), {"Origin": "https://untrusted.example"})
     assert denied.status == 403
     allowed_client = StreamableHTTPTransport(allowed_origins=frozenset({"https://parmar.example"}))
-    allowed = post(allowed_client, request("ping"), {"Origin": "https://parmar.example"})
+    allowed = post(allowed_client, request("ping"), {"Origin": "https://parmar.example", "MCP-Protocol-Version": MCP_PROTOCOL_VERSION})
     assert allowed.status == 200
 
 
