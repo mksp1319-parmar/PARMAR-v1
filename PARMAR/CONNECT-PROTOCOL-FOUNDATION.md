@@ -410,3 +410,20 @@ PARMAR/connect/remote_audit.py now includes StandardLibraryHTTPSAuditTransport a
 - Tests use mocked DNS and fake HTTP transports. No real remote endpoint, cloud vendor, credential, or production scheduler has been provisioned.
 
 CI on the prior CONNECT-35 revision failed: the workflow reported 63 failures and 8 errors across the existing CONNECT suite, including SQLite invitation registry, mTLS handshake, and audit-checkpoint tests. This is not a passing baseline and must be triaged before declaring CONNECT CI green. The failure list includes tests outside the new remote-audit module; do not attribute the entire failure set to CONNECT-35/36 without per-test isolation. Runtime NO-GO and explicit human approval remain unchanged.
+
+
+## CONNECT-41 — Evidence-gated client compatibility registry
+
+`PARMAR/connect/compatibility.py` defines immutable compatibility descriptors
+and a fail-closed registry. A client is considered compatible only when its
+status is explicitly `verified`, a tested client version, HTTPS evidence URL,
+and verification timestamp are present, and the requested MCP protocol,
+Streamable HTTP transport, and authentication method are all explicitly
+listed. Unknown, unverified, disabled, or mismatched clients fail closed.
+
+No ChatGPT, Claude, Gemini, or other vendor profile is pre-populated or claimed
+as supported. A descriptor must be added only after an actual integration test
+against a named client version and a retained evidence artifact. The registry
+does not authenticate clients, issue credentials, mount HTTP routes, or change
+Runtime NO-GO. Its evidence fields are operator assertions and must be reviewed;
+they are not cryptographic proof of a vendor's behavior.
