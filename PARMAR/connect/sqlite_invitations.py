@@ -58,6 +58,7 @@ class SQLiteInvitationRegistry(InvitationRegistry):
     """SQLite-backed, transactionally single-use invitation repository."""
 
     def __init__(self, database_path: str | Path) -> None:
+        super().__init__()
         self.database_path = str(database_path)
         if self.database_path == ":memory:":
             raise ValueError("A file-backed SQLite path is required for persistence.")
