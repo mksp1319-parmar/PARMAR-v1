@@ -1,4 +1,4 @@
-name: PARMAR VOKKI - RIVEN 3D Build
+name: PARMAR VOKKI - Three Character Build
 on:
   workflow_dispatch:
   push:
@@ -9,9 +9,9 @@ on:
 permissions:
   contents: write
 jobs:
-  build-riven:
+  build-vokki-characters:
     runs-on: ubuntu-24.04
-    timeout-minutes: 75
+    timeout-minutes: 120
     steps:
       - name: Checkout PARMAR
         uses: actions/checkout@v4
@@ -50,37 +50,75 @@ jobs:
           test -s upstream/CharacterCreator/web/base_body.glb
           test -s upstream/CharacterCreator/web/hair_short04.glb
           test -s upstream/CharacterCreator/web/clothing_jacket.glb
-      - name: Build RIVEN from published CC0 character assets
+      - name: Build RIVEN
         env:
           CHARACTERCREATOR_DIR: ${{ github.workspace }}/upstream/CharacterCreator
-          RIVEN_OUTPUT_DIR: ${{ github.workspace }}/dist
+          RIVEN_OUTPUT_DIR: ${{ github.workspace }}/dist/riven
         run: node riven_pipeline/build_riven.mjs
-      - name: Author the 15 speech-viseme morph targets
-        run: python riven_pipeline/author_speech_visemes.py dist/RIVEN.glb --out dist/RIVEN.glb
-      - name: Validate GLB structure and speech visemes
-        run: python riven_pipeline/validate_riven_glb.py dist/RIVEN.glb --out dist/RIVEN_validation.json
-      - name: Create Blender project and render preview
-        run: LIBGL_ALWAYS_SOFTWARE=1 PYTHONPATH=/tmp/blender-python-deps blender --background --python riven_pipeline/create_blend.py -- --input dist/RIVEN.glb --outdir dist
-      - name: Validate Blender deliverables
+      - name: Build NYRA
+        env:
+          CHARACTERCREATOR_DIR: ${{ github.workspace }}/upstream/CharacterCreator
+          CHARACTER_ID: NYRA
+          CHARACTER_CONFIG: ${{ github.workspace }}/riven_pipeline/characters/nyra.json
+          CHARACTER_OUTPUT_DIR: ${{ github.workspace }}/dist/nyra
+        run: node riven_pipeline/build_character.mjs
+      - name: Build ALTHEA
+        env:
+          CHARACTERCREATOR_DIR: ${{ github.workspace }}/upstream/CharacterCreator
+          CHARACTER_ID: ALTHEA
+          CHARACTER_CONFIG: ${{ github.workspace }}/riven_pipeline/characters/althea.json
+          CHARACTER_OUTPUT_DIR: ${{ github.workspace }}/dist/althea
+        run: node riven_pipeline/build_character.mjs
+      - name: Author and validate speech visemes for all three characters
         run: |
-          test -s dist/RIVEN.blend
-          test -s dist/RIVEN_preview_blender.png
-          test -s dist/RIVEN_validation.json
-          test -s dist/RIVEN_validation.md
-      - name: Install the verified RIVEN GLB into PARMAR VOKKI assets
+          set -euo pipefail
+          for character in RIVEN NYRA ALTHEA; do
+            id="${character,,}"
+            glb="dist/$id/$character.glb"
+            test -s "$glb"
+            python riven_pipeline/author_speech_visemes.py "$glb" --out "$glb"
+            python riven_pipeline/validate_riven_glb.py "$glb" --out "dist/$id/${character}_validation.json"
+            python - "$glb" "dist/$id/${character}_validation.json" <<'PY'
+          import json, sys
+          from pathlib import Path
+          glb, report_path = map(Path, sys.argv[1:])
+          report = json.loads(report_path.read_text(encoding="utf-8"))
+          if report.get("status") != "PASS":
+              raise SystemExit(f"{glb.name}: structural validation did not pass")
+          if report.get("speech_viseme_count") != 15:
+              raise SystemExit(f"{glb.name}: expected 15 speech visemes, got {report.get('speech_viseme_count')}")
+          if report.get("missing_required_clips"):
+              raise SystemExit(f"{glb.name}: missing animation clips: {report['missing_required_clips']}")
+          print(f"{glb.name}: PASS — {report['joint_count']} joints, {report['animation_count']} animations, 15 speech visemes")
+          PY
+          done
+      - name: Create Blender project and rendered preview for each character
         run: |
-          mkdir -p PARMAR/interface/static/assets/voki/riven
-          install -m 0644 dist/RIVEN.glb PARMAR/interface/static/assets/voki/riven/RIVEN.glb
-          cat > PARMAR/interface/static/assets/voki/riven/manifest.json <<'EOF'
+          set -euo pipefail
+          for character in RIVEN NYRA ALTHEA; do
+            id="${character,,}"
+            LIBGL_ALWAYS_SOFTWARE=1 PYTHONPATH=/tmp/blender-python-deps blender --background --python riven_pipeline/create_blend.py -- --input "dist/$id/$character.glb" --outdir "dist/$id"
+            test -s "dist/$id/$character.blend"
+            test -s "dist/$id/${character}_preview_blender.png"
+            test -s "dist/$id/${character}_blender_report.json"
+          done
+      - name: Publish validated character assets and manifests to PARMAR
+        run: |
+          set -euo pipefail
+          write_manifest() {
+            character="$1"
+            id="${character,,}"
+            mkdir -p "PARMAR/interface/static/assets/voki/$id"
+            cat > "PARMAR/interface/static/assets/voki/$id/manifest.json" <<EOF
           {
             "version": 1,
-            "id": "riven",
-            "character": "RIVEN",
-            "name": "RIVEN",
+            "id": "$id",
+            "character": "$character",
+            "name": "$character",
             "format": "glTF 2.0 binary",
-            "asset": "/static/assets/voki/riven/RIVEN.glb",
-            "source": "CharacterCreator generated CC0 output assets",
-            "integration": "PARMAR VOKKI desktop Three.js runtime",
+            "asset": "/static/assets/voki/$id/$character.glb",
+            "source": "Pinned CharacterCreator generated CC0 output assets",
+            "integration": "PARMAR VOKKI manifest-driven desktop Three.js runtime",
             "mobile": "Existing mobile VOKKI presentation remains unchanged",
             "animations": {
               "idle": "idle_breathe",
@@ -108,28 +146,33 @@ jobs:
             "verification": {
               "glbStructure": "PASS only after humanoid, animation and 15 speech-viseme validation",
               "browserRendering": "Pending merged-runtime browser acceptance",
-              "speechVisemes": "15 procedural Body-mesh morph targets authored; audio timing and visual quality require separate acceptance"
+              "speechVisemes": "15 procedural Body-mesh morph targets authored; rendered quality and phoneme timing require separate acceptance"
             }
           }
           EOF
+            install -m 0644 "dist/$id/$character.glb" "PARMAR/interface/static/assets/voki/$id/$character.glb"
+            install -m 0644 "dist/$id/${character}_validation.json" "PARMAR/interface/static/assets/voki/$id/validation.json"
+            install -m 0644 "dist/$id/${character}_validation.md" "PARMAR/interface/static/assets/voki/$id/validation.md"
+          }
+          for character in RIVEN NYRA ALTHEA; do write_manifest "$character"; done
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add PARMAR/interface/static/assets/voki/riven/RIVEN.glb PARMAR/interface/static/assets/voki/riven/manifest.json
+          git add PARMAR/interface/static/assets/voki/riven PARMAR/interface/static/assets/voki/nyra PARMAR/interface/static/assets/voki/althea
           if ! git diff --cached --quiet; then
-            git commit -m "Add verified RIVEN GLB to VOKKI assets"
+            git commit -m "Build and validate all VOKKI character speech rigs"
             for attempt in 1 2 3; do
               git fetch origin main
               git rebase origin/main
               if git push origin HEAD:main; then exit 0; fi
               sleep 2
             done
-            echo 'Could not publish character assets after three attempts.' >&2
+            echo 'Could not publish validated VOKKI character assets after three attempts.' >&2
             exit 1
           fi
-      - name: Upload RIVEN deliverables
+      - name: Upload all VOKKI character deliverables
         uses: actions/upload-artifact@v4
         with:
-          name: PARMAR_VOKKI_RIVEN
+          name: PARMAR_VOKKI_RIVEN_NYRA_ALTHEA
           path: dist/
           if-no-files-found: error
           retention-days: 30
