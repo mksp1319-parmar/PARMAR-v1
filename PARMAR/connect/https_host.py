@@ -9,6 +9,7 @@ import re
 import socket
 import ssl
 import threading
+import time
 from collections.abc import Callable
 
 from .external_http import ConnectExternalHTTPAdapter
@@ -65,15 +66,46 @@ class ConnectHTTPSHost:
         self._owner_context_resolver = owner_context_resolver
         self._timeout = float(socket_timeout_seconds)
         self._slots = threading.BoundedSemaphore(max_connections)
+        self._lifecycle = threading.Condition()
+        self._active_connections = 0
+        self._shutdown_requested = False
         self._logger = logger
+
+    def shutdown(self, *, wait: bool = True, timeout: float | None = None) -> bool:
+        """Stop accepting work and optionally wait for active connections to drain.
+
+        This does not own or close the embedding process's listener. A timed-out
+        wait leaves active requests running; call shutdown again to wait later.
+        """
+        if not isinstance(wait, bool):
+            raise TypeError("wait must be a boolean.")
+        if timeout is not None and (
+            isinstance(timeout, bool)
+            or not isinstance(timeout, (int, float))
+            or timeout < 0
+        ):
+            raise ValueError("timeout must be a non-negative number or None.")
+        deadline = None if timeout is None else time.monotonic() + float(timeout)
+        with self._lifecycle:
+            self._shutdown_requested = True
+            if not wait:
+                return self._active_connections == 0
+            while self._active_connections:
+                remaining = None if deadline is None else deadline - time.monotonic()
+                if remaining is not None and remaining <= 0:
+                    return False
+                self._lifecycle.wait(remaining)
+            return True
 
     def handle_connection(self, raw_socket: socket.socket) -> None:
         """Handle and close a single accepted raw TCP socket; errors fail closed."""
         if not isinstance(raw_socket, socket.socket) or isinstance(raw_socket, ssl.SSLSocket):
             raise TypeError("An accepted, unwrapped TCP socket is required.")
-        if not self._slots.acquire(blocking=False):
-            raw_socket.close()
-            return
+        with self._lifecycle:
+            if self._shutdown_requested or not self._slots.acquire(blocking=False):
+                raw_socket.close()
+                return
+            self._active_connections += 1
         tls_socket: ssl.SSLSocket | None = None
         request: BoundedHTTPRequest | None = None
         status = 400
@@ -165,6 +197,9 @@ class ConnectHTTPSHost:
                 except OSError:
                     pass
             self._slots.release()
+            with self._lifecycle:
+                self._active_connections -= 1
+                self._lifecycle.notify_all()
 
     @staticmethod
     def _write_response(
