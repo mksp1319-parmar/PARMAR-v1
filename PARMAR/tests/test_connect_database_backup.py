@@ -290,3 +290,65 @@ def test_revoked_backup_signing_key_is_rejected_for_historical_verification(tmp_
     with pytest.raises(ValueError, match="unknown or revoked"):
         registry.verify_historical_backup_manifest(backup, manifest, key)
     assert registry.get_backup_signing_key_status("revoked-key")["status"] == "revoked"
+
+
+def test_backup_key_lifecycle_events_form_verifiable_hash_chain(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    registry.register_backup_signing_key("audit-old")
+    registry.rotate_backup_signing_key("audit-new")
+    assert registry.revoke_backup_signing_key("audit-old")
+
+    assert registry.verify_backup_key_audit_chain()
+    events = registry.list_backup_key_audit_events()
+    assert [event["event_type"] for event in events] == [
+        "key_revoked", "key_rotated_in", "key_rotated_out", "key_registered"
+    ]
+    assert all(len(event["event_hash"]) == 64 for event in events)
+
+
+def test_backup_key_audit_chain_detects_event_tampering(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    registry.register_backup_signing_key("audit-tamper")
+    with sqlite3.connect(registry.database_path) as db:
+        db.execute(
+            "UPDATE connect_backup_key_events SET details_json=? WHERE event_id=1",
+            ('{"changed":true}',),
+        )
+
+    with pytest.raises(sqlite3.DatabaseError, match="audit chain integrity failure"):
+        registry.verify_backup_key_audit_chain()
+
+
+def test_backup_key_compromise_response_revokes_and_replaces_atomically(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    registry.register_backup_signing_key("compromised-key")
+    result = registry.respond_to_backup_key_compromise(
+        "compromised-key", "emergency-replacement"
+    )
+
+    assert result["status"] == "replacement_active"
+    assert registry.get_backup_signing_key_status("compromised-key")["status"] == "revoked"
+    assert registry.get_backup_signing_key_status("emergency-replacement")["status"] == "active"
+    assert registry.verify_backup_key_audit_chain()
+
+
+def test_registered_signing_and_historical_verification_are_audited(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    backup = registry.backup_database(tmp_path / "backups" / "audited.sqlite3")
+    key = b"V" * 32
+    registry.register_backup_signing_key("audit-signing-key")
+    manifest = registry.sign_registered_backup_manifest(
+        backup, key, "audit-signing-key"
+    )
+    assert registry.verify_historical_backup_manifest(backup, manifest, key)
+
+    events = registry.list_backup_key_audit_events()
+    assert events[0]["event_type"] == "backup_manifest_verification_verified"
+    assert events[1]["event_type"] == "backup_manifest_signed"
+    assert registry.verify_backup_key_audit_chain()
+
+
+def test_backup_audit_event_listing_has_bounded_limit(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    with pytest.raises(ValueError, match="between 1 and 1000"):
+        registry.list_backup_key_audit_events(limit=1001)
