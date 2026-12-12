@@ -418,8 +418,14 @@ class SQLiteInvitationRegistry(InvitationRegistry):
             db.commit()
         return dict(row)
 
+    @staticmethod
+    def _checkpoint_receipt_payload(receipt: dict[str, object]) -> bytes:
+        payload = {"receipt_id": receipt["receipt_id"], "checkpoint_sha256": receipt["checkpoint_sha256"], "idempotency_key": receipt["idempotency_key"], "key_id": receipt["key_id"]}
+        return json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False).encode("ascii")
+
     def deliver_backup_key_audit_checkpoint(
-        self, checkpoint_sha256: str, transport: object
+        self, checkpoint_sha256: str, transport: object, *,
+        receipt_key: bytes, receipt_key_id: str
     ) -> dict[str, object]:
         """Deliver once through an injected idempotent sink; never opens a network."""
         if (
@@ -427,6 +433,9 @@ class SQLiteInvitationRegistry(InvitationRegistry):
             or any(char not in "0123456789abcdef" for char in checkpoint_sha256)
         ):
             raise ValueError("CONNECT checkpoint delivery digest is invalid.")
+        if not isinstance(receipt_key, bytes) or len(receipt_key) < 32:
+            raise ValueError("CONNECT receipt verification key must contain at least 32 bytes.")
+        receipt_key_id = self._backup_key_id(receipt_key_id)
         if not callable(getattr(transport, "store_checkpoint", None)):
             raise TypeError("CONNECT checkpoint transport must implement store_checkpoint.")
         timestamp = datetime.now(timezone.utc).isoformat()
@@ -467,7 +476,12 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                 or any(ord(char) < 0x21 or ord(char) > 0x7e for char in receipt_id)
                 or receipt.get("checkpoint_sha256") != checkpoint_sha256
                 or receipt.get("idempotency_key") != checkpoint_sha256
+                or receipt.get("key_id") != receipt_key_id
+                or not isinstance(receipt.get("signature"), str)
             ):
+                raise ValueError("invalid_receipt")
+            expected_signature = hmac.new(receipt_key, self._checkpoint_receipt_payload(receipt), hashlib.sha256).hexdigest()
+            if not hmac.compare_digest(receipt["signature"], expected_signature):
                 raise ValueError("invalid_receipt")
         except Exception as exc:
             error_code = "transport_error" if not isinstance(exc, ValueError) else "invalid_receipt"
