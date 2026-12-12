@@ -5,11 +5,11 @@ startup. The embedding process owns listener creation and network exposure.
 """
 from __future__ import annotations
 
+import re
 import socket
 import ssl
 import threading
 from collections.abc import Callable
-from typing import BinaryIO
 
 from .external_http import ConnectExternalHTTPAdapter
 from .host_boundary import (
@@ -21,6 +21,8 @@ from .host_boundary import (
 )
 
 HostContextResolver = Callable[[ssl.SSLSocket], object]
+_HEADER_NAME = re.compile(r"^[!#$%&'*+.^_`|~0-9A-Za-z-]+$")
+_RESERVED_RESPONSE_HEADERS = {"connection", "content-length", "transfer-encoding"}
 
 
 class ConnectHTTPSHost:
@@ -67,8 +69,8 @@ class ConnectHTTPSHost:
 
     def handle_connection(self, raw_socket: socket.socket) -> None:
         """Handle and close a single accepted raw TCP socket; errors fail closed."""
-        if not isinstance(raw_socket, socket.socket):
-            raise TypeError("An accepted TCP socket is required.")
+        if not isinstance(raw_socket, socket.socket) or isinstance(raw_socket, ssl.SSLSocket):
+            raise TypeError("An accepted, unwrapped TCP socket is required.")
         if not self._slots.acquire(blocking=False):
             raw_socket.close()
             return
@@ -122,7 +124,6 @@ class ConnectHTTPSHost:
                     )
                 except OSError:
                     pass
-            # Do not expose exception strings or credential-bearing request data.
         except (TimeoutError, socket.timeout):
             status = 408
             if tls_socket is not None:
@@ -172,6 +173,8 @@ class ConnectHTTPSHost:
         headers: dict[str, str],
         body: bytes,
     ) -> None:
+        if not isinstance(status, int) or isinstance(status, bool) or not 100 <= status <= 599:
+            status = 500
         if not isinstance(body, bytes):
             body = b""
             status = 500
@@ -190,14 +193,24 @@ class ConnectHTTPSHost:
             "Content-Length": str(len(body)),
             "X-Content-Type-Options": "nosniff",
         }
+        seen = {key.lower() for key in safe_headers}
         for key, value in headers.items():
+            if not isinstance(key, str) or not isinstance(value, str):
+                continue
+            lowered = key.lower()
             if (
-                isinstance(key, str) and isinstance(value, str)
-                and key.lower() not in {"connection", "content-length", "transfer-encoding"}
-                and "\r" not in key and "\n" not in key
-                and "\r" not in value and "\n" not in value
+                not _HEADER_NAME.fullmatch(key)
+                or lowered in _RESERVED_RESPONSE_HEADERS
+                or lowered in seen
+                or any((ord(char) < 32 and char != "\t") or ord(char) == 127 for char in value)
             ):
-                safe_headers[key] = value
+                continue
+            try:
+                value.encode("latin-1")
+            except UnicodeEncodeError:
+                continue
+            safe_headers[key] = value
+            seen.add(lowered)
         lines = [f"HTTP/1.1 {status} {reason}\r\n"]
         lines.extend(f"{key}: {value}\r\n" for key, value in safe_headers.items())
         lines.append("\r\n")
