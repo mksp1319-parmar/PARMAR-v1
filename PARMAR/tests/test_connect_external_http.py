@@ -7,6 +7,7 @@ import pytest
 from PARMAR.connect.discovery import OAuthDiscovery
 from PARMAR.connect.external_http import ConnectExternalHTTPAdapter
 from PARMAR.connect.http import StreamableHTTPTransport
+from PARMAR.connect.tokens import SQLiteAccessTokenResolver
 from PARMAR.connect.oauth import OAuthClientRegistration, OAuthClientRegistry
 from PARMAR.connect.oauth_http import OAuthAuthorizationHTTPHandler, OAuthTokenHTTPHandler
 from PARMAR.connect.sqlite_invitations import SQLiteInvitationRegistry
@@ -206,3 +207,99 @@ def test_authorization_endpoint_does_not_accept_approval_id_from_query(tmp_path)
         host_context=object(),
     )
     assert response is not None and response.status == 400
+
+
+def test_external_adapter_full_owner_consent_oauth_mcp_and_revocation(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "full-lifecycle.sqlite3")
+    invitation = registry.create(owner_id="owner-1", scopes={"connect.tools.read"})
+    pending = registry.submit_request(
+        invitation_token=invitation.token,
+        client_id="test-client",
+        client_name="Test Client",
+        requested_scopes={"connect.tools.read"},
+    )
+    approved = registry.decide(
+        owner_id="owner-1",
+        request_id=pending.request_id,
+        decision="accept",
+        approved_scopes={"connect.tools.read"},
+    )
+    token_service = OAuthTokenEndpoint(
+        registry=registry, clients=CLIENTS, issuer=ISSUER, resource=RESOURCE
+    )
+    authorization_handler = OAuthAuthorizationHTTPHandler(
+        registry=registry, clients=CLIENTS,
+        authorization_endpoint=ISSUER + "/oauth/authorize",
+    )
+    resolver = SQLiteAccessTokenResolver(
+        registry=registry, clients=CLIENTS, issuer=ISSUER, resource=RESOURCE
+    )
+    transport = StreamableHTTPTransport(authorization_resolver=resolver)
+    adapter = ConnectExternalHTTPAdapter(
+        discovery=OAuthDiscovery(issuer=ISSUER, resource=RESOURCE, clients=CLIENTS),
+        token_handler=OAuthTokenHTTPHandler(endpoint=token_service),
+        mcp_transport=transport,
+        authorization_handler=authorization_handler,
+        authorization_context_resolver=lambda _ctx: ("owner-1", approved.request_id),
+    )
+
+    # Discovery is available without browser credentials.
+    metadata = adapter.handle("GET", "/.well-known/oauth-authorization-server", b"", {})
+    assert metadata is not None and metadata.status == 200
+
+    # Authorization code is issued only from host-resolved owner/approval context.
+    authorized = adapter.handle(
+        "GET", "/oauth/authorize", b"", {},
+        query_string=urlencode(AUTH_PARAMS), host_context=object(),
+    )
+    assert authorized is not None and authorized.status == 302
+    from urllib.parse import parse_qs, urlsplit
+    code = parse_qs(urlsplit(authorized.headers["Location"]).query)["code"][0]
+
+    # Exchange code through the external token endpoint.
+    form = urlencode({
+        "grant_type": "authorization_code",
+        "client_id": "test-client",
+        "code": code,
+        "redirect_uri": AUTH_PARAMS["redirect_uri"],
+        "code_verifier": VERIFIER,
+        "resource": RESOURCE,
+    }).encode()
+    token_response = adapter.handle(
+        "POST", "/oauth/token", form,
+        {"Content-Type": "application/x-www-form-urlencoded", "Content-Length": str(len(form))},
+    )
+    assert token_response is not None and token_response.status == 200
+    access_token = json.loads(token_response.body)["access_token"]
+
+    # MCP initialize and tools/call traverse the same external adapter.
+    initialized = adapter.handle(
+        "POST", "/mcp",
+        json.dumps({
+            "jsonrpc": "2.0", "id": 1, "method": "initialize",
+            "params": {"protocolVersion": "2025-03-26", "capabilities": {},
+                       "clientInfo": {"name": "test-client", "version": "1.0"}},
+        }).encode(),
+        {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"},
+    )
+    assert initialized is not None and initialized.status == 200
+
+    call_body = json.dumps({
+        "jsonrpc": "2.0", "id": 2, "method": "tools/call",
+        "params": {"name": "parmar.get_status", "arguments": {}},
+    }).encode()
+    call_headers = {
+        "Content-Type": "application/json",
+        "Accept": "application/json, text/event-stream",
+        "MCP-Protocol-Version": "2025-03-26",
+        "Authorization": "Bearer " + access_token,
+    }
+    successful = adapter.handle("POST", "/mcp", call_body, call_headers)
+    assert successful is not None and successful.status == 200
+
+    # Owner revocation invalidates the same token at the next request.
+    with registry._connect() as db:
+        family_id = db.execute("SELECT family_id FROM connect_oauth_families").fetchone()["family_id"]
+    assert registry.revoke_oauth_token_family(owner_id="owner-1", family_id=family_id)
+    revoked = adapter.handle("POST", "/mcp", call_body, call_headers)
+    assert revoked is not None and revoked.status == 401
