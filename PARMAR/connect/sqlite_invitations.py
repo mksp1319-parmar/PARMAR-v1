@@ -457,6 +457,66 @@ class SQLiteInvitationRegistry(InvitationRegistry):
         if not hmac.compare_digest(digest, expected):
             raise ValueError("CONNECT backup audit checkpoint digest mismatch.")
         return True
+    @staticmethod
+    def _verify_backup_audit_checkpoint_in_artifact(
+        backup_path: str | Path, checkpoint: dict[str, object]
+    ) -> bool:
+        """Verify a checkpoint against audit rows inside the read-only backup."""
+        required = {"format", "event_count", "head_event_id", "head_hash", "checkpoint_sha256"}
+        if not isinstance(checkpoint, dict) or set(checkpoint) != required:
+            raise ValueError("CONNECT backup audit checkpoint shape is invalid.")
+        count, head_id = checkpoint["event_count"], checkpoint["head_event_id"]
+        head_hash, digest = checkpoint["head_hash"], checkpoint["checkpoint_sha256"]
+        if (
+            checkpoint["format"] != "parmar-connect-backup-audit-checkpoint-v1"
+            or type(count) is not int or count < 0
+            or type(head_id) is not int or head_id < 0
+            or not isinstance(head_hash, str) or len(head_hash) != 64
+            or any(ch not in "0123456789abcdef" for ch in head_hash)
+            or not isinstance(digest, str) or len(digest) != 64
+            or any(ch not in "0123456789abcdef" for ch in digest)
+            or (count == 0 and (head_id != 0 or head_hash != "0" * 64))
+            or (count > 0 and head_id == 0)
+        ):
+            raise ValueError("CONNECT backup audit checkpoint fields are invalid.")
+        expected = hashlib.sha256(
+            SQLiteInvitationRegistry._canonical_backup_key_checkpoint_payload(checkpoint)
+        ).hexdigest()
+        if not hmac.compare_digest(digest, expected):
+            raise ValueError("CONNECT backup audit checkpoint digest mismatch.")
+        path = Path(backup_path).expanduser()
+        uri = path.resolve().as_uri() + "?mode=ro"
+        try:
+            with sqlite3.connect(uri, uri=True, timeout=10.0) as db:
+                tables = {row[0] for row in db.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table'"
+                ).fetchall()}
+                if "connect_backup_key_events" not in tables:
+                    raise sqlite3.DatabaseError("CONNECT backup audit event table is missing.")
+                rows = db.execute(
+                    "SELECT event_id, event_type, key_id, occurred_at, details_json, "
+                    "previous_hash, event_hash FROM connect_backup_key_events "
+                    "ORDER BY event_id LIMIT ?", (count,)
+                ).fetchall()
+        except sqlite3.DatabaseError:
+            raise
+        if len(rows) != count:
+            raise sqlite3.DatabaseError("CONNECT backup audit checkpoint prefix is missing from backup.")
+        previous_hash = "0" * 64
+        for row in rows:
+            event = {
+                "event_type": row[1], "key_id": row[2], "occurred_at": row[3],
+                "details_json": row[4], "previous_hash": row[5],
+            }
+            calculated = hashlib.sha256(
+                json.dumps(event, sort_keys=True, separators=(",", ":")).encode("ascii")
+            ).hexdigest()
+            if row[5] != previous_hash or not hmac.compare_digest(row[6], calculated):
+                raise sqlite3.DatabaseError("CONNECT backup audit checkpoint chain mismatch.")
+            previous_hash = row[6]
+        if count and (int(rows[-1][0]) != head_id or not hmac.compare_digest(previous_hash, head_hash)):
+            raise sqlite3.DatabaseError("CONNECT backup audit checkpoint head mismatch in backup.")
+        return True
     def create_recovery_validation_report(
         self, backup_path: str | Path, backup_manifest: dict[str, object],
         backup_key: bytes, backup_key_id: str,
@@ -465,15 +525,19 @@ class SQLiteInvitationRegistry(InvitationRegistry):
     ) -> dict[str, object]:
         """Produce a non-mutating report for separately authenticated recovery evidence.
 
-        The backup manifest authenticates the exact backup artifact. The checkpoint
-        checks authenticate and validate this registry's audit-chain continuity.
-        This report deliberately does not claim that the backup contains that exact
-        audit prefix; operators must retain the signed backup and checkpoint as a
-        coordinated recovery set. No restore or live-path change is performed.
+        The backup manifest authenticates the exact backup artifact. The signed
+        trusted checkpoint is additionally verified against the audit rows inside
+        that read-only backup, then candidate continuity is checked against this
+        registry. No restore or live-path change is performed.
         """
         SQLiteInvitationRegistry.verify_signed_database_backup_manifest(
             backup_path, backup_manifest, backup_key, backup_key_id
         )
+        trusted_checkpoint = self.verify_signed_backup_key_audit_checkpoint(
+            signed_trusted_checkpoint, checkpoint_key, checkpoint_key_id
+        )
+        # Bind the independent trust anchor to the actual audit rows in this backup.
+        self._verify_backup_audit_checkpoint_in_artifact(backup_path, trusted_checkpoint)
         audit = self.verify_backup_key_audit_recovery(
             candidate_checkpoint, signed_trusted_checkpoint, checkpoint_key, checkpoint_key_id
         )
@@ -488,7 +552,7 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                 "foreign_keys": evidence["foreign_keys"],
                 "manifest_key_id": backup_manifest["signature"]["key_id"],
             },
-            "audit": audit,
+            "audit": {**audit, "trusted_checkpoint_in_backup": True},
             "restore_performed": False,
             "live_database_modified": False,
             "limitations": [
