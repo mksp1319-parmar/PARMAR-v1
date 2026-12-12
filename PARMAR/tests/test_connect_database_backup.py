@@ -730,3 +730,17 @@ def test_recovery_validation_report_rejects_tampered_backup(tmp_path):
         registry.create_recovery_validation_report(
             backup, manifest, b"b" * 32, "backup-v1", trusted, b"a" * 32, "audit-v1", candidate
         )
+
+def test_recovery_validation_report_requires_anchor_inside_backup(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    registry.register_backup_signing_key("audit-v1")
+    backup = registry.backup_database(tmp_path / "backups" / "connect.sqlite3")
+    manifest = SQLiteInvitationRegistry.sign_database_backup_evidence(backup, b"b" * 32, "backup-v1")
+    # This later event is present in the live registry but absent from the backup snapshot.
+    registry.rotate_backup_signing_key("audit-v2")
+    trusted = registry.sign_backup_key_audit_checkpoint(b"a" * 32, "audit-v1")
+    candidate = registry.create_backup_key_audit_checkpoint()
+    with pytest.raises(sqlite3.DatabaseError, match="prefix is missing from backup"):
+        registry.create_recovery_validation_report(
+            backup, manifest, b"b" * 32, "backup-v1", trusted, b"a" * 32, "audit-v1", candidate
+        )
