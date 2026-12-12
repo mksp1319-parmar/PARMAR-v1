@@ -116,6 +116,10 @@ class OAuthAuthorizationHTTPHandler:
             authorization = validate_authorization_request(params, clients=self._clients)
         except OAuthAuthorizationError:
             return _response(400, {"error": "invalid_request"})
+        redirect = urlsplit(authorization.redirect_uri)
+        query = parse_qsl(redirect.query, keep_blank_values=True, strict_parsing=False)
+        if any(key in {"code", "state", "error", "error_description"} for key, _ in query):
+            return _response(400, {"error": "invalid_request"})
         try:
             code = self._registry.issue_authorization_code(
                 owner_id=owner_id,
@@ -128,10 +132,6 @@ class OAuthAuthorizationHTTPHandler:
         except (OSError, RuntimeError, sqlite3.Error):
             return _response(503, {"error": "temporarily_unavailable"})
 
-        redirect = urlsplit(authorization.redirect_uri)
-        query = parse_qsl(redirect.query, keep_blank_values=True, strict_parsing=False)
-        if any(key in {"code", "state", "error", "error_description"} for key, _ in query):
-            return _response(400, {"error": "invalid_request"})
         query.extend((("code", code), ("state", authorization.state)))
         location = urlunsplit((
             redirect.scheme,
