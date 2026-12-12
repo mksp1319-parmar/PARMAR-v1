@@ -228,7 +228,7 @@ def test_accepts_valid_extension_method_token_for_adapter_policy():
     b"/mcp/../admin",
     b"/mcp/./admin",
     b"/mcp//admin",
-    b"/mcp\\\\admin",
+    b"/mcp\\admin",
     b"/mcp%00admin",
     b"/mcp%FF",
 ])
