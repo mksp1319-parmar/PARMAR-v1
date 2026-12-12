@@ -16,6 +16,7 @@ class FakeRequest:
         self.body = io.BytesIO()
         self.wfile = self.body
         self.error = None
+        self.connection = object()
 
     def send_response(self, status):
         self.status = status
@@ -214,9 +215,8 @@ def test_invalid_public_base_url_does_not_create_invitation(registry, base_url):
         assert db.execute("SELECT COUNT(*) FROM connect_invitations").fetchone()[0] == 0
 
 
-def redeem(registry, created, *, resolver, authorization="Bearer verified-client-token", payload_overrides=None):
+def redeem(registry, created, *, resolver, payload_overrides=None):
     request = FakeRequest()
-    request.headers = {"Authorization": authorization}
     payload = {
         "invitation_id": created.invitation_id,
         "invitation_token": created.token,
@@ -243,16 +243,16 @@ def test_client_redemption_fails_closed_when_verified_auth_is_not_configured(reg
     assert registry.pending_for_owner(owner_id="owner-1") == ()
 
 
-def test_client_redemption_requires_bearer_credential_before_resolver(registry):
+def test_client_redemption_passes_only_direct_tls_connection_to_resolver(registry):
     created = registry.create(owner_id="owner-1", scopes={"connect.tools.read"})
     seen = []
     request = redeem(
         registry, created,
-        resolver=lambda token: seen.append(token) or VerifiedClientIdentity("client-1", "Verified Client"),
-        authorization="",
+        resolver=lambda connection: seen.append(connection) or VerifiedClientIdentity("client-1", "Verified Client"),
     )
-    assert request.status == 401
-    assert seen == []
+    assert request.status == 202
+    assert len(seen) == 1
+    assert seen[0] is request.connection
 
 
 def test_client_redemption_uses_only_server_verified_client_identity(registry):
@@ -260,7 +260,7 @@ def test_client_redemption_uses_only_server_verified_client_identity(registry):
     seen = []
     request = redeem(
         registry, created,
-        resolver=lambda token: seen.append(token) or VerifiedClientIdentity("registered-client-7", "Trusted AI Connector"),
+        resolver=lambda connection: seen.append(connection) or VerifiedClientIdentity("registered-client-7", "Trusted AI Connector"),
         payload_overrides={"client_id": "attacker-controlled", "client_name": "Fake Client"},
     )
     assert request.status == 400
@@ -275,7 +275,7 @@ def test_client_redemption_creates_owner_request_from_verified_identity(registry
         resolver=lambda token: seen.append(token) or VerifiedClientIdentity("registered-client-7", "Trusted AI Connector"),
     )
     assert request.status == 202
-    assert seen == ["verified-client-token"]
+    assert seen == [request.connection]
     body = decode(request)
     assert body["status"] == "pending"
     assert body["owner_inbox"] == "available"
@@ -291,7 +291,7 @@ def test_client_redemption_rejects_invitation_id_token_mismatch(registry):
     import uuid
     request = redeem(
         registry, created,
-        resolver=lambda _token: VerifiedClientIdentity("registered-client-7", "Trusted AI Connector"),
+        resolver=lambda _connection: VerifiedClientIdentity("registered-client-7", "Trusted AI Connector"),
         payload_overrides={"invitation_id": str(uuid.uuid4())},
     )
     assert request.status == 404
@@ -312,7 +312,7 @@ def test_client_redemption_does_not_expose_token_or_bearer_in_response(registry)
 
 def test_client_redemption_rejects_unverified_resolver_result(registry):
     created = registry.create(owner_id="owner-1", scopes={"connect.tools.read"})
-    request = redeem(registry, created, resolver=lambda _token: {"client_id": "spoofed"})
+    request = redeem(registry, created, resolver=lambda _connection: {"client_id": "spoofed"})
     assert request.status == 401
     assert registry.pending_for_owner(owner_id="owner-1") == ()
 
@@ -320,7 +320,7 @@ def test_client_redemption_rejects_unverified_resolver_result(registry):
 def test_client_redemption_rejects_resolver_failure_without_leaking_details(registry):
     created = registry.create(owner_id="owner-1", scopes={"connect.tools.read"})
 
-    def failed(_token):
+    def failed(_connection):
         raise RuntimeError("private verifier internals")
 
     request = redeem(registry, created, resolver=failed)
@@ -330,7 +330,7 @@ def test_client_redemption_rejects_resolver_failure_without_leaking_details(regi
 
 def test_client_redemption_is_single_use_and_replay_is_denied(registry):
     created = registry.create(owner_id="owner-1", scopes={"connect.tools.read"})
-    resolver = lambda _token: VerifiedClientIdentity("registered-client-7", "Trusted AI Connector")
+    resolver = lambda _connection: VerifiedClientIdentity("registered-client-7", "Trusted AI Connector")
     first = redeem(registry, created, resolver=resolver)
     second = redeem(registry, created, resolver=resolver)
     assert first.status == 202
