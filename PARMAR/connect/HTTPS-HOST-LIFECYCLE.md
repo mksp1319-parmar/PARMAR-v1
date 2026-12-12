@@ -71,3 +71,8 @@ The recovery validation report now includes a schema inventory sourced from the 
 ## CONNECT-91 deterministic and signed recovery reports
 
 `serialize_recovery_validation_report(report)` emits canonical sorted-key UTF-8 JSON and rejects unvalidated reports or unsafe restore flags. `sign_recovery_validation_report(report, key, key_id)` wraps the canonical report with a SHA-256 digest and HMAC-SHA256 signature; `verify_signed_recovery_validation_report(envelope, key, expected_key_id)` checks the exact envelope shape, report schema, digest, key ID, and signature using constant-time comparisons. The caller retains and protects the HMAC key independently. This provides integrity/authenticity under a shared secret, not public-key non-repudiation or an independent external timestamp. Signing a report does not perform restore or authorize production startup.
+
+
+## CONNECT-92 recovery report retention registry
+
+The SQLite recovery-report registry retains only reports that pass caller-key HMAC verification. Each retained entry stores the signed envelope, its canonical report digest, key ID, timestamp, previous record hash, and record hash. Re-inserting the same report digest is idempotent. Registry verification checks ordered hash-chain continuity, canonical report digest, envelope shape, key-ID consistency, and signature encoding; it does not re-verify HMAC without the caller-supplied key. Listing returns metadata only and omits report bodies. This local chain is tamper-evident, not immutable: protect the database and periodically anchor its head independently. No retention expiry, automatic deletion, network delivery, or restore is performed.
