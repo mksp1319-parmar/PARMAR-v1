@@ -221,6 +221,39 @@ class SQLiteInvitationRegistry(InvitationRegistry):
         except sqlite3.DatabaseError:
             raise
 
+    @staticmethod
+    def database_backup_evidence(backup_path: str | Path) -> dict[str, object]:
+        """Return non-secret integrity evidence for a validated backup artifact."""
+        path = Path(backup_path).expanduser()
+        SQLiteInvitationRegistry.validate_database_backup(path)
+        digest = hashlib.sha256()
+        with path.open("rb") as stream:
+            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                digest.update(chunk)
+        uri = path.resolve().as_uri() + "?mode=ro"
+        with sqlite3.connect(uri, uri=True, timeout=10.0) as db:
+            schema_version = int(db.execute("PRAGMA user_version").fetchone()[0])
+            application_id = int(db.execute("PRAGMA application_id").fetchone()[0])
+            tables = tuple(sorted(
+                row[0] for row in db.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
+                ).fetchall()
+            ))
+        file_stat = path.stat()
+        return {
+            "format": "parmar-connect-sqlite-backup-v1",
+            "sha256": digest.hexdigest(),
+            "size_bytes": file_stat.st_size,
+            "created_at": datetime.fromtimestamp(
+                file_stat.st_mtime, tz=timezone.utc
+            ).isoformat(),
+            "schema_version": schema_version,
+            "application_id": application_id,
+            "tables": tables,
+            "integrity": "ok",
+            "foreign_keys": "ok",
+        }
+
     def backup_database(self, destination: str | Path) -> Path:
         """Create a consistent SQLite snapshot; never overwrite an existing path."""
         target = Path(destination).expanduser()
