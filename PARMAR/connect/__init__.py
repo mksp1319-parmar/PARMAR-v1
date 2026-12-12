@@ -7,6 +7,7 @@ from .client_auth import (
 )
 from .discovery import OAuthDiscovery, OAuthDiscoveryDocument, OAuthDiscoveryError
 from .http import HTTPResponse, StreamableHTTPTransport
+from .external_http import ConnectExternalHTTPAdapter
 from .invitation_links import build_invitation_url, extract_invitation_token_from_fragment
 from .invitations import (
     ConnectionRequest,
@@ -68,6 +69,7 @@ __all__ = [
     "ClientCompatibilityError",
     "ClientCompatibilityRegistry",
     "ConnectionRequest",
+    "ConnectExternalHTTPAdapter",
     "CreatedInvitation",
     "HTTPResponse",
     "InvitationAlreadyUsed",
