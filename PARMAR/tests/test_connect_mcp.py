@@ -18,6 +18,11 @@ def authorized():
     return AuthorizationContext(
         subject="verified-client-1",
         scopes=frozenset({"connect.tools.read"}),
+        owner_id="owner-1",
+        client_id="verified-client-1",
+        issuer="https://parmar.example",
+        resource="https://parmar.example/mcp",
+        expires_at=__import__("datetime").datetime(2027, 1, 1, tzinfo=__import__("datetime").timezone.utc),
     )
 
 
@@ -69,7 +74,7 @@ def test_tool_calls_require_server_verified_authentication(server, tool_name):
 def test_tool_calls_require_read_only_scope(server):
     response = server.handle(
         rpc("tools/call", params={"name": "parmar.get_status", "arguments": {}}),
-        authorization=AuthorizationContext("verified-client-1", frozenset({"profile.read"})),
+        authorization=AuthorizationContext("verified-client-1", frozenset({"profile.read"}), "owner-1", "verified-client-1", "https://parmar.example", "https://parmar.example/mcp", __import__("datetime").datetime(2027, 1, 1, tzinfo=__import__("datetime").timezone.utc)),
     )
     assert response["result"]["structuredContent"]["code"] == "AUTHORIZATION_DENIED"
 
@@ -133,4 +138,4 @@ def test_initialize_requires_object_client_info(server):
 
 def test_authorization_context_rejects_untrusted_scope_container():
     with pytest.raises(TypeError):
-        AuthorizationContext("client", {"connect.tools.read"})
+        AuthorizationContext("client", {"connect.tools.read"}, "owner", "client", "https://parmar.example", "https://parmar.example/mcp", __import__("datetime").datetime(2027, 1, 1, tzinfo=__import__("datetime").timezone.utc))
