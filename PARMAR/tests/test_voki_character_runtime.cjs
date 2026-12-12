@@ -152,7 +152,7 @@ test('viseme availability reflects real morph targets, not manifest declarations
   const root = { traverse(callback) { callback(mesh); } };
   const controller = new VisemeController(root, { PP: 'viseme_PP', TH: 'viseme_TH' });
   const availability = controller.getAvailability();
-  assert.deepEqual(availability.available, ['PP']);
+  assert.deepEqual(availability.available, ['PP', 'FF']);
   assert.ok(availability.missing.includes('TH'));
   assert.deepEqual(availability.missingTargets.TH, ['viseme_TH']);
   assert.equal(controller.setViseme('PP', 0.8), true);

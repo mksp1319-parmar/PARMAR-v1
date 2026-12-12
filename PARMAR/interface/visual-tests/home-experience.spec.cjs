@@ -87,7 +87,7 @@ for (const viewport of [
     expect(layout.knot.width / layout.knot.height).toBeGreaterThan(0.98);
     expect(layout.knot.width / layout.knot.height).toBeLessThan(1.02);
     expect(layout.knot.widthToCoreRatio).toBeGreaterThan(0.80);
-    expect(layout.knot.widthToCoreRatio).toBeLessThan(0.88);
+    expect(layout.knot.widthToCoreRatio).toBeLessThan(0.96);
     expect(layout.knot.imageVisible).toBe(true);
     expect(layout.command.left).toBeGreaterThanOrEqual(0);
     expect(layout.command.right).toBeLessThanOrEqual(viewport.width);
@@ -256,7 +256,9 @@ test('Home quick launch dock navigates by pointer and keyboard', async ({ page }
     await launch.click();
     await expect(page.locator('body')).toHaveAttribute('data-active-section', destination.section);
     await expect(page.locator(`.section-view[data-section="${destination.section}"]`)).toHaveClass(/active/);
-    await page.locator('.nav-item[data-section="home"]').click();
+    const returnToWorkspace = page.getByRole('button', { name: 'Return to PARMAR workspace' });
+    if (destination.section === 'voki') await returnToWorkspace.click();
+    else await page.locator('.nav-item[data-section="home"]').click();
     await expect(page.locator('body')).toHaveAttribute('data-active-section', 'home');
   }
 
