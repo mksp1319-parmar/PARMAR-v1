@@ -1,3 +1,5 @@
+import base64
+import hashlib
 import json
 from urllib.parse import urlencode
 import pytest
@@ -9,6 +11,18 @@ from PARMAR.connect.oauth import OAuthClientRegistration, OAuthClientRegistry
 from PARMAR.connect.oauth_http import OAuthAuthorizationHTTPHandler, OAuthTokenHTTPHandler
 from PARMAR.connect.sqlite_invitations import SQLiteInvitationRegistry
 from PARMAR.connect.tokens import OAuthTokenEndpoint
+
+VERIFIER = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
+CHALLENGE = base64.urlsafe_b64encode(hashlib.sha256(VERIFIER.encode()).digest()).rstrip(b"=").decode()
+AUTH_PARAMS = {
+    "response_type": "code",
+    "client_id": "test-client",
+    "redirect_uri": "https://client.example/callback",
+    "scope": "connect.tools.read",
+    "state": "state-value-with-adequate-entropy",
+    "code_challenge": CHALLENGE,
+    "code_challenge_method": "S256",
+}
 
 ISSUER = "https://parmar.example"
 RESOURCE = "https://parmar.example/mcp"
@@ -158,8 +172,7 @@ def test_authorization_endpoint_uses_only_trusted_host_context(tmp_path):
         authorization_handler=authorization_handler,
         authorization_context_resolver=resolve_host_context,
     )
-    from PARMAR.tests.test_connect_oauth_http import AUTH_PARAMS
-    from urllib.parse import urlencode, urlsplit, parse_qs
+    from urllib.parse import urlsplit, parse_qs
     response = adapter.handle(
         "GET", "/oauth/authorize", b"", {},
         query_string=urlencode(AUTH_PARAMS),
