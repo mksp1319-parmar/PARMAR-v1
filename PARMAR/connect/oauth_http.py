@@ -48,6 +48,11 @@ class OAuthAuthorizationHTTPHandler:
         if type(registry) is not SQLiteInvitationRegistry or type(clients) is not OAuthClientRegistry:
             raise TypeError("Trusted SQLite storage and static OAuth clients are required.")
         parsed = urlsplit(authorization_endpoint) if isinstance(authorization_endpoint, str) else None
+        try:
+            if parsed is not None:
+                _ = parsed.port
+        except ValueError:
+            parsed = None
         if (
             parsed is None or parsed.scheme != "https" or not parsed.hostname
             or parsed.username is not None or parsed.password is not None
@@ -57,6 +62,38 @@ class OAuthAuthorizationHTTPHandler:
         self._registry = registry
         self._clients = clients
         self._endpoint = authorization_endpoint
+
+    def handle_query_string(
+        self,
+        query_string: str,
+        *,
+        owner_id: str | None,
+        approved_request_id: str | None,
+    ) -> HTTPResponse:
+        """Parse raw query data without accepting duplicate or malformed parameters."""
+        if not isinstance(query_string, str) or not query_string or len(query_string) > 8192:
+            return _response(400, {"error": "invalid_request"})
+        if re.search(r"%(?![0-9A-Fa-f]{2})", query_string):
+            return _response(400, {"error": "invalid_request"})
+        try:
+            pairs = parse_qsl(
+                query_string,
+                keep_blank_values=True,
+                strict_parsing=True,
+                encoding="utf-8",
+                errors="strict",
+                max_num_fields=16,
+            )
+            if not pairs or len({key for key, _ in pairs}) != len(pairs):
+                return _response(400, {"error": "invalid_request"})
+            params = dict(pairs)
+        except (UnicodeDecodeError, ValueError):
+            return _response(400, {"error": "invalid_request"})
+        return self.handle_get(
+            params,
+            owner_id=owner_id,
+            approved_request_id=approved_request_id,
+        )
 
     def handle_get(
         self,
