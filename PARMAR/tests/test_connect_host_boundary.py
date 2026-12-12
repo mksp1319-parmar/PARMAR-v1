@@ -137,7 +137,7 @@ def test_allows_horizontal_tab_in_optional_header_value():
     ],
 )
 def test_accepts_valid_http_host_authorities(host):
-    raw = f"GET / HTTP/1.1\\r\\nHost: {host}\\r\\n\\r\\n".encode("ascii")
+    raw = f"GET / HTTP/1.1\r\nHost: {host}\r\n\r\n".encode("ascii")
     request = read_bounded_http_request(BytesIO(raw))
     assert request.headers["host"] == host
 
@@ -163,6 +163,6 @@ def test_accepts_valid_http_host_authorities(host):
     ],
 )
 def test_rejects_malformed_http_host_authorities(host):
-    raw = f"GET / HTTP/1.1\\r\\nHost: {host}\\r\\n\\r\\n".encode("ascii")
+    raw = f"GET / HTTP/1.1\r\nHost: {host}\r\n\r\n".encode("ascii")
     with pytest.raises(ConnectHostProtocolError, match="Host authority"):
         read_bounded_http_request(BytesIO(raw))
