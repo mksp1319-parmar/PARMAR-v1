@@ -43,13 +43,16 @@ def _valid_redirect_uri(value: object) -> bool:
         return False
     if (
         parsed.scheme not in {"https", "http"}
+        or not parsed.netloc
         or not parsed.hostname
         or parsed.username is not None
         or parsed.password is not None
         or parsed.fragment
         or "*" in parsed.hostname
         or "#" in value
-        or any(ord(char) < 32 for char in value)
+        or "\\" in value
+        or any(char.isspace() or ord(char) < 32 or ord(char) == 127 for char in value)
+        or parsed.netloc.endswith(":")
     ):
         return False
     if parsed.scheme == "http":
