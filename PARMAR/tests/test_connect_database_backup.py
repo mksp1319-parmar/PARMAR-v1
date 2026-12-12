@@ -585,3 +585,49 @@ def test_checkpoint_delivery_expired_lease_rejects_stale_worker_ack(tmp_path):
     assert not worker.is_alive()
     assert first_results[0]["status"] == "stale_worker"
     assert registry.list_backup_key_audit_checkpoint_outbox()[0]["status"] == "acknowledged"
+
+
+def _make_checkpoint(registry, event_count, head_event_id, head_hash):
+    checkpoint = {
+        "format": "parmar-connect-backup-audit-checkpoint-v1",
+        "event_count": event_count,
+        "head_event_id": head_event_id,
+        "head_hash": head_hash,
+    }
+    checkpoint["checkpoint_sha256"] = hashlib.sha256(
+        registry._canonical_backup_key_checkpoint_payload(checkpoint)
+    ).hexdigest()
+    return checkpoint
+
+
+def test_checkpoint_progress_rejects_older_external_anchor(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    older = _make_checkpoint(registry, 2, 2, "a" * 64)
+    newer = _make_checkpoint(registry, 3, 3, "b" * 64)
+    with pytest.raises(sqlite3.DatabaseError, match="rollback detected"):
+        registry.verify_backup_key_audit_checkpoint_progress(older, newer)
+
+
+def test_checkpoint_progress_rejects_same_position_fork(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    trusted = _make_checkpoint(registry, 4, 4, "a" * 64)
+    forked = _make_checkpoint(registry, 4, 4, "b" * 64)
+    with pytest.raises(sqlite3.DatabaseError, match="fork detected"):
+        registry.verify_backup_key_audit_checkpoint_progress(forked, trusted)
+
+
+def test_checkpoint_progress_accepts_identical_and_newer_checkpoints(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    trusted = _make_checkpoint(registry, 2, 2, "a" * 64)
+    same = dict(trusted)
+    newer = _make_checkpoint(registry, 3, 5, "b" * 64)
+    assert registry.verify_backup_key_audit_checkpoint_progress(same, trusted)
+    assert registry.verify_backup_key_audit_checkpoint_progress(newer, trusted)
+
+
+def test_checkpoint_progress_rejects_invalid_digest(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    trusted = _make_checkpoint(registry, 2, 2, "a" * 64)
+    invalid = dict(trusted, checkpoint_sha256="0" * 64)
+    with pytest.raises(ValueError, match="digest mismatch"):
+        registry.verify_backup_key_audit_checkpoint_progress(invalid, trusted)
