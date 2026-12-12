@@ -676,8 +676,8 @@ def test_repeated_capacity_saturation_cycles_restore_all_host_resources(
         socket_timeout_seconds=3.0, max_connections=capacity,
     )
     request = (
-        b"GET /oauth/authorize?code=private HTTP/1.1\\r\\n"
-        b"Host: parmar.example\\r\\n\\r\\n"
+        b"GET /oauth/authorize?code=private HTTP/1.1\r\n"
+        b"Host: parmar.example\r\n\r\n"
     )
 
     for cycle in range(3):
@@ -743,7 +743,7 @@ def test_repeated_capacity_saturation_cycles_restore_all_host_resources(
         assert not failures
         assert len(responses) == capacity
         assert all(
-            response.startswith(b"HTTP/1.1 503 Service Unavailable\\r\\n")
+            response.startswith(b"HTTP/1.1 503 Service Unavailable\r\n")
             for response in responses
         )
         assert host._active_connections == 0
@@ -779,11 +779,11 @@ def test_logger_exception_does_not_break_connection_cleanup(
     server_side, client_side = socket.socketpair()
     response = _serve_tls_request(
         host, server_side, client_side,
-        b"GET /.well-known/oauth-authorization-server HTTP/1.1\\r\\n"
-        b"Host: parmar.example\\r\\nConnection: close\\r\\n\\r\\n",
+        b"GET /.well-known/oauth-authorization-server HTTP/1.1\r\n"
+        b"Host: parmar.example\r\nConnection: close\r\n\r\n",
         cert,
     )
-    assert response.startswith(b"HTTP/1.1 200 OK\\r\\n")
+    assert response.startswith(b"HTTP/1.1 200 OK\r\n")
     assert host._active_connections == 0
     assert host._slots.acquire(blocking=False)
     host._slots.release()
