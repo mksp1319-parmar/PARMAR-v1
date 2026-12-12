@@ -103,7 +103,7 @@ def read_bounded_http_request(stream: BinaryIO) -> BoundedHTTPRequest:
         raise ConnectHostProtocolError("HTTP body is too large.", status_code=413)
     body_length = int(raw_length)
     if body_length > MAX_CONNECT_BODY_BYTES:
-        raise ConnectHostProtocolError("HTTP body is too large.")
+        raise ConnectHostProtocolError("HTTP body is too large.", status_code=413)
     body = stream.read(body_length)
     if not isinstance(body, bytes) or len(body) != body_length:
         raise ConnectHostProtocolError("Incomplete HTTP request body.")
@@ -117,10 +117,10 @@ def read_bounded_http_request(stream: BinaryIO) -> BoundedHTTPRequest:
 
 
 def safe_connect_log_fields(request: BoundedHTTPRequest, status: int) -> dict[str, object]:
-    """Return a deliberately small log record; never include query or credentials."""
+    """Return a minimal log record without user-controlled paths or credentials."""
     return {
         "method": request.method,
-        "path": request.path,
+        "route": "external-connect",
         "status": int(status),
         "body_bytes": len(request.body),
     }
