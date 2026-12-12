@@ -50,14 +50,14 @@ test('Unicode word boundaries are accepted without crashing unsupported phoneme 
   assert.equal(phonemeAtSpeechBoundary('नमस्ते', 0, 'hi-IN'), null);
 });
 
-test('desktop speech presentation prefers talk animation and falls back to look', () => {
+test('desktop speech presentation keeps talk animation when runtime returns true', () => {
   const root = { dataset: {}, querySelector: () => null, setAttribute: () => {} };
   const presentation = new VOKKIAvatarPresentation({ root });
   const calls = [];
   presentation.runtime3D = {
     playAnimation(intent) {
       calls.push(intent);
-      return { played: intent === 'look' };
+      return intent === 'talk';
     },
     setPhoneme(phoneme, intensity, durationMs) {
       calls.push({ phoneme, intensity, durationMs });
@@ -68,12 +68,26 @@ test('desktop speech presentation prefers talk animation and falls back to look'
   assert.equal(presentation.setSpeechState('SPEAKING', 0, 'think'), true);
   assert.deepEqual(calls, [
     'talk',
-    'look',
     { phoneme: 'TH', intensity: 0.72, durationMs: 95 },
   ]);
   calls.length = 0;
   assert.equal(presentation.setSpeechState('ENDED'), true);
   assert.deepEqual(calls, [{ clear: 110 }, 'idle']);
+});
+
+test('desktop speech presentation falls back to look when talk animation is unavailable', () => {
+  const root = { dataset: {}, querySelector: () => null, setAttribute: () => {} };
+  const presentation = new VOKKIAvatarPresentation({ root });
+  const calls = [];
+  presentation.runtime3D = {
+    playAnimation(intent) {
+      calls.push(intent);
+      return false;
+    },
+    clearViseme(durationMs) { calls.push({ clear: durationMs }); },
+  };
+  assert.equal(presentation.setSpeechState('SPEAKING'), true);
+  assert.deepEqual(calls, ['talk', 'look', { clear: 80 }]);
 });
 
 test('non-English speech keeps talk animation but does not guess English phonemes', () => {
