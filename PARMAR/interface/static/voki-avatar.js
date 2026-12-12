@@ -274,6 +274,7 @@
   return {
     DEFAULT_VOKKI_IDENTITY,
     VOKKIAvatarPresentation,
+    phonemeAtSpeechBoundary,
     lifecycleExpressions,
   };
 });
