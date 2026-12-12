@@ -111,18 +111,33 @@ class ConnectHTTPSHost:
                 payload = response.body
                 response_headers = dict(response.headers)
             self._write_response(tls_socket, status, response_headers, payload)
-        except (ConnectHostProtocolError, TimeoutError, socket.timeout, ssl.SSLError, PermissionError, OSError, ValueError):
+        except ConnectHostProtocolError as exc:
+            status = exc.status_code
             if tls_socket is not None:
                 try:
                     self._write_response(
-                        tls_socket, 400,
+                        tls_socket, status,
                         {"Content-Type": "application/json; charset=utf-8"},
                         b'{"error":"invalid_request"}',
                     )
                 except OSError:
                     pass
             # Do not expose exception strings or credential-bearing request data.
+        except (TimeoutError, socket.timeout):
+            status = 408
+            if tls_socket is not None:
+                try:
+                    self._write_response(
+                        tls_socket, 408,
+                        {"Content-Type": "application/json; charset=utf-8"},
+                        b'{"error":"request_timeout"}',
+                    )
+                except OSError:
+                    pass
+        except (ssl.SSLError, PermissionError, OSError, ValueError):
+            status = 400
         except Exception:
+            status = 500
             if tls_socket is not None:
                 try:
                     self._write_response(
@@ -163,8 +178,10 @@ class ConnectHTTPSHost:
         reason = {
             200: "OK", 202: "Accepted", 302: "Found", 400: "Bad Request",
             401: "Unauthorized", 403: "Forbidden", 404: "Not Found",
+            408: "Request Timeout", 413: "Content Too Large",
+            431: "Request Header Fields Too Large",
             405: "Method Not Allowed", 406: "Not Acceptable",
-            413: "Content Too Large", 415: "Unsupported Media Type",
+            415: "Unsupported Media Type",
             500: "Internal Server Error", 503: "Service Unavailable",
         }.get(status, "Response")
         safe_headers = {
