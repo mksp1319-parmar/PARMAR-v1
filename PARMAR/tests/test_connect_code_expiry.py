@@ -10,6 +10,7 @@ from PARMAR.connect.oauth import (
     OAuthClientRegistry,
 )
 from PARMAR.connect.sqlite_invitations import (
+    AuthorizationCodeAlreadyIssued,
     AuthorizationCodeError,
     SQLiteInvitationRegistry,
 )
@@ -84,7 +85,7 @@ def test_expired_issued_code_does_not_block_reissue(approved_grant):
             "SELECT code_digest, status FROM connect_oauth_codes ORDER BY created_at, code_id"
         ).fetchall()
     assert [row["status"] for row in rows] == ["expired", "issued"]
-    assert all(row["code_digest"] not in {first, second} for row in rows)
+    assert [row["code_digest"] for row in rows] == [\n        hashlib.sha256(first.encode("ascii")).hexdigest(),\n        hashlib.sha256(second.encode("ascii")).hexdigest(),\n    ]
 
 
 def test_expired_code_cannot_be_redeemed_after_reissue(approved_grant):
@@ -136,7 +137,7 @@ def test_unexpired_issued_code_still_prevents_second_active_code(approved_grant)
         ttl_seconds=120,
         now=NOW,
     )
-    with pytest.raises(Exception):
+    with pytest.raises(AuthorizationCodeAlreadyIssued):
         registry.issue_authorization_code(
             owner_id="owner-1",
             request_id=request_id,
