@@ -874,26 +874,48 @@ def test_response_write_disconnect_still_releases_connection_resources(
     server_context.minimum_version = ssl.TLSVersion.TLSv1_2
     server_context.load_cert_chain(str(cert), str(key))
     logs = []
+    write_attempted = threading.Event()
     host = make_host(
         tmp_path, tls_context=server_context,
         logger=logs.append, max_connections=1,
     )
 
     def broken_writer(_connection, _status, _headers, _body):
+        write_attempted.set()
         raise BrokenPipeError("simulated peer disconnect during response write")
 
-    # Deterministically exercise the same OSError path as a TLS peer that
-    # disconnects while sendall() is writing the response.
+    # Deterministically exercise the same OSError path as TLS sendall() failure.
     host._write_response = broken_writer
     server_side, client_side = socket.socketpair()
-    response = _serve_tls_request(
-        host, server_side, client_side,
-        b"GET /.well-known/oauth-authorization-server HTTP/1.1\r\n"
-        b"Host: parmar.example\r\nConnection: close\r\n\r\n",
-        cert,
-    )
+    failures = []
 
-    assert response == b""
+    def serve():
+        try:
+            host.handle_connection(server_side)
+        except Exception as exc:
+            failures.append(exc)
+
+    worker = threading.Thread(target=serve, daemon=True)
+    worker.start()
+    client_context = ssl.create_default_context(
+        ssl.Purpose.SERVER_AUTH, cafile=str(cert)
+    )
+    client_context.check_hostname = True
+    client_context.minimum_version = ssl.TLSVersion.TLSv1_2
+    tls_client = client_context.wrap_socket(
+        client_side, server_hostname="localhost"
+    )
+    tls_client.sendall(
+        b"GET /.well-known/oauth-authorization-server HTTP/1.1\\r\\n"
+        b"Host: parmar.example\\r\\nConnection: close\\r\\n\\r\\n"
+    )
+    # The peer disappears while the server is preparing its response.
+    tls_client.close()
+    assert write_attempted.wait(timeout=3)
+    worker.join(timeout=5)
+
+    assert not worker.is_alive()
+    assert not failures
     assert host._active_connections == 0
     assert host._slots.acquire(blocking=False)
     host._slots.release()
@@ -907,10 +929,10 @@ def test_response_write_disconnect_still_releases_connection_resources(
     followup_server, followup_client = socket.socketpair()
     followup = _serve_tls_request(
         host, followup_server, followup_client,
-        b"GET /.well-known/oauth-authorization-server HTTP/1.1\r\n"
-        b"Host: parmar.example\r\nConnection: close\r\n\r\n",
+        b"GET /.well-known/oauth-authorization-server HTTP/1.1\\r\\n"
+        b"Host: parmar.example\\r\\nConnection: close\\r\\n\\r\\n",
         cert,
     )
-    assert followup.startswith(b"HTTP/1.1 200 OK\r\n")
+    assert followup.startswith(b"HTTP/1.1 200 OK\\r\\n")
     assert host._active_connections == 0
     assert host.shutdown(wait=True, timeout=0) is True
