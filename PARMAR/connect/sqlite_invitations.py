@@ -398,6 +398,65 @@ class SQLiteInvitationRegistry(InvitationRegistry):
             raise sqlite3.DatabaseError("CONNECT backup audit checkpoint head mismatch.")
         return True
 
+    @staticmethod
+    def _canonical_signed_backup_key_checkpoint_payload(checkpoint: dict[str, object], key_id: str) -> bytes:
+        return json.dumps(
+            {"format": "parmar-connect-signed-backup-audit-checkpoint-v1", "key_id": key_id, "checkpoint": checkpoint},
+            sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False,
+        ).encode("ascii")
+
+    def sign_backup_key_audit_checkpoint(self, key: bytes, key_id: str) -> dict[str, object]:
+        """Create an HMAC-authenticated checkpoint for independent custody."""
+        if not isinstance(key, bytes) or len(key) < 32:
+            raise ValueError("CONNECT backup checkpoint signing key must be at least 32 bytes.")
+        key_id = self._backup_key_id(key_id)
+        checkpoint = self.create_backup_key_audit_checkpoint()
+        signature = hmac.new(key, self._canonical_signed_backup_key_checkpoint_payload(checkpoint, key_id), hashlib.sha256).hexdigest()
+        return {"format": "parmar-connect-signed-backup-audit-checkpoint-v1", "key_id": key_id, "checkpoint": checkpoint, "signature": signature}
+
+    def verify_signed_backup_key_audit_checkpoint(self, signed_checkpoint: dict[str, object], key: bytes, expected_key_id: str) -> dict[str, object]:
+        """Authenticate an external checkpoint before it is used as a trust anchor."""
+        if not isinstance(key, bytes) or len(key) < 32:
+            raise ValueError("CONNECT backup checkpoint verification key must be at least 32 bytes.")
+        expected_key_id = self._backup_key_id(expected_key_id)
+        required = {"format", "key_id", "checkpoint", "signature"}
+        if not isinstance(signed_checkpoint, dict) or set(signed_checkpoint) != required:
+            raise ValueError("CONNECT signed backup checkpoint shape is invalid.")
+        if signed_checkpoint["format"] != "parmar-connect-signed-backup-audit-checkpoint-v1":
+            raise ValueError("CONNECT signed backup checkpoint format is unsupported.")
+        key_id = self._backup_key_id(signed_checkpoint["key_id"])
+        if not hmac.compare_digest(key_id, expected_key_id):
+            raise ValueError("CONNECT backup checkpoint key ID mismatch.")
+        checkpoint = signed_checkpoint["checkpoint"]
+        if not isinstance(checkpoint, dict):
+            raise ValueError("CONNECT signed backup checkpoint payload is invalid.")
+        self.verify_backup_key_audit_checkpoint_shape(checkpoint)
+        signature = signed_checkpoint["signature"]
+        if not isinstance(signature, str) or len(signature) != 64 or any(ch not in "0123456789abcdef" for ch in signature):
+            raise ValueError("CONNECT backup checkpoint signature is invalid.")
+        expected = hmac.new(key, self._canonical_signed_backup_key_checkpoint_payload(checkpoint, key_id), hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(signature, expected):
+            raise ValueError("CONNECT backup checkpoint signature mismatch.")
+        return dict(checkpoint)
+
+    def verify_backup_key_audit_checkpoint_shape(self, checkpoint: dict[str, object]) -> bool:
+        """Validate checkpoint structure and digest without requiring a local chain."""
+        required = {"format", "event_count", "head_event_id", "head_hash", "checkpoint_sha256"}
+        if not isinstance(checkpoint, dict) or set(checkpoint) != required:
+            raise ValueError("CONNECT backup audit checkpoint shape is invalid.")
+        if checkpoint["format"] != "parmar-connect-backup-audit-checkpoint-v1":
+            raise ValueError("CONNECT backup audit checkpoint format is unsupported.")
+        count, head_id = checkpoint["event_count"], checkpoint["head_event_id"]
+        head_hash, digest = checkpoint["head_hash"], checkpoint["checkpoint_sha256"]
+        if (type(count) is not int or count < 0 or type(head_id) is not int or head_id < 0 or
+            not isinstance(head_hash, str) or len(head_hash) != 64 or any(ch not in "0123456789abcdef" for ch in head_hash) or
+            not isinstance(digest, str) or len(digest) != 64 or any(ch not in "0123456789abcdef" for ch in digest) or
+            (count == 0 and (head_id != 0 or head_hash != "0" * 64)) or (count > 0 and head_id == 0)):
+            raise ValueError("CONNECT backup audit checkpoint fields are invalid.")
+        expected = hashlib.sha256(self._canonical_backup_key_checkpoint_payload(checkpoint)).hexdigest()
+        if not hmac.compare_digest(digest, expected):
+            raise ValueError("CONNECT backup audit checkpoint digest mismatch.")
+        return True
     def verify_backup_key_audit_checkpoint_progress(
         self, candidate: dict[str, object], trusted: dict[str, object]
     ) -> bool:
