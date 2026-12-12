@@ -383,9 +383,35 @@
 
   class VisemeController extends MorphTargetController {
     constructor(root, mappings = {}) {
-      super(root, mappings);
+      // Generated GLBs carry their morph names in glTF targetNames. Discover
+      // the standard speech shapes from the loaded model when a manifest has
+      // not yet declared an explicit mapping for that viseme.
+      const resolvedMappings = { ...mappings };
+      root?.traverse?.((object) => {
+        const dictionary = object?.morphTargetDictionary;
+        if (!dictionary) return;
+        for (const name of VISEMES) {
+          const targetName = `viseme_${name}`;
+          if (
+            !Object.prototype.hasOwnProperty.call(resolvedMappings, name)
+            && Number.isInteger(dictionary[targetName])
+          ) {
+            resolvedMappings[name] = targetName;
+          }
+        }
+      });
+      super(root, resolvedMappings);
       this.currentViseme = null;
-      this.visemeKeys = new Set(Object.keys(mappings));
+      this.visemeKeys = new Set(Object.keys(resolvedMappings));
+    }
+
+    getAvailability() {
+      const available = VISEMES.filter((name) => this.visemeKeys.has(name));
+      return Object.freeze({
+        available,
+        missing: VISEMES.filter((name) => !this.visemeKeys.has(name)),
+        complete: available.length === VISEMES.length,
+      });
     }
 
     setViseme(name, intensity = 1) {
