@@ -637,4 +637,13 @@ def test_concurrent_connections_and_shutdown_race_drain_all_slots(
         for response in responses
     )
     assert shutdown_results == [True, True]
+    assert host._active_connections == 0
+    # Every configured semaphore slot must have been returned exactly once.
+    acquired_slots = sum(
+        1 for _ in range(connection_count)
+        if host._slots.acquire(blocking=False)
+    )
+    assert acquired_slots == connection_count
+    for _ in range(acquired_slots):
+        host._slots.release()
     assert host.shutdown(wait=True, timeout=0) is True
