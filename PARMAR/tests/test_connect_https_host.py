@@ -391,7 +391,7 @@ def test_client_disconnect_releases_connection_slot_and_host_remains_usable(
     assert response.startswith(b"HTTP/1.1 200 OK\r\n")
 
 @pytestmark_tls
-def test_authorization_resolver_failure_returns_500_and_releases_connection_slot(
+def test_repeated_authorization_resolver_failures_release_connection_accounting(
     tmp_path, server_certificate,
 ):
     cert, key = server_certificate
@@ -409,26 +409,33 @@ def test_authorization_resolver_failure_returns_500_and_releases_connection_slot
         owner_context_resolver=broken_resolver,
         socket_timeout_seconds=1.0, max_connections=1,
     )
-    server_side, client_side = socket.socketpair()
-    response = _serve_tls_request(
-        host, server_side, client_side,
-        b"GET /oauth/authorize?code=must-not-leak HTTP/1.1\r\n"
-        b"Host: parmar.example\r\n\r\n",
-        cert,
-    )
-    assert response.startswith(b"HTTP/1.1 500 Internal Server Error\r\n")
-    assert b"private resolver detail" not in response
-    assert len(resolver_calls) == 1
+    for attempt in range(3):
+        server_side, client_side = socket.socketpair()
+        response = _serve_tls_request(
+            host, server_side, client_side,
+            b"GET /oauth/authorize?code=must-not-leak HTTP/1.1\\r\\n"
+            b"Host: parmar.example\\r\\n\\r\\n",
+            cert,
+        )
+        assert response.startswith(b"HTTP/1.1 500 Internal Server Error\\r\\n")
+        assert b"private resolver detail" not in response
+        assert host._active_connections == 0
+        assert len(resolver_calls) == attempt + 1
 
-    # A second request succeeding proves the exception path released the only slot.
+        # The only semaphore slot must be reusable after every exception.
+        assert host._slots.acquire(blocking=False)
+        host._slots.release()
+
+    # A normal request after repeated failures proves the host remains usable.
     followup_server, followup_client = socket.socketpair()
     followup = _serve_tls_request(
         host, followup_server, followup_client,
-        b"GET /.well-known/oauth-authorization-server HTTP/1.1\r\n"
-        b"Host: parmar.example\r\nConnection: close\r\n\r\n",
+        b"GET /.well-known/oauth-authorization-server HTTP/1.1\\r\\n"
+        b"Host: parmar.example\\r\\nConnection: close\\r\\n\\r\\n",
         cert,
     )
-    assert followup.startswith(b"HTTP/1.1 200 OK\r\n")
+    assert followup.startswith(b"HTTP/1.1 200 OK\\r\\n")
+    assert host._active_connections == 0
 
 @pytestmark_tls
 def test_shutdown_stops_new_connections_and_waits_for_active_request(
