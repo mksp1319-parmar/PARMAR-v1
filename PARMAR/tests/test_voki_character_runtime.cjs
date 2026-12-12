@@ -137,6 +137,20 @@ test('morph controllers drive only mapped face, gaze, and viseme targets', () =>
   assert.equal(mesh.morphTargetInfluences[4], 0);
 });
 
+test('viseme controller discovers standard speech targets from a loaded GLB without manifest mappings', () => {
+  const names = ['sil', 'PP', 'FF', 'TH', 'DD', 'kk', 'CH', 'SS', 'nn', 'RR', 'aa', 'E', 'I', 'O', 'U'];
+  const mesh = {
+    morphTargetDictionary: Object.fromEntries(names.map((name, index) => [`viseme_${name}`, index])),
+    morphTargetInfluences: names.map(() => 0),
+  };
+  const model = { traverse: (callback) => callback(mesh) };
+  const viseme = new VisemeController(model, {});
+  assert.equal(viseme.getAvailability().complete, true);
+  assert.deepEqual(viseme.getAvailability().available, names);
+  assert.equal(viseme.setViseme('TH', 0.7), true);
+  assert.equal(mesh.morphTargetInfluences[3], 0.7);
+});
+
 test('animation controller cross-fades only clips present in the loaded model', () => {
   const played = [];
   const mixer = {
