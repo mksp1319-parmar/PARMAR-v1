@@ -75,6 +75,44 @@
     return DEFAULT_VOKKI_IDENTITY;
   }
 
+  function phonemeAtSpeechBoundary(text, offset, language = 'en-US') {
+    if (typeof text !== 'string' || !Number.isInteger(offset) || offset < 0 || offset >= text.length) return null;
+    const locale = typeof language === 'string' ? language.trim().toLowerCase() : '';
+    if (locale !== 'en' && !locale.startsWith('en-')) return null;
+
+    const isLetter = (character) => /[\\p{L}\\p{M}]/u.test(character || '');
+    let index = offset;
+    while (index < text.length && !isLetter(text[index])) index += 1;
+    if (index >= text.length) return null;
+    let end = index;
+    while (end < text.length && isLetter(text[end])) end += 1;
+    const word = text.slice(index, end).toLowerCase();
+    if (!/^[a-z]+$/.test(word)) return null;
+
+    const starts = [
+      [/^(?:tch)/, 'CH'], [/^(?:th)/, 'TH'], [/^(?:ch)/, 'CH'],
+      [/^(?:sh)/, 'SH'], [/^(?:ph)/, 'F'], [/^(?:ng)/, 'NG'],
+      [/^(?:j)/, 'JH'], [/^(?:ge|gi|gy)/, 'JH'],
+      [/^(?:c(?=[eiy]))/, 'S'], [/^(?:g(?=[eiy]))/, 'JH'],
+      [/^(?:qu)/, 'K'], [/^(?:ck|k|c|q)/, 'K'],
+      [/^(?:b)/, 'B'], [/^(?:d)/, 'D'], [/^(?:f|v)/, 'F'],
+      [/^(?:h)/, 'HH'], [/^(?:l)/, 'L'], [/^(?:m)/, 'M'],
+      [/^(?:n)/, 'N'], [/^(?:p)/, 'P'], [/^(?:r)/, 'R'],
+      [/^(?:s|x)/, 'S'], [/^(?:t)/, 'T'], [/^(?:w)/, 'W'],
+      [/^(?:y)/, 'Y'], [/^(?:z)/, 'Z'],
+      [/^(?:ee|ea)/, 'IY'], [/^(?:oo)/, 'UW'],
+      [/^(?:ou|ow)/, 'AW'], [/^(?:ai|ay)/, 'EY'],
+      [/^(?:oi|oy)/, 'OY'], [/^(?:er|ir|ur)/, 'ER'],
+      [/^(?:ar)/, 'AA'], [/^(?:or)/, 'AO'],
+      [/^(?:a)/, 'AE'], [/^(?:e)/, 'EH'], [/^(?:i)/, 'IH'],
+      [/^(?:o)/, 'AA'], [/^(?:u)/, 'AH'],
+    ];
+    for (const [pattern, phoneme] of starts) {
+      if (pattern.test(word)) return phoneme;
+    }
+    return null;
+  }
+
   class VOKKIAvatarPresentation {
     constructor({
       root: element,
@@ -206,6 +244,25 @@
       this.root.setAttribute('aria-label', `VOKKI visual identity, ${expression.replaceAll('-', ' ')}`);
       this.runtime3D?.setExpression(expression);
       return expression;
+    }
+
+    setSpeechState(state, boundary = null, text = '', language = 'en-US') {
+      const speechState = typeof state === 'string' ? state.toUpperCase() : 'IDLE';
+      if (speechState === 'SPEAKING') {
+        const talk = this.runtime3D?.playAnimation?.('talk');
+        if (!talk?.played) this.runtime3D?.playAnimation?.('look');
+        if (typeof text === 'string' && Number.isInteger(boundary)) {
+          const phoneme = phonemeAtSpeechBoundary(text, boundary, language);
+          if (phoneme) return this.runtime3D?.setPhoneme?.(phoneme, 0.72, 95) ?? false;
+        }
+        return Boolean(this.runtime3D);
+      }
+      if (speechState === 'ENDED' || speechState === 'IDLE' || speechState === 'CANCELLED' || speechState === 'ERROR') {
+        this.runtime3D?.clearViseme?.(110);
+        this.runtime3D?.playAnimation?.('idle');
+        return Boolean(this.runtime3D);
+      }
+      return false;
     }
 
     dispose() {
