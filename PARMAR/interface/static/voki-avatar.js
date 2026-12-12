@@ -78,9 +78,33 @@
   function phonemeAtSpeechBoundary(text, offset, language = 'en-US') {
     if (typeof text !== 'string' || !Number.isInteger(offset) || offset < 0 || offset >= text.length) return null;
     const locale = typeof language === 'string' ? language.trim().toLowerCase() : '';
+    const hasDevanagari = /[\\u0900-\\u097F]/u.test(text);
+    if (hasDevanagari) {
+      const devanagariVisemes = new Map([
+        ['अ', 'AA'], ['आ', 'AA'], ['ा', 'AA'],
+        ['इ', 'IH'], ['ई', 'IY'], ['ि', 'IH'], ['ी', 'IY'],
+        ['उ', 'UH'], ['ऊ', 'UW'], ['ु', 'UH'], ['ू', 'UW'],
+        ['ऋ', 'ER'], ['ृ', 'ER'],
+        ['ए', 'EH'], ['ऐ', 'EY'], ['े', 'EH'], ['ै', 'EY'],
+        ['ओ', 'OW'], ['औ', 'AW'], ['ो', 'OW'], ['ौ', 'AW'],
+        ['क', 'K'], ['ख', 'K'], ['ग', 'G'], ['घ', 'G'], ['ङ', 'NG'],
+        ['च', 'CH'], ['छ', 'CH'], ['ज', 'JH'], ['झ', 'JH'], ['ञ', 'N'],
+        ['ट', 'T'], ['ठ', 'T'], ['ड', 'D'], ['ढ', 'D'], ['ण', 'N'],
+        ['त', 'T'], ['थ', 'T'], ['द', 'D'], ['ध', 'D'], ['न', 'N'],
+        ['प', 'P'], ['फ', 'F'], ['ब', 'B'], ['भ', 'B'], ['म', 'M'],
+        ['य', 'Y'], ['र', 'R'], ['ल', 'L'], ['व', 'V'],
+        ['श', 'SH'], ['ष', 'SH'], ['स', 'S'], ['ह', 'HH'],
+      ]);
+      let index = offset;
+      while (index < text.length && !/[\\p{L}\\p{M}]/u.test(text[index])) index += 1;
+      while (index < text.length && /\\p{M}/u.test(text[index])) index += 1;
+      const character = text[index];
+      const phoneme = devanagariVisemes.get(character);
+      return phoneme || null;
+    }
     if (locale !== 'en' && !locale.startsWith('en-')) return null;
 
-    const isLetter = (character) => /[\p{L}\p{M}]/u.test(character || '');
+    const isLetter = (character) => /[\\p{L}\\p{M}]/u.test(character || '');
     let index = offset;
     while (index < text.length && !isLetter(text[index])) index += 1;
     if (index >= text.length) return null;

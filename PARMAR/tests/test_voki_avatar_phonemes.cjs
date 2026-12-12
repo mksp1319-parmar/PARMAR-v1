@@ -44,10 +44,20 @@ test('word-boundary phoneme mapper handles soft c and g and rejects invalid inpu
   assert.equal(phonemeAtSpeechBoundary(null, 0), null);
 });
 
-test('Unicode word boundaries are accepted without crashing unsupported phoneme sets', () => {
-  assert.equal(phonemeAtSpeechBoundary('नमस्ते', 0), null);
+test('Hindi Devanagari speech boundaries map to supported mouth phonemes', () => {
+  const cases = [
+    ['नमस्ते', 'N'], ['भारत', 'B'], ['कमल', 'K'],
+    ['शुभ', 'SH'], ['फूल', 'F'], ['मेरा', 'M'],
+    ['आकाश', 'AA'], ['इधर', 'IH'], ['ऊपर', 'UW'],
+  ];
+  for (const [word, expected] of cases) {
+    assert.equal(phonemeAtSpeechBoundary(word, 0, 'hi-IN'), expected, word);
+  }
+  assert.equal(phonemeAtSpeechBoundary('  भारत', 0, 'hi-IN'), 'B');
+});
+
+test('unsupported non-English Latin phoneme sets remain safely unmapped', () => {
   assert.equal(phonemeAtSpeechBoundary('bonjour', 0, 'fr-FR'), null);
-  assert.equal(phonemeAtSpeechBoundary('नमस्ते', 0, 'hi-IN'), null);
 });
 
 test('desktop speech presentation keeps talk animation when runtime returns true', () => {
