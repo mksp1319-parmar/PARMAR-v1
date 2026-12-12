@@ -163,7 +163,7 @@ def test_real_mutual_tls_handshake_rejects_certificate_from_untrusted_ca(tmp_pat
          "/CN=Untrusted Test CA", "-days", "2", "-sha256")
     rogue_cert, rogue_key = _issue_certificate(
         tmp_path, "rogue-client", rogue_ca_cert, rogue_ca_key,
-        "extendedKeyUsage=clientAuth\\n",
+        "extendedKeyUsage=clientAuth\n",
     )
     store = SQLiteMTLSClientRegistry(tmp_path / "private" / "mtls.sqlite3")
     result, failure = _handshake_and_resolve(certificates, store, (rogue_cert, rogue_key))
