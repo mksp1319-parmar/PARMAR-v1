@@ -96,6 +96,24 @@ def test_client_registration_rejects_remote_http_redirects_and_wildcards():
         OAuthClientRegistration("bad-wildcard", ("https://*.example/callback",), ALLOWED_SCOPES)
 
 
+@pytest.mark.parametrize("redirect_uri", [
+    "https://client.example:/callback",
+    "https://client.example\\\\@attacker.example/callback",
+    "https://client.example/callback\\\\..\\\\evil",
+    "https://client.example/call back",
+    "https://client.example/callback\\t",
+    "https://client.example/callback\\x7f",
+    "https://client.example/callback#fragment",
+    "https://user:pass@client.example/callback",
+    "https://client.example:99999/callback",
+])
+def test_client_registration_rejects_ambiguous_or_unsafe_redirect_uri_syntax(redirect_uri):
+    with pytest.raises(ValueError):
+        OAuthClientRegistration(
+            "unsafe-client", (redirect_uri,), frozenset({"connect.tools.read"})
+        )
+
+
 def test_loopback_http_redirect_is_permitted_for_native_public_clients():
     client = OAuthClientRegistration(
         "native-client",
