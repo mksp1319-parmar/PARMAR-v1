@@ -397,3 +397,16 @@ boundaries remain unchanged.
 - \`publish()\` returns only after a matching remote receipt is confirmed. If delivery is temporarily unavailable, it raises a pending result while preserving the checkpoint in the outbox. A caller-controlled scheduler/operator must invoke \`deliver_pending()\` when retry times arrive; this stage does not create a background worker or timer.
 
 Tests use a deterministic fake transport only. No live HTTP request, production remote store, vendor account, endpoint, credential, scheduler, alerting integration, or operator dashboard is configured. The remote API must independently implement durable monotonic writes and idempotency. The injected transport must be security-reviewed before deployment; merely passing \`allow_redirects=False\` to an untrusted transport is not a proof that redirects or unsafe network destinations are blocked. Runtime NO-GO, explicit human approval, read-only MCP scope, and the ₹0/no-paid-fallback policy remain unchanged.
+
+
+## CONNECT-36 — Hardened HTTPS transport and retry scheduler hook
+
+PARMAR/connect/remote_audit.py now includes StandardLibraryHTTPSAuditTransport and RemoteAuditRetryScheduler.
+
+- The standard-library transport uses Python's default certificate-verifying TLS context, sends the original hostname as TLS SNI/certificate-validation name, resolves DNS before connecting, pins the selected resolved address for the socket, and rejects any DNS answer that is not globally routable. It does not use environment-configured HTTP proxies.
+- Only HTTPS GET/PUT are supported. Redirect following must remain disabled; the transport rejects redirect opt-in. Requests use bounded timeouts and response reads stop at the configured byte limit plus one byte, so oversized responses fail closed.
+- DNS pinning closes the ordinary resolve-then-connect rebinding gap for the selected address. This public-IP policy intentionally excludes private-network and local test endpoints; a production deployment must still apply outbound firewall/egress allowlists and monitor DNS and certificate changes.
+- RemoteAuditRetryScheduler.run_once() is a host-invoked, bounded batch hook. It reports checked/delivered/pending/failed counts and an optional health result. It does not create a daemon, thread, timer, cron job, or hidden network activity. A host scheduler must explicitly invoke it and provide operational alerting.
+- Tests use mocked DNS and fake HTTP transports. No real remote endpoint, cloud vendor, credential, or production scheduler has been provisioned.
+
+CI on the prior CONNECT-35 revision failed: the workflow reported 63 failures and 8 errors across the existing CONNECT suite, including SQLite invitation registry, mTLS handshake, and audit-checkpoint tests. This is not a passing baseline and must be triaged before declaring CONNECT CI green. The failure list includes tests outside the new remote-audit module; do not attribute the entire failure set to CONNECT-35/36 without per-test isolation. Runtime NO-GO and explicit human approval remain unchanged.
