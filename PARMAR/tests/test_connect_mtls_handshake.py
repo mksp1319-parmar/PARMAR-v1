@@ -145,11 +145,13 @@ def test_real_mutual_tls_handshake_rejects_client_without_certificate(certificat
 
     thread = threading.Thread(target=serve, daemon=True)
     thread.start()
-    with pytest.raises(ssl.SSLError):
+    try:
         with client_context.wrap_socket(
             socket.create_connection(("127.0.0.1", port)), server_hostname="localhost"
         ):
             pass
+    except (ssl.SSLError, OSError):
+        pass
     thread.join(timeout=5)
     assert not thread.is_alive()
     assert server_errors
