@@ -1,4 +1,4 @@
-# CONNECT HTTPS host lifecycle (CONNECT-50)
+# CONNECT HTTPS host lifecycle (CONNECT-52)
 
 Status: opt-in host class implemented; not started or mounted by PARMAR.
 
@@ -9,13 +9,14 @@ Status: opt-in host class implemented; not started or mounted by PARMAR.
 - Performs a server-side TLS handshake using an explicitly supplied server `SSLContext`.
 - Applies a bounded socket timeout before handshake and during request/response I/O.
 - Enforces a bounded concurrent-connection semaphore (configured maximum 1–128).
+- Provides an idempotent graceful `shutdown(wait=True, timeout=None)` lifecycle: stops new accepted sockets, optionally waits for in-flight requests to drain, and returns `False` when a bounded wait expires without cancelling active requests. The embedding process remains responsible for closing its listener.
 - Parses exactly one HTTP/1.x origin-form request using the CONNECT-46 parser.
 - Resolves owner-session context only for the configured OAuth authorization path, using an injected host-owned resolver. The request headers and forwarded identity are not passed to that resolver.
 - Dispatches through `ConnectExternalHTTPAdapter`, writes a `Connection: close` response, and closes the socket.
 - Emits only a fixed route label in logs; raw request paths, query strings, authorization headers, and bodies are excluded. Logger failures do not change request authorization.
 - Rejects already TLS-wrapped input sockets to prevent accidental double wrapping.
 - Validates outbound response header names and values, drops duplicate/reserved/invalid headers, and owns framing headers (`Content-Length`, `Connection`, and `Transfer-Encoding`).
-- Includes OpenSSL-backed TLS integration tests for certificate-verified discovery dispatch, server-owned authorization context resolution, request timeout responses, connection-capacity rejection, client disconnects during TLS handshake / before request / during a partial body, and post-failure connection-slot reuse, resolver-exception sanitization with connection-slot reuse, plus response-header and log-redaction tests. Unexpected resolver failures return a generic 500 response; exception details and authorization query values are not returned.
+- Includes OpenSSL-backed TLS integration tests for certificate-verified discovery dispatch, server-owned authorization context resolution, request timeout responses, connection-capacity rejection, client disconnects during TLS handshake / before request / during a partial body, and post-failure connection-slot reuse, resolver-exception sanitization with connection-slot reuse, graceful shutdown/drain behavior, and response-header and log-redaction tests. Unexpected resolver failures return a generic 500 response; exception details and authorization query values are not returned.
 
 Parser failures map to bounded HTTP statuses (400, 408, 413, 431). TLS/transport errors fail closed. No exception details, query strings, authorization headers, request bodies, invitation secrets, or OAuth codes are logged.
 
