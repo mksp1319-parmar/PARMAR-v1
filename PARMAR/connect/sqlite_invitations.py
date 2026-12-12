@@ -274,6 +274,113 @@ class SQLiteInvitationRegistry(InvitationRegistry):
         ]
 
     @staticmethod
+    def _canonical_backup_key_checkpoint_payload(checkpoint: dict[str, object]) -> bytes:
+        payload = {
+            "format": checkpoint["format"],
+            "event_count": checkpoint["event_count"],
+            "head_event_id": checkpoint["head_event_id"],
+            "head_hash": checkpoint["head_hash"],
+        }
+        return json.dumps(
+            payload, sort_keys=True, separators=(",", ":"),
+            ensure_ascii=True, allow_nan=False,
+        ).encode("ascii")
+
+    def create_backup_key_audit_checkpoint(self) -> dict[str, object]:
+        """Export a digest-protected head checkpoint for independent retention."""
+        self.verify_backup_key_audit_chain()
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT COUNT(*) AS event_count, "
+                "COALESCE(MAX(event_id), 0) AS head_event_id "
+                "FROM connect_backup_key_events"
+            ).fetchone()
+            head = db.execute(
+                "SELECT event_hash FROM connect_backup_key_events "
+                "ORDER BY event_id DESC LIMIT 1"
+            ).fetchone()
+        checkpoint: dict[str, object] = {
+            "format": "parmar-connect-backup-audit-checkpoint-v1",
+            "event_count": int(row["event_count"]),
+            "head_event_id": int(row["head_event_id"]),
+            "head_hash": str(head["event_hash"]) if head else "0" * 64,
+        }
+        checkpoint["checkpoint_sha256"] = hashlib.sha256(
+            self._canonical_backup_key_checkpoint_payload(checkpoint)
+        ).hexdigest()
+        return checkpoint
+
+    def verify_backup_key_audit_checkpoint(
+        self, checkpoint: dict[str, object]
+    ) -> bool:
+        """Verify a locally retained audit prefix against an external checkpoint.
+
+        Store the returned checkpoint outside this database in an independently
+        controlled system. The digest detects corruption; external custody is
+        what makes the checkpoint an independent trust anchor.
+        """
+        required = {
+            "format", "event_count", "head_event_id", "head_hash",
+            "checkpoint_sha256",
+        }
+        if not isinstance(checkpoint, dict) or set(checkpoint) != required:
+            raise ValueError("CONNECT backup audit checkpoint shape is invalid.")
+        if checkpoint["format"] != "parmar-connect-backup-audit-checkpoint-v1":
+            raise ValueError("CONNECT backup audit checkpoint format is unsupported.")
+        count = checkpoint["event_count"]
+        head_id = checkpoint["head_event_id"]
+        head_hash = checkpoint["head_hash"]
+        digest = checkpoint["checkpoint_sha256"]
+        if (
+            type(count) is not int or count < 0
+            or type(head_id) is not int or head_id < 0
+            or not isinstance(head_hash, str) or len(head_hash) != 64
+            or any(char not in "0123456789abcdef" for char in head_hash)
+            or not isinstance(digest, str) or len(digest) != 64
+            or any(char not in "0123456789abcdef" for char in digest)
+            or (count == 0 and (head_id != 0 or head_hash != "0" * 64))
+            or (count > 0 and head_id == 0)
+        ):
+            raise ValueError("CONNECT backup audit checkpoint fields are invalid.")
+        expected_digest = hashlib.sha256(
+            self._canonical_backup_key_checkpoint_payload(checkpoint)
+        ).hexdigest()
+        if not hmac.compare_digest(digest, expected_digest):
+            raise ValueError("CONNECT backup audit checkpoint digest mismatch.")
+
+        with self._connect() as db:
+            rows = db.execute(
+                "SELECT event_id, event_type, key_id, occurred_at, details_json, "
+                "previous_hash, event_hash FROM connect_backup_key_events "
+                "ORDER BY event_id LIMIT ?", (count,)
+            ).fetchall()
+        if len(rows) != count:
+            raise sqlite3.DatabaseError("CONNECT backup audit checkpoint prefix is missing.")
+        previous_hash = "0" * 64
+        for row in rows:
+            event = {
+                "event_type": row["event_type"], "key_id": row["key_id"],
+                "occurred_at": row["occurred_at"], "details_json": row["details_json"],
+                "previous_hash": row["previous_hash"],
+            }
+            calculated = hashlib.sha256(
+                json.dumps(event, sort_keys=True, separators=(",", ":")).encode("ascii")
+            ).hexdigest()
+            if row["previous_hash"] != previous_hash or not hmac.compare_digest(
+                row["event_hash"], calculated
+            ):
+                raise sqlite3.DatabaseError("CONNECT backup audit checkpoint chain mismatch.")
+            previous_hash = row["event_hash"]
+        if count == 0:
+            return True
+        if (
+            int(rows[-1]["event_id"]) != head_id
+            or not hmac.compare_digest(previous_hash, head_hash)
+        ):
+            raise sqlite3.DatabaseError("CONNECT backup audit checkpoint head mismatch.")
+        return True
+
+    @staticmethod
     def _backup_key_id(key_id: str) -> str:
         if (
             not isinstance(key_id, str)
