@@ -330,20 +330,36 @@
       this.values = new Map();
     }
 
+    hasTarget(targetName) {
+      return this.meshes.some((mesh) => Number.isInteger(mesh.morphTargetDictionary[targetName]));
+    }
+
+    getAvailability() {
+      const available = [];
+      const missing = {};
+      for (const [key, targetNames] of Object.entries(this.mappings)) {
+        const absent = targetNames.filter((targetName) => !this.hasTarget(targetName));
+        if (absent.length) missing[key] = absent;
+        else available.push(key);
+      }
+      return Object.freeze({
+        available: Object.freeze(available),
+        missing: Object.freeze(missing),
+        complete: available.length === Object.keys(this.mappings).length,
+      });
+    }
+
     set(key, weight) {
       const targetNames = this.mappings[key];
-      if (!targetNames) return false;
+      if (!targetNames || targetNames.some((targetName) => !this.hasTarget(targetName))) return false;
       const normalizedWeight = Math.max(0, Math.min(1, Number(weight)));
       if (!Number.isFinite(normalizedWeight)) throw new TypeError('Morph weight must be a finite number.');
+      // Validate every target before mutating any mesh so partial face updates cannot occur.
       for (const targetName of targetNames) {
-        let found = false;
         for (const mesh of this.meshes) {
           const index = mesh.morphTargetDictionary[targetName];
-          if (index === undefined) continue;
-          mesh.morphTargetInfluences[index] = normalizedWeight;
-          found = true;
+          if (Number.isInteger(index)) mesh.morphTargetInfluences[index] = normalizedWeight;
         }
-        if (!found) return false;
       }
       this.values.set(key, normalizedWeight);
       return true;
@@ -363,16 +379,33 @@
       this.currentExpression = null;
     }
 
+    getAvailability() {
+      const base = super.getAvailability();
+      const group = (keys) => ({
+        available: Object.freeze(base.available.filter((key) => keys.has(key))),
+        missing: Object.freeze(Object.fromEntries(
+          Object.entries(base.missing).filter(([key]) => keys.has(key)),
+        )),
+      });
+      return Object.freeze({
+        expressions: Object.freeze(group(this.expressionKeys)),
+        gaze: Object.freeze(group(this.gazeKeys)),
+      });
+    }
+
     setExpression(name, intensity = 1) {
-      for (const key of this.expressionKeys) this.set(key, 0);
       if (name === 'neutral' || name === 'unavailable' || name === null) {
+        for (const key of this.expressionKeys) this.set(key, 0);
         this.currentExpression = name;
         return true;
       }
       if (!this.expressionKeys.has(name)) return false;
-      const applied = this.set(name, intensity);
-      if (applied) this.currentExpression = name;
-      return applied;
+      if (!this.set(name, intensity)) return false;
+      for (const key of this.expressionKeys) {
+        if (key !== name) this.set(key, 0);
+      }
+      this.currentExpression = name;
+      return true;
     }
 
     setGaze(direction, intensity = 1) {
@@ -406,10 +439,18 @@
     }
 
     getAvailability() {
-      const available = VISEMES.filter((name) => this.visemeKeys.has(name));
+      const available = VISEMES.filter((name) => this.visemeKeys.has(name) && this.hasTarget(
+        this.mappings[name][0],
+      ));
+      const missing = VISEMES.filter((name) => !available.includes(name));
+      const missingTargets = Object.freeze(Object.fromEntries(missing.map((name) => [
+        name,
+        (this.mappings[name] || []).filter((targetName) => !this.hasTarget(targetName)),
+      ])));
       return Object.freeze({
-        available,
-        missing: VISEMES.filter((name) => !this.visemeKeys.has(name)),
+        available: Object.freeze(available),
+        missing: Object.freeze(missing),
+        missingTargets,
         complete: available.length === VISEMES.length,
       });
     }

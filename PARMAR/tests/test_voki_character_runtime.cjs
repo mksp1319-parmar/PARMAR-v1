@@ -107,6 +107,41 @@ test('unloading during an in-flight load disposes the late model and prevents sc
   assert.equal(manager.states.get('riven'), 'UNLOADED');
 });
 
+test('morph controller reports missing targets and never partially mutates an incomplete mapping', () => {
+  const mesh = {
+    morphTargetDictionary: { smileLeft: 0, blink: 1 },
+    morphTargetInfluences: [0, 0],
+  };
+  const root = { traverse(callback) { callback(mesh); } };
+  const controller = new ExpressionController(root, {
+    expressions: { smile: ['smileLeft', 'smileRight'] },
+    gaze: { blink: 'blink' },
+  });
+  const availability = controller.getAvailability();
+  assert.deepEqual(availability.expressions.available, []);
+  assert.deepEqual(availability.expressions.missing, { smile: ['smileRight'] });
+  assert.deepEqual(availability.gaze.available, ['blink']);
+  assert.equal(controller.setExpression('smile', 0.8), false);
+  assert.deepEqual(mesh.morphTargetInfluences, [0, 0]);
+  assert.equal(controller.setGaze('blink'), true);
+  assert.deepEqual(mesh.morphTargetInfluences, [0, 1]);
+});
+
+test('viseme availability reflects real morph targets, not manifest declarations alone', () => {
+  const mesh = {
+    morphTargetDictionary: { viseme_PP: 0, viseme_FF: 1 },
+    morphTargetInfluences: [0, 0],
+  };
+  const root = { traverse(callback) { callback(mesh); } };
+  const controller = new VisemeController(root, { PP: 'viseme_PP', TH: 'viseme_TH' });
+  const availability = controller.getAvailability();
+  assert.deepEqual(availability.available, ['PP']);
+  assert.ok(availability.missing.includes('TH'));
+  assert.deepEqual(availability.missingTargets.TH, ['viseme_TH']);
+  assert.equal(controller.setViseme('TH', 0.7), false);
+  assert.deepEqual(mesh.morphTargetInfluences, [0, 0]);
+});
+
 test('morph controllers drive only mapped face, gaze, and viseme targets', () => {
   const targets = ['mouthSmileLeft', 'mouthSmileRight', 'look_left', 'blink_left', 'viseme_PP'];
   const mesh = {
