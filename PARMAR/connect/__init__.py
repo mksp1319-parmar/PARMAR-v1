@@ -35,6 +35,9 @@ from .remote_audit import (
     RemoteAuditDeliveryPending,
     RemoteAuditTransportError,
     RemoteHTTPResponse,
+    RemoteAuditRetryScheduler,
+    RemoteAuditSchedulerResult,
+    StandardLibraryHTTPSAuditTransport,
     RetryPolicy,
 )
 from .protocol import (
@@ -96,6 +99,9 @@ __all__ = [
     "RemoteAuditDeliveryPending",
     "RemoteAuditTransportError",
     "RemoteHTTPResponse",
+    "RemoteAuditRetryScheduler",
+    "RemoteAuditSchedulerResult",
+    "StandardLibraryHTTPSAuditTransport",
     "RetryPolicy",
     "ProtocolValidationError",
     "SQLiteAccessTokenResolver",
