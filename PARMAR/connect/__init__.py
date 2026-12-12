@@ -28,6 +28,15 @@ from .oauth import (
     validate_authorization_request,
     verify_pkce_s256,
 )
+from .remote_audit import (
+    AuditDeliveryRecord,
+    RemoteAuditAnchorStore,
+    RemoteAuditDeliveryFailed,
+    RemoteAuditDeliveryPending,
+    RemoteAuditTransportError,
+    RemoteHTTPResponse,
+    RetryPolicy,
+)
 from .protocol import (
     PROTOCOL_VERSION,
     ProtocolValidationError,
@@ -47,6 +56,7 @@ __all__ = [
     "AuditAnchor",
     "AuditAnchorStore",
     "AuditAnchorVerification",
+    "AuditDeliveryRecord",
     "AuthorizationContext",
     "AuthorizationCodeAlreadyIssued",
     "AuthorizationCodeError",
@@ -81,6 +91,12 @@ __all__ = [
     "PARMARMCPServer",
     "PROTOCOL_VERSION",
     "RedeemedAuthorizationCode",
+    "RemoteAuditAnchorStore",
+    "RemoteAuditDeliveryFailed",
+    "RemoteAuditDeliveryPending",
+    "RemoteAuditTransportError",
+    "RemoteHTTPResponse",
+    "RetryPolicy",
     "ProtocolValidationError",
     "SQLiteAccessTokenResolver",
     "SQLiteInvitationRegistry",
