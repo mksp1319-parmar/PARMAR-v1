@@ -6409,7 +6409,7 @@ function bindEvents() {
     void createAuthenticatedProfile(event);
   });
 
-  document.querySelectorAll('.nav-item, .sidebar-brand[data-section], .text-button[data-section], .text-button[data-action], .workspace-launch[data-section], .capability-button[data-section], .capability-button[data-action], .capability-menu [data-section], .composer-voki[data-section], .home-command-action[data-section], .home-command-action[data-action], .home-dashboard-card [data-section], .home-quote-card[data-section], .settings-workspace-link[data-section], .settings-workspace-link[data-action], .settings-integration-link[data-customize-category]').forEach((button) => {
+  document.querySelectorAll('.nav-item, .sidebar-brand[data-section], .home-reference-dock [data-section], .text-button[data-section], .text-button[data-action], .workspace-launch[data-section], .capability-button[data-section], .capability-button[data-action], .capability-menu [data-section], .composer-voki[data-section], .home-command-action[data-section], .home-command-action[data-action], .home-dashboard-card [data-section], .home-quote-card[data-section], .settings-workspace-link[data-section], .settings-workspace-link[data-action], .settings-integration-link[data-customize-category]').forEach((button) => {
     button.addEventListener('click', () => navigateWorkspaceAction(button));
   });
   dom.settingsLogoutBtn?.addEventListener('click', () => dom.logoutBtn?.click());

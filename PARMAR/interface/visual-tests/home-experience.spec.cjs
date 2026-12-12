@@ -63,7 +63,7 @@ for (const viewport of [
         knot: {
           left: knot.left, right: knot.right, top: knot.top, bottom: knot.bottom,
           width: knot.width, height: knot.height,
-          widthToCoreRatio: knot.width / core.width,
+          widthToCoreRatio: knotElement.offsetWidth / coreElement.offsetWidth,
           imageVisible: Boolean(knotImage && getComputedStyle(knotImage).display !== 'none' && knotImage.getBoundingClientRect().width > 0),
         },
         command: { left: command.left, right: command.right, width: command.width },

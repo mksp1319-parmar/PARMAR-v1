@@ -80,7 +80,7 @@
     const locale = typeof language === 'string' ? language.trim().toLowerCase() : '';
     if (locale !== 'en' && !locale.startsWith('en-')) return null;
 
-    const isLetter = (character) => /[\\p{L}\\p{M}]/u.test(character || '');
+    const isLetter = (character) => /[\p{L}\p{M}]/u.test(character || '');
     let index = offset;
     while (index < text.length && !isLetter(text[index])) index += 1;
     if (index >= text.length) return null;
