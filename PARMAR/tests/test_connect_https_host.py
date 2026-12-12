@@ -261,3 +261,69 @@ def test_real_tls_authorization_context_comes_from_host_resolver_not_headers(
     assert len(resolved) == 1
     assert resolved[0][0] is True
     assert resolved[0][1] in {"TLSv1.2", "TLSv1.3"}
+
+
+
+@pytestmark_tls
+def test_real_tls_request_timeout_returns_408(tmp_path, server_certificate):
+    cert, key = server_certificate
+    server_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    server_context.load_cert_chain(str(cert), str(key))
+    host = make_host(
+        tmp_path, tls_context=server_context, socket_timeout_seconds=0.2
+    )
+    server_side, client_side = socket.socketpair()
+    failures = []
+
+    def serve():
+        try:
+            host.handle_connection(server_side)
+        except Exception as exc:
+            failures.append(exc)
+
+    thread = threading.Thread(target=serve, daemon=True)
+    thread.start()
+    client_context = ssl.create_default_context(
+        ssl.Purpose.SERVER_AUTH, cafile=str(cert)
+    )
+    client_context.check_hostname = True
+    client_context.minimum_version = ssl.TLSVersion.TLSv1_2
+    with client_context.wrap_socket(client_side, server_hostname="localhost") as tls:
+        tls.sendall(b"GET / HTTP/1.1\\r\\nHost: parmar.example\\r\\n")
+        response = b""
+        while True:
+            chunk = tls.recv(4096)
+            if not chunk:
+                break
+            response += chunk
+    thread.join(timeout=5)
+    assert not thread.is_alive()
+    assert not failures
+    assert response.startswith(b"HTTP/1.1 408 Request Timeout\\r\\n")
+
+
+@pytestmark_tls
+def test_connection_limit_closes_excess_socket_without_waiting(tmp_path):
+    host = make_host(tmp_path, socket_timeout_seconds=0.3, max_connections=1)
+    first_server, first_client = socket.socketpair()
+    second_server, second_client = socket.socketpair()
+    failures = []
+
+    def serve_first():
+        try:
+            host.handle_connection(first_server)
+        except Exception as exc:
+            failures.append(exc)
+
+    thread = threading.Thread(target=serve_first, daemon=True)
+    thread.start()
+    try:
+        # The first connection owns the sole slot while blocked in TLS handshake.
+        host.handle_connection(second_server)
+        assert second_server.fileno() == -1
+    finally:
+        first_client.close()
+        second_client.close()
+        thread.join(timeout=5)
+    assert not thread.is_alive()
+    assert not failures
