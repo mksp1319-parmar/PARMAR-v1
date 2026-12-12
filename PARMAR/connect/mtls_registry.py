@@ -645,8 +645,8 @@ class SQLiteMTLSClientRegistry:
             raise ValueError("Audit anchor hash must be lowercase SHA-256 hex.")
         if not isinstance(anchor.source_id, str) or not anchor.source_id.strip() or len(anchor.source_id) > 200:
             raise ValueError("Audit anchor source identifier is invalid.")
-        if anchor.anchored_at.tzinfo is None or anchor.anchored_at.utcoffset() is None:
-            raise ValueError("Audit anchor timestamp must be timezone-aware.")
+        if not isinstance(anchor.anchored_at, datetime) or anchor.anchored_at.tzinfo is None or anchor.anchored_at.utcoffset() is None:
+            raise ValueError("Audit anchor timestamp must be a timezone-aware datetime.")
 
     def publish_audit_anchor(self, store: AuditAnchorStore, *, source_id: str,
                              now: datetime | None = None) -> AuditAnchor:
@@ -686,6 +686,16 @@ class SQLiteMTLSClientRegistry:
         if anchor is None:
             return AuditAnchorVerification(False, 0, 0, 0, "no_external_anchor")
         self._validate_anchor(anchor)
+        if not self.verify_audit_chain():
+            with self._connect() as db:
+                head = db.execute(
+                    "SELECT sequence FROM connect_mtls_audit ORDER BY sequence DESC LIMIT 1"
+                ).fetchone()
+            local_sequence = head["sequence"] if head else 0
+            return AuditAnchorVerification(
+                False, anchor.sequence, local_sequence,
+                max(0, local_sequence - anchor.sequence), "local_hash_chain_invalid"
+            )
         with self._connect() as db:
             head = db.execute(
                 "SELECT sequence FROM connect_mtls_audit ORDER BY sequence DESC LIMIT 1"
