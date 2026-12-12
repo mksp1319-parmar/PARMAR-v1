@@ -12,7 +12,7 @@ import socket
 import ssl
 from dataclasses import dataclass
 from typing import BinaryIO
-from urllib.parse import urlsplit
+from urllib.parse import unquote_to_bytes, urlsplit
 
 MAX_CONNECT_HEADER_BYTES = 16_384
 MAX_CONNECT_REQUEST_LINE_BYTES = 8_192
@@ -111,6 +111,22 @@ def read_bounded_http_request(stream: BinaryIO) -> BoundedHTTPRequest:
     parsed_target = urlsplit(target)
     if parsed_target.scheme or parsed_target.netloc or parsed_target.fragment:
         raise ConnectHostProtocolError("Invalid request target.")
+    if re.search(r"%(?![0-9A-Fa-f]{2})", target):
+        raise ConnectHostProtocolError("Malformed percent-encoding in request target.")
+    try:
+        decoded_path = unquote_to_bytes(parsed_target.path).decode("utf-8", errors="strict")
+    except UnicodeDecodeError as exc:
+        raise ConnectHostProtocolError("Request path is not valid UTF-8.") from exc
+    if (
+        "\\\\" in parsed_target.path
+        or "//" in parsed_target.path
+        or "\\\\" in decoded_path
+        or "//" in decoded_path
+        or re.search(r"%(?:2f|5c|2e)", parsed_target.path, re.IGNORECASE)
+        or any(ord(char) < 32 or ord(char) == 127 for char in decoded_path)
+        or any(segment in {".", ".."} for segment in decoded_path.split("/"))
+    ):
+        raise ConnectHostProtocolError("Ambiguous or non-canonical request path.")
 
     headers: dict[str, str] = {}
     consumed = len(line)
