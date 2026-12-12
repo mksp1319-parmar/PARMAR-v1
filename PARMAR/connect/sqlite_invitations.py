@@ -100,6 +100,15 @@ class SQLiteInvitationRegistry(InvitationRegistry):
         with self._connect() as db:
             db.execute("PRAGMA journal_mode = WAL")
             db.executescript("""
+                CREATE TABLE IF NOT EXISTS connect_backup_signing_keys (
+                    key_id TEXT PRIMARY KEY,
+                    status TEXT NOT NULL CHECK (status IN ('active', 'retired', 'revoked')),
+                    created_at TEXT NOT NULL,
+                    retired_at TEXT,
+                    revoked_at TEXT
+                );
+                CREATE UNIQUE INDEX IF NOT EXISTS idx_connect_backup_one_active_key
+                    ON connect_backup_signing_keys(status) WHERE status='active';
                 CREATE TABLE IF NOT EXISTS connect_invitations (
                     invitation_id TEXT PRIMARY KEY,
                     owner_id TEXT NOT NULL,
@@ -181,6 +190,136 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                 CREATE INDEX IF NOT EXISTS idx_connect_oauth_refresh_digest
                     ON connect_oauth_refresh_tokens(token_digest, status);
             """)
+
+    @staticmethod
+    def _backup_key_id(key_id: str) -> str:
+        if (
+            not isinstance(key_id, str)
+            or not key_id
+            or len(key_id) > 128
+            or any(ord(char) < 0x21 or ord(char) > 0x7e for char in key_id)
+        ):
+            raise ValueError("CONNECT backup signing key ID is invalid.")
+        return key_id
+
+    def register_backup_signing_key(
+        self, key_id: str, *, now: datetime | None = None
+    ) -> dict[str, str]:
+        """Register the sole active key ID; key material remains caller-owned."""
+        key_id = self._backup_key_id(key_id)
+        created_at = self._now(now).isoformat()
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            try:
+                existing = db.execute(
+                    "SELECT status FROM connect_backup_signing_keys WHERE key_id=?",
+                    (key_id,),
+                ).fetchone()
+                if existing is not None:
+                    raise ValueError("CONNECT backup signing key ID already exists.")
+                db.execute(
+                    "INSERT INTO connect_backup_signing_keys "
+                    "(key_id, status, created_at) VALUES (?, 'active', ?)",
+                    (key_id, created_at),
+                )
+                db.commit()
+            except Exception:
+                db.rollback()
+                raise
+        return {"key_id": key_id, "status": "active", "created_at": created_at}
+
+    def rotate_backup_signing_key(
+        self, new_key_id: str, *, now: datetime | None = None
+    ) -> dict[str, str]:
+        """Atomically retire the active key ID and register its replacement."""
+        new_key_id = self._backup_key_id(new_key_id)
+        timestamp = self._now(now).isoformat()
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            try:
+                if db.execute(
+                    "SELECT 1 FROM connect_backup_signing_keys WHERE key_id=?",
+                    (new_key_id,),
+                ).fetchone():
+                    raise ValueError("CONNECT backup signing key ID already exists.")
+                old = db.execute(
+                    "SELECT key_id FROM connect_backup_signing_keys WHERE status='active'"
+                ).fetchone()
+                if old is None:
+                    raise ValueError("No active CONNECT backup signing key to rotate.")
+                db.execute(
+                    "UPDATE connect_backup_signing_keys SET status='retired', retired_at=? "
+                    "WHERE key_id=? AND status='active'",
+                    (timestamp, old["key_id"]),
+                )
+                if db.execute("SELECT changes()").fetchone()[0] != 1:
+                    raise ValueError("Active CONNECT backup signing key changed during rotation.")
+                db.execute(
+                    "INSERT INTO connect_backup_signing_keys "
+                    "(key_id, status, created_at) VALUES (?, 'active', ?)",
+                    (new_key_id, timestamp),
+                )
+                db.commit()
+            except Exception:
+                db.rollback()
+                raise
+        return {
+            "retired_key_id": str(old["key_id"]),
+            "active_key_id": new_key_id,
+            "rotated_at": timestamp,
+        }
+
+    def revoke_backup_signing_key(
+        self, key_id: str, *, now: datetime | None = None
+    ) -> bool:
+        """Permanently revoke a registered key ID; never deletes its audit record."""
+        key_id = self._backup_key_id(key_id)
+        timestamp = self._now(now).isoformat()
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute(
+                "SELECT status FROM connect_backup_signing_keys WHERE key_id=?",
+                (key_id,),
+            ).fetchone()
+            if row is None:
+                db.rollback()
+                return False
+            if row["status"] == "revoked":
+                db.commit()
+                return True
+            db.execute(
+                "UPDATE connect_backup_signing_keys SET status='revoked', revoked_at=? "
+                "WHERE key_id=? AND status IN ('active', 'retired')",
+                (timestamp, key_id),
+            )
+            db.commit()
+        return True
+
+    def get_backup_signing_key_status(self, key_id: str) -> dict[str, str] | None:
+        """Return non-secret lifecycle metadata for a registered signing key."""
+        key_id = self._backup_key_id(key_id)
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT key_id, status, created_at, retired_at, revoked_at "
+                "FROM connect_backup_signing_keys WHERE key_id=?",
+                (key_id,),
+            ).fetchone()
+        return dict(row) if row is not None else None
+
+    def verify_historical_backup_manifest(
+        self, backup_path: str | Path, manifest: dict[str, object], key: bytes
+    ) -> bool:
+        """Verify with a registered active/retired key; revoked keys are rejected."""
+        if not isinstance(manifest, dict) or not isinstance(manifest.get("signature"), dict):
+            raise ValueError("CONNECT backup manifest is invalid.")
+        key_id = manifest["signature"].get("key_id")
+        key_id = self._backup_key_id(key_id)
+        record = self.get_backup_signing_key_status(key_id)
+        if record is None or record["status"] == "revoked":
+            raise ValueError("CONNECT backup signing key is unknown or revoked.")
+        return self.verify_signed_database_backup_manifest(
+            backup_path, manifest, key, key_id
+        )
 
     @staticmethod
     def validate_database_backup(backup_path: str | Path) -> None:
