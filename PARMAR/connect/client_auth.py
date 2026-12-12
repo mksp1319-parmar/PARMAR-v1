@@ -22,3 +22,66 @@ class VerifiedClientIdentity:
                 raise ValueError(f"Verified {field_name} is invalid.")
             if value != value.strip():
                 raise ValueError(f"Verified {field_name} must be normalized.")
+
+
+class MTLSClientRegistry:
+    """Immutable allowlist binding verified TLS client certificates to identities."""
+
+    def __init__(self, registrations: tuple[tuple[str, VerifiedClientIdentity], ...]) -> None:
+        import re
+        from types import MappingProxyType
+
+        if type(registrations) is not tuple:
+            raise TypeError("mTLS registrations must be supplied as a tuple.")
+        indexed: dict[str, VerifiedClientIdentity] = {}
+        for fingerprint, identity in registrations:
+            if (
+                not isinstance(fingerprint, str)
+                or not re.fullmatch(r"[0-9a-fA-F]{64}", fingerprint)
+                or type(identity) is not VerifiedClientIdentity
+            ):
+                raise ValueError("mTLS certificate registration is invalid.")
+            normalized = fingerprint.lower()
+            if normalized in indexed:
+                raise ValueError("Duplicate mTLS certificate fingerprint.")
+            indexed[normalized] = identity
+        self._registrations = MappingProxyType(indexed)
+
+    def resolve_fingerprint(self, fingerprint: str) -> VerifiedClientIdentity | None:
+        if not isinstance(fingerprint, str):
+            return None
+        return self._registrations.get(fingerprint.lower())
+
+
+class MutualTLSClientIdentityResolver:
+    """Resolve client identity only from a verified TLS peer certificate.
+
+    The HTTP server must terminate TLS directly, require client certificates,
+    and validate the chain against a deliberately configured client CA.
+    Forwarded certificate headers and bearer claims are never inspected.
+    """
+
+    def __init__(self, registry: MTLSClientRegistry) -> None:
+        import ssl
+
+        if type(registry) is not MTLSClientRegistry:
+            raise TypeError("A trusted static mTLS client registry is required.")
+        self._registry = registry
+        self._ssl = ssl
+
+    def __call__(self, connection: object) -> VerifiedClientIdentity:
+        if not isinstance(connection, self._ssl.SSLSocket):
+            raise PermissionError("A direct TLS client connection is required.")
+        if connection.context.verify_mode != self._ssl.CERT_REQUIRED:
+            raise PermissionError("TLS client certificate verification is not required.")
+        certificate = connection.getpeercert(binary_form=True)
+        metadata = connection.getpeercert()
+        if not isinstance(certificate, bytes) or not certificate or not metadata:
+            raise PermissionError("A verified TLS client certificate is required.")
+        import hashlib
+
+        fingerprint = hashlib.sha256(certificate).hexdigest()
+        identity = self._registry.resolve_fingerprint(fingerprint)
+        if identity is None:
+            raise PermissionError("TLS client certificate is not registered.")
+        return identity
