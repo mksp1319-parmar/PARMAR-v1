@@ -14,7 +14,8 @@ from .invitations import (
     InvalidInvitation,
 )
 from .mcp import AuthorizationContext, MCPProtocolError, PARMARMCPServer
-from .oauth_http import OAuthAuthorizationHTTPHandler, OAuthTokenHTTPHandler\nfrom .oauth import (
+from .oauth_http import OAuthAuthorizationHTTPHandler, OAuthTokenHTTPHandler
+from .oauth import (
     OAuthAuthorizationError,
     OAuthAuthorizationRequest,
     OAuthClientRegistration,
@@ -58,7 +59,9 @@ __all__ = [
     "OAuthAuthorizationRequest",
     "OAuthClientRegistration",
     "OAuthClientRegistry",
-    "OAuthAuthorizationHTTPHandler",\n    "OAuthTokenHTTPHandler",\n    "OAuthTokenEndpoint",
+    "OAuthAuthorizationHTTPHandler",
+    "OAuthTokenHTTPHandler",
+    "OAuthTokenEndpoint",
     "OAuthTokenEndpointResponse",
     "PARMARMCPServer",
     "PROTOCOL_VERSION",
