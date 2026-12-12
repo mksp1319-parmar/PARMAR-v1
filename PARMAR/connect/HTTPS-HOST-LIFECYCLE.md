@@ -1,0 +1,25 @@
+# CONNECT HTTPS host lifecycle (CONNECT-47)
+
+Status: opt-in host class implemented; not started or mounted by PARMAR.
+
+## What is implemented
+
+`ConnectHTTPSHost` accepts one already-accepted TCP socket at a time and:
+
+- Performs a server-side TLS handshake using an explicitly supplied server `SSLContext`.
+- Applies a bounded socket timeout before handshake and during request/response I/O.
+- Enforces a bounded concurrent-connection semaphore (configured maximum 1–128).
+- Parses exactly one HTTP/1.x origin-form request using the CONNECT-46 parser.
+- Resolves owner-session context only for the configured OAuth authorization path, using an injected host-owned resolver. The request headers and forwarded identity are not passed to that resolver.
+- Dispatches through `ConnectExternalHTTPAdapter`, writes a `Connection: close` response, and closes the socket.
+- Emits only the redacted safe log projection; logger failures do not change request authorization.
+
+Parser failures map to bounded HTTP statuses (400, 408, 413, 431). TLS/transport errors fail closed. No exception details, query strings, authorization headers, request bodies, invitation secrets, or OAuth codes are logged.
+
+## Embedding contract
+
+The host application must create and bind a dedicated listener separately from the browser UI server, configure its certificate and TLS policy, accept sockets, and call `handle_connection`. It must supply a resolver that revalidates a current authenticated PARMAR owner session and returns only server-owned authorization context. It must not use this host's MCP bearer authentication as a browser login or use browser cookies to authenticate MCP calls.
+
+## Not enabled
+
+No listener is created here. The existing startup NO-GO for external listener and production mode remains intact. The class is not wired into `futuristic_app.py`; there is no public endpoint, deployment, or claim of ChatGPT/Claude/Gemini interoperability from this commit. Before any activation, the embedding host still needs certificate lifecycle, network policy, rate limiting, operational monitoring, a real owner-session resolver, complete authorization review, and independent governance approval.
