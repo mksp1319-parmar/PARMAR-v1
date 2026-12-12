@@ -66,3 +66,8 @@ Recovery validation now requires the supported SQLite `user_version` (currently 
 ## CONNECT-90 recovery report completeness
 
 The recovery validation report now includes a schema inventory sourced from the signed backup manifest: SQLite `user_version`, `application_id`, and the complete non-internal table list. It also records the named recovery compatibility profile and explicit required-table/required-column validation results. The report's table inventory is covered by the backup manifest signature; a modified inventory fails manifest verification. The trusted audit checkpoint is verified against the backup's read-only audit rows, while the candidate checkpoint is checked against the current registry and may legitimately be newer than the backup snapshot. These are distinct facts and are labelled accordingly.
+
+
+## CONNECT-91 deterministic and signed recovery reports
+
+`serialize_recovery_validation_report(report)` emits canonical sorted-key UTF-8 JSON and rejects unvalidated reports or unsafe restore flags. `sign_recovery_validation_report(report, key, key_id)` wraps the canonical report with a SHA-256 digest and HMAC-SHA256 signature; `verify_signed_recovery_validation_report(envelope, key, expected_key_id)` checks the exact envelope shape, report schema, digest, key ID, and signature using constant-time comparisons. The caller retains and protects the HMAC key independently. This provides integrity/authenticity under a shared secret, not public-key non-repudiation or an independent external timestamp. Signing a report does not perform restore or authorize production startup.
