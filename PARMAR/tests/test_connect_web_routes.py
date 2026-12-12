@@ -298,7 +298,7 @@ def test_client_redemption_rejects_invitation_id_token_mismatch(registry):
     assert registry.pending_for_owner(owner_id="owner-1") == ()
 
 
-def test_client_redemption_does_not_expose_token_or_bearer_in_response(registry):
+def test_client_redemption_does_not_expose_invitation_secret_in_response(registry):
     created = registry.create(owner_id="owner-1", scopes={"connect.tools.read"})
     request = redeem(
         registry, created,
@@ -342,7 +342,7 @@ def test_client_redemption_cannot_escalate_requested_scopes(registry):
     created = registry.create(owner_id="owner-1", scopes={"connect.tools.read"})
     request = redeem(
         registry, created,
-        resolver=lambda _token: VerifiedClientIdentity("registered-client-7", "Trusted AI Connector"),
+        resolver=lambda _connection: VerifiedClientIdentity("registered-client-7", "Trusted AI Connector"),
         payload_overrides={"requested_scopes": ["connect.tools.read", "connect.tools.write"]},
     )
     assert request.status == 400
