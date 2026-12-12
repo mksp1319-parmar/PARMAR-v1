@@ -10,6 +10,7 @@ import json
 import os
 import sqlite3
 import stat
+import tempfile
 import hashlib
 import secrets
 from dataclasses import dataclass
@@ -244,6 +245,52 @@ class SQLiteInvitationRegistry(InvitationRegistry):
             except OSError:
                 pass
             raise
+
+    @staticmethod
+    def restore_database(backup_path: str | Path, destination: str | Path) -> Path:
+        """Restore a validated snapshot to a new path; never replace an active database."""
+        source = Path(backup_path).expanduser()
+        target = Path(destination).expanduser()
+        if not source.is_absolute():
+            source = Path.cwd() / source
+        if not target.is_absolute():
+            target = Path.cwd() / target
+        if source.is_symlink() or not source.is_file():
+            raise ValueError("CONNECT backup must be a regular, non-symlink file.")
+        if source.resolve() == target.resolve(strict=False):
+            raise ValueError("CONNECT restore destination must differ from its backup.")
+        target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        if stat.S_IMODE(target.parent.stat().st_mode) & 0o077:
+            raise ValueError("CONNECT restore directory must be private (mode 0700).")
+        if target.is_symlink() or target.exists():
+            raise FileExistsError("CONNECT restore destination already exists or is unsafe.")
+
+        SQLiteInvitationRegistry.validate_database_backup(source)
+        descriptor, temporary_name = tempfile.mkstemp(
+            prefix=".connect-restore-", suffix=".sqlite3", dir=str(target.parent)
+        )
+        temporary = Path(temporary_name)
+        try:
+            os.fchmod(descriptor, 0o600)
+            os.close(descriptor)
+            source_uri = source.resolve().as_uri() + "?mode=ro"
+            with sqlite3.connect(source_uri, uri=True, timeout=10.0) as source_db:
+                with sqlite3.connect(str(temporary), timeout=10.0) as target_db:
+                    source_db.backup(target_db)
+            os.chmod(temporary, 0o600)
+            SQLiteInvitationRegistry.validate_database_backup(temporary)
+            # Hard-link publication is atomic and fails if another file appeared.
+            os.link(temporary, target)
+            return target
+        finally:
+            try:
+                os.close(descriptor)
+            except OSError:
+                pass
+            try:
+                temporary.unlink()
+            except FileNotFoundError:
+                pass
 
     def verify_database_integrity(self) -> None:
         """Raise DatabaseError if SQLite pages or persisted foreign keys are inconsistent.
