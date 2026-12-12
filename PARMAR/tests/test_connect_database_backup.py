@@ -884,3 +884,62 @@ def test_signed_recovery_report_rejects_wrong_key_and_malformed_envelope(tmp_pat
     malformed = dict(envelope, unexpected="field")
     with pytest.raises(ValueError, match="envelope is invalid"):
         SQLiteInvitationRegistry.verify_signed_recovery_validation_report(malformed, b"r" * 32, "report-v1")
+
+
+def test_recovery_report_registry_retains_verifies_and_deduplicates(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    registry.register_backup_signing_key("audit-v1")
+    backup = registry.backup_database(tmp_path / "backups" / "connect.sqlite3")
+    manifest = SQLiteInvitationRegistry.sign_database_backup_evidence(backup, b"b" * 32, "backup-v1")
+    trusted = registry.sign_backup_key_audit_checkpoint(b"a" * 32, "audit-v1")
+    candidate = registry.create_backup_key_audit_checkpoint()
+    report = registry.create_recovery_validation_report(
+        backup, manifest, b"b" * 32, "backup-v1", trusted, b"a" * 32, "audit-v1", candidate
+    )
+    envelope = SQLiteInvitationRegistry.sign_recovery_validation_report(report, b"r" * 32, "report-v1")
+
+    first = registry.retain_signed_recovery_report(envelope, b"r" * 32, "report-v1")
+    duplicate = registry.retain_signed_recovery_report(envelope, b"r" * 32, "report-v1")
+
+    assert first["status"] == "retained"
+    assert duplicate["status"] == "already_retained"
+    assert duplicate["report_id"] == first["report_id"]
+    assert registry.verify_recovery_report_registry() is True
+    listed = registry.list_retained_recovery_reports()
+    assert len(listed) == 1
+    assert listed[0]["report_sha256"] == first["report_sha256"]
+    assert "envelope_json" not in listed[0]
+
+
+def test_recovery_report_registry_detects_record_tampering(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    registry.register_backup_signing_key("audit-v1")
+    backup = registry.backup_database(tmp_path / "backups" / "connect.sqlite3")
+    manifest = SQLiteInvitationRegistry.sign_database_backup_evidence(backup, b"b" * 32, "backup-v1")
+    trusted = registry.sign_backup_key_audit_checkpoint(b"a" * 32, "audit-v1")
+    candidate = registry.create_backup_key_audit_checkpoint()
+    report = registry.create_recovery_validation_report(
+        backup, manifest, b"b" * 32, "backup-v1", trusted, b"a" * 32, "audit-v1", candidate
+    )
+    envelope = SQLiteInvitationRegistry.sign_recovery_validation_report(report, b"r" * 32, "report-v1")
+    registry.retain_signed_recovery_report(envelope, b"r" * 32, "report-v1")
+
+    with registry._connect() as db:
+        db.execute("UPDATE connect_recovery_reports SET report_sha256=?", ("0" * 64,))
+
+    with pytest.raises(sqlite3.DatabaseError, match="registry digest mismatch"):
+        registry.verify_recovery_report_registry()
+
+
+def test_recovery_report_registry_rejects_untrusted_signature_before_retention(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    report = {
+        "format": "parmar-connect-recovery-validation-report-v1",
+        "status": "validated",
+        "backup": {}, "schema": {}, "audit": {},
+        "restore_performed": False, "live_database_modified": False,
+        "limitations": [],
+    }
+    envelope = SQLiteInvitationRegistry.sign_recovery_validation_report(report, b"r" * 32, "report-v1")
+    with pytest.raises(ValueError, match="signature verification failed"):
+        registry.retain_signed_recovery_report(envelope, b"x" * 32, "report-v1")
