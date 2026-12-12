@@ -1,0 +1,120 @@
+"""Socket-level safeguards for a future dedicated CONNECT HTTPS host.
+
+This module deliberately does not create or mount a listener. The embedding
+host must call require_tls_connection before reading and must pass the bounded
+request to ConnectExternalHTTPAdapter. No forwarded identity is interpreted.
+"""
+from __future__ import annotations
+
+import re
+import socket
+import ssl
+from dataclasses import dataclass
+from typing import BinaryIO
+from urllib.parse import urlsplit
+
+MAX_CONNECT_HEADER_BYTES = 16_384
+MAX_CONNECT_REQUEST_LINE_BYTES = 8_192
+MAX_CONNECT_BODY_BYTES = 65_536
+_HEADER_NAME = re.compile(r"^[!#$%&'*+.^_`|~0-9A-Za-z-]+$")
+
+
+@dataclass(frozen=True)
+class BoundedHTTPRequest:
+    method: str
+    path: str
+    query_string: str
+    headers: dict[str, str]
+    body: bytes
+
+
+class ConnectHostProtocolError(ValueError):
+    """The raw HTTP request is malformed or exceeds a hard limit."""
+
+
+def require_tls_connection(connection: object) -> ssl.SSLSocket:
+    """Accept only a real, already-handshaken stdlib TLS socket."""
+    if not isinstance(connection, ssl.SSLSocket):
+        raise PermissionError("CONNECT external endpoints require a TLS socket.")
+    if connection.fileno() < 0 or connection.version() is None:
+        raise PermissionError("CONNECT TLS handshake is not established.")
+    return connection
+
+
+def read_bounded_http_request(stream: BinaryIO) -> BoundedHTTPRequest:
+    """Read one origin-form HTTP/1.x request without unbounded body buffering.
+
+    Transfer-Encoding/chunked requests, duplicate headers, folded headers,
+    oversized headers/bodies, and ambiguous Content-Length are rejected.
+    The caller is responsible for socket timeouts and TLS verification.
+    """
+    line = stream.readline(MAX_CONNECT_REQUEST_LINE_BYTES + 1)
+    if len(line) > MAX_CONNECT_REQUEST_LINE_BYTES or not line.endswith(b"\r\n"):
+        raise ConnectHostProtocolError("Invalid or oversized request line.")
+    try:
+        request_line = line[:-2].decode("ascii")
+        method, target, version = request_line.split(" ")
+    except (UnicodeDecodeError, ValueError) as exc:
+        raise ConnectHostProtocolError("Malformed request line.") from exc
+    if not re.fullmatch(r"[A-Z]{1,16}", method) or version not in {"HTTP/1.0", "HTTP/1.1"}:
+        raise ConnectHostProtocolError("Unsupported HTTP request line.")
+    if not target.startswith("/") or target.startswith("//"):
+        raise ConnectHostProtocolError("Only origin-form request targets are accepted.")
+    parsed_target = urlsplit(target)
+    if parsed_target.scheme or parsed_target.netloc or parsed_target.fragment:
+        raise ConnectHostProtocolError("Invalid request target.")
+
+    headers: dict[str, str] = {}
+    consumed = len(line)
+    while True:
+        remaining = MAX_CONNECT_HEADER_BYTES - consumed
+        if remaining <= 0:
+            raise ConnectHostProtocolError("HTTP headers are too large.")
+        header_line = stream.readline(remaining + 1)
+        consumed += len(header_line)
+        if consumed > MAX_CONNECT_HEADER_BYTES or not header_line.endswith(b"\r\n"):
+            raise ConnectHostProtocolError("Invalid or oversized HTTP headers.")
+        if header_line == b"\r\n":
+            break
+        if header_line[:1] in {b" ", b"\t"} or b":" not in header_line:
+            raise ConnectHostProtocolError("Malformed or folded HTTP header.")
+        raw_name, raw_value = header_line[:-2].split(b":", 1)
+        try:
+            name = raw_name.decode("ascii").lower()
+            value = raw_value.decode("latin-1").strip()
+        except UnicodeDecodeError as exc:
+            raise ConnectHostProtocolError("Malformed HTTP header.") from exc
+        if not _HEADER_NAME.fullmatch(name) or name in headers:
+            raise ConnectHostProtocolError("Invalid or duplicate HTTP header.")
+        headers[name] = value
+
+    if headers.get("transfer-encoding"):
+        raise ConnectHostProtocolError("Transfer-Encoding is not supported.")
+    raw_length = headers.get("content-length", "0")
+    if not raw_length.isascii() or not raw_length.isdecimal():
+        raise ConnectHostProtocolError("Invalid Content-Length.")
+    if len(raw_length) > len(str(MAX_CONNECT_BODY_BYTES)):
+        raise ConnectHostProtocolError("HTTP body is too large.")
+    body_length = int(raw_length)
+    if body_length > MAX_CONNECT_BODY_BYTES:
+        raise ConnectHostProtocolError("HTTP body is too large.")
+    body = stream.read(body_length)
+    if not isinstance(body, bytes) or len(body) != body_length:
+        raise ConnectHostProtocolError("Incomplete HTTP request body.")
+    return BoundedHTTPRequest(
+        method=method,
+        path=parsed_target.path or "/",
+        query_string=parsed_target.query,
+        headers=headers,
+        body=body,
+    )
+
+
+def safe_connect_log_fields(request: BoundedHTTPRequest, status: int) -> dict[str, object]:
+    """Return a deliberately small log record; never include query or credentials."""
+    return {
+        "method": request.method,
+        "path": request.path,
+        "status": int(status),
+        "body_bytes": len(request.body),
+    }
