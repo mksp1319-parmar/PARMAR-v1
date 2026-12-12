@@ -27,7 +27,35 @@
     PROVIDER_FAILED: 'recovery',
     BLOCKED: 'cautious',
   });
-  let selectedCharacterId = 'riven';
+
+  const englishPhonemes = Object.freeze([
+    [/^(?:think|th)/, 'TH'], [/^(?:chair|ch)/, 'CH'], [/^(?:ship|sh)/, 'SH'],
+    [/^ph/, 'F'], [/^ng/, 'NG'], [/^(?:judge|j)/, 'JH'],
+    [/^(?:eel|each|ee|ea)/, 'IY'], [/^(?:ooze|oo)/, 'UW'],
+    [/^(?:out|owl|ou|ow)/, 'AW'], [/^(?:aim|ai|ay)/, 'EY'],
+    [/^(?:oil|oy)/, 'OY'], [/^(?:er|urn|ir|ur)/, 'ER'],
+    [/^art/, 'AA'], [/^(?:or|ore|oar)/, 'AO'],
+    [/^[cs](?=[eiy])/, 'S'], [/^g(?=[eiy])/, 'JH'],
+    [/^[ckq]/, 'K'], [/^[b]/, 'B'], [/^[d]/, 'D'], [/^[f]/, 'F'],
+    [/^[g]/, 'G'], [/^[h]/, 'HH'], [/^[j]/, 'JH'], [/^[l]/, 'L'],
+    [/^[m]/, 'M'], [/^[n]/, 'N'], [/^[p]/, 'P'], [/^[r]/, 'R'],
+    [/^[s]/, 'S'], [/^[t]/, 'T'], [/^[v]/, 'V'], [/^[w]/, 'W'],
+    [/^[y]/, 'Y'], [/^[z]/, 'Z'], [/^[aei]/, 'AE'], [/^[ou]/, 'AH'],
+  ]);
+
+  function phonemeAtSpeechBoundary(text, offset, locale = 'en-US') {
+    if (typeof text !== 'string' || !Number.isInteger(offset) || offset < 0 || offset >= text.length) return null;
+    if (typeof locale !== 'string' || !/^en(?:-|$)/i.test(locale)) return null;
+    const tail = text.slice(offset);
+    const match = tail.match(/[\\p{L}]+/u);
+    if (!match || !/^[\\x00-\\x7F]+$/.test(match[0])) return null;
+    const word = match[0].toLowerCase();
+    for (const [pattern, phoneme] of englishPhonemes) {
+      if (pattern.test(word)) return phoneme;
+    }
+    return null;
+  }
+\n  let selectedCharacterId = 'riven';
   let sharedRuntime = null;
   let sharedRuntimeStartPromise = null;
 
@@ -193,6 +221,23 @@
       this.root.dataset.avatarKind = activeCharacter ? `${activeCharacter}-3d` : 'loading';
       this.root.dataset.avatarAppearance = activeCharacter ? `${activeCharacter}-3d` : 'loading';
       return this.identity;
+    }
+
+    setSpeechState(state, offset = 0, text = '', locale = 'en-US') {
+      const speechState = String(state || '').toUpperCase();
+      if (speechState === 'SPEAKING') {
+        const talk = this.runtime3D?.playAnimation?.('talk');
+        if (!talk?.played) this.runtime3D?.playAnimation?.('look');
+        const phoneme = phonemeAtSpeechBoundary(text, offset, locale);
+        if (phoneme) this.runtime3D?.setPhoneme?.(phoneme, 0.72, 95);
+        return true;
+      }
+      if (speechState === 'ENDED' || speechState === 'IDLE') {
+        this.runtime3D?.clearViseme?.(110);
+        this.runtime3D?.playAnimation?.('idle');
+        return true;
+      }
+      return false;
     }
 
     setLifecycle(lifecycleState) {
