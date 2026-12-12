@@ -327,3 +327,65 @@ def test_connection_limit_closes_excess_socket_without_waiting(tmp_path):
         thread.join(timeout=5)
     assert not thread.is_alive()
     assert not failures
+
+
+
+@pytestmark_tls
+@pytest.mark.parametrize("failure_kind", ["tls_handshake", "before_request", "partial_body"])
+def test_client_disconnect_releases_connection_slot_and_host_remains_usable(
+    tmp_path, server_certificate, failure_kind,
+):
+    cert, key = server_certificate
+    server_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    server_context.minimum_version = ssl.TLSVersion.TLSv1_2
+    server_context.load_cert_chain(str(cert), str(key))
+    host = make_host(
+        tmp_path, tls_context=server_context,
+        socket_timeout_seconds=1.0, max_connections=1,
+    )
+    server_side, client_side = socket.socketpair()
+    failures = []
+
+    def serve_disconnected_client():
+        try:
+            host.handle_connection(server_side)
+        except Exception as exc:
+            failures.append(exc)
+
+    thread = threading.Thread(target=serve_disconnected_client, daemon=True)
+    thread.start()
+    if failure_kind == "tls_handshake":
+        client_side.sendall(b"not a TLS record")
+        client_side.close()
+    else:
+        client_context = ssl.create_default_context(
+            ssl.Purpose.SERVER_AUTH, cafile=str(cert)
+        )
+        client_context.check_hostname = True
+        client_context.minimum_version = ssl.TLSVersion.TLSv1_2
+        tls_client = client_context.wrap_socket(
+            client_side, server_hostname="localhost"
+        )
+        if failure_kind == "partial_body":
+            tls_client.sendall(
+                b"POST /mcp HTTP/1.1\\r\\n"
+                b"Host: parmar.example\\r\\n"
+                b"Content-Length: 5\\r\\n\\r\\nxx"
+            )
+        # Closing immediately after the handshake exercises EOF before a request.
+        tls_client.close()
+
+    thread.join(timeout=5)
+    assert not thread.is_alive()
+    assert not failures
+
+    # max_connections=1: a successful follow-up proves the failed connection
+    # released its semaphore slot and did not poison the host lifecycle.
+    followup_server, followup_client = socket.socketpair()
+    response = _serve_tls_request(
+        host, followup_server, followup_client,
+        b"GET /.well-known/oauth-authorization-server HTTP/1.1\\r\\n"
+        b"Host: parmar.example\\r\\nConnection: close\\r\\n\\r\\n",
+        cert,
+    )
+    assert response.startswith(b"HTTP/1.1 200 OK\\r\\n")
