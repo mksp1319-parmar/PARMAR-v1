@@ -127,3 +127,12 @@ def test_empty_checkpoint_is_valid_and_does_not_claim_history(tmp_path):
     assert r.verify_audit_checkpoint(checkpoint)
     r.register(certificate_der=A,identity=I,now=NOW)
     assert r.verify_audit_checkpoint(checkpoint)
+
+
+def test_checkpoint_creation_refuses_corrupted_history(tmp_path):
+    r=reg(tmp_path)
+    r.register(certificate_der=A,identity=I,now=NOW)
+    with r._connect() as db:
+        db.execute("UPDATE connect_mtls_audit SET event_hash=? WHERE sequence=1",("f"*64,))
+    with pytest.raises(ValueError):
+        r.create_audit_checkpoint(now=NOW.replace(hour=1))
