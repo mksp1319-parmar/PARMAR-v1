@@ -427,3 +427,12 @@ against a named client version and a retained evidence artifact. The registry
 does not authenticate clients, issue credentials, mount HTTP routes, or change
 Runtime NO-GO. Its evidence fields are operator assertions and must be reviewed;
 they are not cryptographic proof of a vendor's behavior.
+
+
+## CONNECT-42 — isolated external HTTP route adapter
+
+`PARMAR/connect/external_http.py` adds `ConnectExternalHTTPAdapter`, a host-embeddable dispatcher for the OAuth discovery documents, OAuth token endpoint, and stateless MCP Streamable HTTP resource endpoint. It routes these protocol paths independently of PARMAR browser-session and CSRF handling. Unknown paths are returned to the host router. MCP tool calls continue to require a server-resolved bearer token; an adapter constructed without a token resolver fails closed. The MCP path is derived from the configured protected-resource URI.
+
+This is not mounted in `PARMARRequestHandler` and does not start a listener. The host must provide a dedicated HTTPS route boundary, enforce TLS and request-size limits, avoid logging credentials, and configure trusted OAuth clients and token resolution. Invitation redemption and the browser-mediated authorization endpoint remain outside this adapter: redemption requires a separately configured client-authentication boundary, while authorization requires a trusted owner session and explicit consent. No ChatGPT, Claude, Gemini, or other external client is claimed compatible by this change. Runtime NO-GO and human approval remain unchanged.
+
+`PARMAR/tests/test_connect_external_http.py` covers discovery responses, token rejection, unauthenticated MCP tool-call denial, method restrictions, and delegation of unknown paths to the host router.
