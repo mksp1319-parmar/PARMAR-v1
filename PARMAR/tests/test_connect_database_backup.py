@@ -125,3 +125,43 @@ def test_backup_evidence_contains_hash_and_non_secret_integrity_metadata(tmp_pat
     assert "connect_invitations" in evidence["tables"]
     assert "token_digest" not in str(evidence)
     assert created.token not in str(evidence)
+
+
+def test_backup_evidence_verification_accepts_matching_retained_baseline(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    registry.create(owner_id="owner-baseline", scopes={"connect.tools.read"})
+    backup = registry.backup_database(tmp_path / "backups" / "baseline.sqlite3")
+    evidence = SQLiteInvitationRegistry.database_backup_evidence(backup)
+
+    assert SQLiteInvitationRegistry.verify_database_backup_evidence(backup, evidence)
+
+
+def test_backup_evidence_verification_detects_digest_tampering(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    registry.create(owner_id="owner-tamper", scopes={"connect.tools.read"})
+    backup = registry.backup_database(tmp_path / "backups" / "tamper.sqlite3")
+    evidence = SQLiteInvitationRegistry.database_backup_evidence(backup)
+    evidence["sha256"] = "0" * 64
+
+    with pytest.raises(ValueError, match="SHA-256 evidence mismatch"):
+        SQLiteInvitationRegistry.verify_database_backup_evidence(backup, evidence)
+
+
+def test_backup_evidence_verification_detects_metadata_mismatch(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    backup = registry.backup_database(tmp_path / "backups" / "metadata.sqlite3")
+    evidence = SQLiteInvitationRegistry.database_backup_evidence(backup)
+    evidence["schema_version"] = int(evidence["schema_version"]) + 1
+
+    with pytest.raises(ValueError, match="schema_version"):
+        SQLiteInvitationRegistry.verify_database_backup_evidence(backup, evidence)
+
+
+def test_backup_evidence_verification_rejects_unexpected_manifest_fields(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    backup = registry.backup_database(tmp_path / "backups" / "manifest.sqlite3")
+    evidence = SQLiteInvitationRegistry.database_backup_evidence(backup)
+    evidence["secret"] = "must-not-be-accepted"
+
+    with pytest.raises(ValueError, match="fields are incomplete or unexpected"):
+        SQLiteInvitationRegistry.verify_database_backup_evidence(backup, evidence)
