@@ -643,7 +643,11 @@ def test_signed_external_checkpoint_authenticates_and_round_trips(tmp_path):
 def test_signed_external_checkpoint_rejects_tampered_head(tmp_path):
     registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
     signed = registry.sign_backup_key_audit_checkpoint(b"k" * 32, "anchor-v1")
-    tampered = dict(signed, checkpoint=dict(signed["checkpoint"], head_hash="f" * 64))
+    changed = dict(signed["checkpoint"], head_hash="f" * 64)
+    changed["checkpoint_sha256"] = hashlib.sha256(
+        registry._canonical_backup_key_checkpoint_payload(changed)
+    ).hexdigest()
+    tampered = dict(signed, checkpoint=changed)
     with pytest.raises(ValueError, match="signature mismatch"):
         registry.verify_signed_backup_key_audit_checkpoint(tampered, b"k" * 32, "anchor-v1")
 
