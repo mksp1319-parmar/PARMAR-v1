@@ -6,6 +6,7 @@ request to ConnectExternalHTTPAdapter. No forwarded identity is interpreted.
 """
 from __future__ import annotations
 
+import ipaddress
 import re
 import socket
 import ssl
@@ -44,6 +45,44 @@ def require_tls_connection(connection: object) -> ssl.SSLSocket:
         raise PermissionError("CONNECT TLS handshake is not established.")
     return connection
 
+
+def _valid_host_authority(value: str) -> bool:
+    """Validate DNS/IPv4 or bracketed IPv6 Host authority with optional port."""
+    if not value or any(ord(char) <= 32 or ord(char) >= 127 for char in value):
+        return False
+    port_text: str | None = None
+    if value.startswith("["):
+        closing = value.find("]")
+        if closing < 0:
+            return False
+        try:
+            address = ipaddress.ip_address(value[1:closing])
+        except ValueError:
+            return False
+        if not isinstance(address, ipaddress.IPv6Address):
+            return False
+        suffix = value[closing + 1:]
+        if suffix:
+            if not suffix.startswith(":"):
+                return False
+            port_text = suffix[1:]
+    else:
+        if value.count(":") > 1:
+            return False
+        hostname, separator, port = value.partition(":")
+        if separator:
+            port_text = port
+        normalized = hostname[:-1] if hostname.endswith(".") else hostname
+        if not normalized or ".." in normalized:
+            return False
+        if any(not re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?", label) for label in normalized.split(".")):
+            return False
+    if port_text is not None:
+        if not port_text.isascii() or not port_text.isdecimal():
+            return False
+        if not 1 <= int(port_text) <= 65535:
+            return False
+    return True
 
 def read_bounded_http_request(stream: BinaryIO) -> BoundedHTTPRequest:
     """Read one origin-form HTTP/1.x request without unbounded body buffering.
@@ -100,8 +139,11 @@ def read_bounded_http_request(stream: BinaryIO) -> BoundedHTTPRequest:
             raise ConnectHostProtocolError("Invalid or duplicate HTTP header.")
         headers[name] = value
 
-    if version == "HTTP/1.1" and not headers.get("host"):
+    host_value = headers.get("host")
+    if version == "HTTP/1.1" and not host_value:
         raise ConnectHostProtocolError("HTTP/1.1 requires a Host header.")
+    if host_value is not None and not _valid_host_authority(host_value):
+        raise ConnectHostProtocolError("Invalid HTTP Host authority.")
     if headers.get("transfer-encoding"):
         raise ConnectHostProtocolError("Transfer-Encoding is not supported.")
     raw_length = headers.get("content-length", "0")
