@@ -249,8 +249,8 @@
     setSpeechState(state, boundary = null, text = '', language = 'en-US') {
       const speechState = typeof state === 'string' ? state.toUpperCase() : 'IDLE';
       if (speechState === 'SPEAKING') {
-        const talk = this.runtime3D?.playAnimation?.('talk');
-        if (!talk?.played) this.runtime3D?.playAnimation?.('look');
+        const talkPlayed = this.runtime3D?.playAnimation?.('talk') === true;
+        if (!talkPlayed) this.runtime3D?.playAnimation?.('look');
         if (typeof text === 'string' && Number.isInteger(boundary)) {
           const phoneme = phonemeAtSpeechBoundary(text, boundary, language);
           if (phoneme) return this.runtime3D?.setPhoneme?.(phoneme, 0.72, 95) ?? false;
