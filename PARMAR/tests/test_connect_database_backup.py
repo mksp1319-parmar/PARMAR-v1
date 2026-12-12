@@ -694,6 +694,8 @@ def test_checkpoint_recovery_rejects_signed_anchor_not_in_local_chain(tmp_path):
     foreign.register_backup_signing_key("anchor-v1")
     foreign.create(owner_id="different-owner", scopes={"connect.tools.read"})
     signed_anchor = foreign.sign_backup_key_audit_checkpoint(b"k" * 32, "anchor-v1")
+    registry.register_backup_signing_key("local-v1")
+    registry.rotate_backup_signing_key("local-v2")
     candidate = registry.create_backup_key_audit_checkpoint()
-    with pytest.raises(sqlite3.DatabaseError, match="prefix is missing|head mismatch"):
+    with pytest.raises(sqlite3.DatabaseError, match="head mismatch"):
         registry.verify_backup_key_audit_recovery(candidate, signed_anchor, b"k" * 32, "anchor-v1")
