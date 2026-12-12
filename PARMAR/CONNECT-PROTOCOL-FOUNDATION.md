@@ -303,3 +303,19 @@ Tests in `PARMAR/tests/test_connect_mtls_registry.py` cover persistence, permiss
 - The resolver checks the server-side `SSLObject` attached to the accepted `SSLSocket`, requires `CERT_REQUIRED`, verifies negotiated TLS 1.2 or TLS 1.3, and hashes the peer DER certificate. It does not inspect forwarded headers or bearer claims.
 
 These are local test fixtures only; no test CA or private key is shipped as a production trust anchor. CI requires the OpenSSL CLI (available on the Ubuntu runner). The tests do not configure a production CA, validate a live external AI vendor, exercise CRL/OCSP revocation, or prove reverse-proxy termination safety. Production mTLS remains unmounted and NO-GO until CA/key operations, certificate status distribution, monitoring, rate limiting, and independent security review are complete.
+
+
+## Certificate revocation and security operations (CONNECT-32)
+
+The mTLS registry now records lifecycle operations in a dedicated SQLite audit table. Each event is linked to the preceding event by a SHA-256 hash chain:
+
+- Successful certificate registration records the certificate fingerprint, client identifier, timestamp, and expiry.
+- Rotation records separate old-certificate retirement and replacement-certificate registration events in the same transaction as the certificate state change.
+- Explicit revocation records one event only when an active registration is actually revoked. Repeated revocation attempts remain idempotent and do not create misleading duplicate events.
+- Expiry discovered during certificate resolution is persisted and audited once. A later lookup does not create another expiry event.
+- list_audit_events(limit=...) returns bounded immutable event records. Event details contain metadata only; raw DER certificates, bearer tokens, private keys, and credentials are not stored.
+- verify_audit_chain() checks sequence continuity, previous-event linkage, canonical event hashes, and event content. Tampering or deletion of an interior event is detected by tests.
+
+**Security limitation:** a local hash chain is tamper-evident for retained records, not independently immutable. A privileged actor able to rewrite the database and recompute the entire chain, or truncate the tail, can defeat local-only verification. Production requires periodically anchoring the latest event hash to a separately controlled append-only or remote audit system, plus access monitoring, backup, retention, and incident-response procedures. No remote logging integration or management HTTP endpoint is enabled by this stage.
+
+CRL/OCSP distribution and live TLS-stack certificate-status enforcement remain deployment responsibilities. The SQLite resolver's revocation is enforced when the application resolves a fingerprint, but it does not terminate an already-established TLS connection or dynamically push revocation state into an external TLS proxy. Production mTLS and external CONNECT redemption remain unmounted and NO-GO pending deployment architecture and independent security review. Runtime NO-GO, explicit owner consent, and ₹0/no-paid-fallback policy are unchanged.
