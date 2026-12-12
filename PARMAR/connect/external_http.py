@@ -3,8 +3,9 @@
 This adapter keeps external OAuth token, discovery, and MCP requests separate
 from browser-session/CSRF routes. It is an embedding boundary only: the host
 must mount it on an HTTPS listener with its own TLS, request-size, and logging
-controls. Invitation redemption and browser-mediated authorization are
-intentionally not dispatched here.
+controls. Invitation redemption is intentionally not dispatched here;
+OAuth authorization is available only when a trusted host-context resolver
+and owner authorization handler are explicitly injected.
 """
 from __future__ import annotations
 
