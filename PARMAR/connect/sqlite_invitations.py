@@ -180,6 +180,29 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                     ON connect_oauth_refresh_tokens(token_digest, status);
             """)
 
+    def verify_database_integrity(self) -> None:
+        """Raise DatabaseError if SQLite pages or persisted foreign keys are inconsistent.
+
+        This is an explicit diagnostic; it does not repair, delete, or rewrite data.
+        """
+        with self._connect() as db:
+            integrity_rows = db.execute("PRAGMA quick_check").fetchall()
+            integrity_messages = tuple(str(row[0]) for row in integrity_rows)
+            if integrity_messages != ("ok",):
+                raise sqlite3.DatabaseError(
+                    "CONNECT database quick_check failed: "
+                    + "; ".join(integrity_messages[:8])
+                )
+            foreign_key_rows = db.execute("PRAGMA foreign_key_check").fetchall()
+            if foreign_key_rows:
+                summary = "; ".join(
+                    f"{row[0]} rowid={row[1]} parent={row[2]} fk={row[3]}"
+                    for row in foreign_key_rows[:8]
+                )
+                raise sqlite3.DatabaseError(
+                    "CONNECT database foreign-key check failed: " + summary
+                )
+
     @staticmethod
     def _dt(value: str | None) -> datetime | None:
         return datetime.fromisoformat(value) if value else None
