@@ -77,3 +77,14 @@ def test_plain_socket_is_not_accepted_as_external_tls_connection():
     finally:
         left.close()
         right.close()
+
+
+def test_oversized_body_error_carries_http_413_status():
+    raw = (
+        b"POST /mcp HTTP/1.1\\r\\nHost: parmar.example\\r\\nContent-Length: "
+        + str(MAX_CONNECT_BODY_BYTES + 1).encode()
+        + b"\\r\\n\\r\\n"
+    )
+    with pytest.raises(ConnectHostProtocolError) as caught:
+        read_bounded_http_request(BytesIO(raw))
+    assert caught.value.status_code == 413
