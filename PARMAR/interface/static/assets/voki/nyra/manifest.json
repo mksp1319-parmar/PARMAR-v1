@@ -16,7 +16,14 @@
     "gesture": "idle_fidget"
   },
   "expressions": {},
-  "gaze": {},
+  "gaze": {
+    "left": "look_left",
+    "right": "look_right",
+    "up": "look_up",
+    "down": "look_down",
+    "blinkLeft": "blink_left",
+    "blinkRight": "blink_right"
+  },
   "visemes": {},
   "verification": {
     "glbStructure": "PASS in adjacent validation.json; 53-joint humanoid, 92 morph targets and 12 animation clips",

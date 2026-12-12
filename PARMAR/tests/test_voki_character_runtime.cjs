@@ -144,6 +144,27 @@ test('morph controller reports missing targets and never partially mutates an in
   assert.deepEqual(mesh.morphTargetInfluences, [0, 1]);
 });
 
+test('RIVEN, NYRA, and ALTHEA expose only GLB-audited eye gaze and blink morphs', () => {
+  const expectedGaze = {
+    left: 'look_left', right: 'look_right', up: 'look_up', down: 'look_down',
+    blinkLeft: 'blink_left', blinkRight: 'blink_right',
+  };
+  for (const id of ['riven', 'nyra', 'althea']) {
+    const manifestPath = path.join(__dirname, '..', 'interface', 'static', 'assets', 'voki', id, 'manifest.json');
+    const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+    assert.deepEqual(manifest.gaze, expectedGaze, id);
+    const names = Object.values(expectedGaze);
+    const mesh = {
+      morphTargetDictionary: Object.fromEntries(names.map((name, index) => [name, index])),
+      morphTargetInfluences: names.map(() => 0),
+    };
+    const root = { traverse(callback) { callback(mesh); } };
+    const controller = new ExpressionController(root, { expressions: manifest.expressions, gaze: manifest.gaze });
+    assert.deepEqual(controller.getAvailability().gaze.available, Object.keys(expectedGaze), id);
+    for (const direction of Object.keys(expectedGaze)) assert.equal(controller.setGaze(direction), true, `${id}:${direction}`);
+  }
+});
+
 test('viseme availability reflects real morph targets, not manifest declarations alone', () => {
   const mesh = {
     morphTargetDictionary: { viseme_PP: 0, viseme_FF: 1 },
