@@ -382,3 +382,18 @@ control. Production requires independent retention, access separation,
 monitoring, periodic checkpoint scheduling, recovery procedures, and security
 review. Runtime NO-GO, external CONNECT redemption NO-GO, and human approval
 boundaries remain unchanged.
+
+
+## CONNECT-35 — Remote audit delivery adapter and reliability
+
+\`PARMAR/connect/remote_audit.py\` adds \`RemoteAuditAnchorStore\`, a provider-neutral adapter implementing the CONNECT-34 \`AuditAnchorStore\` contract. It does not select or bundle a cloud vendor, SDK, or HTTP implementation.
+
+- The configured service contract uses HTTPS \`PUT\` for a source/sequence checkpoint, \`GET\` for the latest checkpoint, and a health endpoint. The service must durably enforce monotonic sequence progression, reject rollback, and reject a different hash for an already anchored sequence.
+- A checkpoint is first written to a separate private SQLite outbox. The outbox records the source, sequence, hash, idempotency key, delivery state, attempt count, next retry time, safe error code, and delivery timestamps. It does not store bearer credentials, certificate material, private keys, or request authorization headers.
+- Delivery uses a stable SHA-256 idempotency key derived from source ID, sequence, and event hash. A retry repeats the same key, allowing the remote service to safely deduplicate a request whose response was lost.
+- Only HTTPS endpoints without embedded user information, query strings, or fragments are accepted. The injected transport is explicitly instructed to disable redirects, use a five-second timeout, and enforce request/response byte limits. The transport implementation remains responsible for normal TLS certificate validation, DNS/IP egress controls, and honoring those limits.
+- Bearer credentials are obtained for each request through an injected provider and remain outside the outbox. The adapter never logs or persists the credential. Missing or invalid credentials fail closed and leave a bounded retry record.
+- Transient transport failures and HTTP 408/425/429/5xx responses are retried using a bounded exponential backoff. Permanent HTTP rejection or a mismatched remote receipt marks the item failed; it is never reported as delivered. Delivery records can be inspected through bounded list/get methods.
+- \`publish()\` returns only after a matching remote receipt is confirmed. If delivery is temporarily unavailable, it raises a pending result while preserving the checkpoint in the outbox. A caller-controlled scheduler/operator must invoke \`deliver_pending()\` when retry times arrive; this stage does not create a background worker or timer.
+
+Tests use a deterministic fake transport only. No live HTTP request, production remote store, vendor account, endpoint, credential, scheduler, alerting integration, or operator dashboard is configured. The remote API must independently implement durable monotonic writes and idempotency. The injected transport must be security-reviewed before deployment; merely passing \`allow_redirects=False\` to an untrusted transport is not a proof that redirects or unsafe network destinations are blocked. Runtime NO-GO, explicit human approval, read-only MCP scope, and the ₹0/no-paid-fallback policy remain unchanged.
