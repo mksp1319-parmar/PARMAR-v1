@@ -262,3 +262,16 @@ The new `PARMAR/tests/test_connect_resource_server.py` covers valid owner/client
 The authorization handler requires `owner_id` and `approved_request_id` supplied by trusted host-side session/consent state. Neither value is accepted from OAuth query parameters or client JSON. It is not a complete owner consent UI. Both handlers are unmounted contracts: no listener, authorization page, token route, discovery route, or production dispatch is enabled. The host must still implement a secure login/consent interaction, CSRF protection for browser authorization, endpoint rate limiting, and provider/client compatibility review before any route is mounted.
 
 Tests: `PARMAR/tests/test_connect_oauth_http.py` exercises trusted owner/approval binding, exact redirect handling, safe query preservation, strict token form parsing, duplicate rejection, content limits, public-client authentication policy, code exchange, and safe error responses. Runtime NO-GO, explicit owner approval, read-only MCP scope, and ₹0/no-paid-fallback policy remain unchanged.
+
+
+## Mutual-TLS external client identity (CONNECT-29)
+
+`PARMAR/connect/client_auth.py` now provides `MTLSClientRegistry` and `MutualTLSClientIdentityResolver` for certificate-pinned client identity:
+
+- A static registry maps SHA-256 fingerprints of client-certificate DER bytes to a validated `VerifiedClientIdentity`. Fingerprints are normalized and duplicate registrations rejected.
+- The resolver accepts only a direct Python `ssl.SSLSocket`, requires the TLS context to use `CERT_REQUIRED`, requires a peer certificate returned by the TLS stack, hashes the DER certificate, and looks up the exact registered fingerprint.
+- The redemption handler now passes only the direct server-side TLS connection object to the injected resolver. It no longer treats an arbitrary Bearer string as proof of external client identity. Identity fields in JSON remain rejected.
+- Forwarded certificate headers, request payloads, bearer claims, and client-supplied IDs are not consulted. TLS must terminate directly in the trusted PARMAR server; a reverse proxy must not be trusted unless a separate authenticated proxy-to-app identity channel is designed and reviewed.
+- Certificate-chain trust, certificate validity, client CA configuration, private-key custody, rotation/revocation operations, rate limiting, and handshake interoperability remain deployment responsibilities and require independent review.
+
+This is a compatibility-gated mTLS option, not universal AI-client linking. A client that cannot present a registered client certificate cannot use this redemption path; do not silently fall back to unauthenticated identity, browser cookies, or an unverified Bearer token. The external redemption route remains unmounted. Tests in `PARMAR/tests/test_connect_mtls_client_auth.py` cover fingerprint binding and fail-closed non-TLS inputs; deployment handshake/CA conformance is still required. Runtime NO-GO, owner consent, and ₹0/no-paid-fallback policy remain unchanged.
