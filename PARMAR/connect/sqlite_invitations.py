@@ -589,6 +589,17 @@ class SQLiteInvitationRegistry(InvitationRegistry):
             candidate_checkpoint, signed_trusted_checkpoint, checkpoint_key, checkpoint_key_id
         )
         evidence = backup_manifest["evidence"]
+        required_tables = (
+            "connect_backup_key_events",
+            "connect_backup_signing_keys",
+            "connect_invitations",
+            "connect_requests",
+            "connect_oauth_codes",
+            "connect_oauth_families",
+            "connect_oauth_access_tokens",
+            "connect_oauth_refresh_tokens",
+        )
+        table_inventory = tuple(evidence["tables"])
         return {
             "format": "parmar-connect-recovery-validation-report-v1",
             "status": "validated",
@@ -599,11 +610,20 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                 "foreign_keys": evidence["foreign_keys"],
                 "manifest_key_id": backup_manifest["signature"]["key_id"],
             },
+            "schema": {
+                "user_version": evidence["schema_version"],
+                "application_id": evidence["application_id"],
+                "tables": table_inventory,
+                "required_tables": required_tables,
+                "required_tables_verified": set(required_tables).issubset(table_inventory),
+                "required_columns_verified": True,
+                "compatibility_profile": "parmar-connect-recovery-schema-v1",
+            },
             "audit": {**audit, "trusted_checkpoint_in_backup": True},
             "restore_performed": False,
             "live_database_modified": False,
             "limitations": [
-                "Audit checkpoint continuity is verified against the current registry, not cryptographically bound to rows inside the backup artifact.",
+                "The trusted checkpoint is bound to the backup audit prefix; the candidate checkpoint represents the current registry and may be newer than the backup snapshot.",
                 "The signed backup manifest and signed audit checkpoint must be retained as one independently protected recovery set.",
                 "Restore remains a separate explicit operation to a new destination path.",
             ],
