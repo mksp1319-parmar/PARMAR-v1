@@ -92,7 +92,9 @@ def read_bounded_http_request(stream: BinaryIO) -> BoundedHTTPRequest:
             value = raw_value.decode("latin-1").strip()
         except UnicodeDecodeError as exc:
             raise ConnectHostProtocolError("Malformed HTTP header.") from exc
-        if any((ord(char) < 32 and char != "\\t") or ord(char) == 127 for char in value):
+        # RFC field values permit horizontal tab, but not other C0 controls
+        # or DEL. Compare against the actual tab character, not "\\t".
+        if any((ord(char) < 32 and char != "\t") or ord(char) == 127 for char in value):
             raise ConnectHostProtocolError("Control characters in HTTP header values are not allowed.")
         if not _HEADER_NAME.fullmatch(name) or name in headers:
             raise ConnectHostProtocolError("Invalid or duplicate HTTP header.")
