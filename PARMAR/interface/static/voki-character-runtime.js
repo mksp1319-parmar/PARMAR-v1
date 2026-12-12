@@ -10,6 +10,30 @@
   const ASSET_ROOT = '/static/assets/voki/';
   const CHARACTER_ID = /^[a-z][a-z0-9-]{0,47}$/;
 
+  // Coarse English phoneme-to-viseme groups supported by the 15-shape face contract.
+  // These are visual mouth-shape approximations, not acoustic phoneme recognition.
+  const PHONEME_VISEMES = Object.freeze({
+    P: 'PP', B: 'PP', M: 'PP',
+    F: 'FF', V: 'FF',
+    TH: 'TH',
+    T: 'DD', D: 'DD',
+    K: 'kk', G: 'kk', NG: 'kk',
+    CH: 'CH', JH: 'CH', SH: 'CH',
+    S: 'SS', Z: 'SS',
+    N: 'nn',
+    R: 'RR',
+    AA: 'aa', AE: 'aa', AH: 'aa', AO: 'aa', AW: 'aa',
+    EH: 'E', ER: 'E', EY: 'E',
+    IH: 'I', IY: 'I',
+    OW: 'O', OY: 'O',
+    UH: 'U', UW: 'U',
+  });
+
+  function visemeForPhoneme(phoneme) {
+    if (typeof phoneme !== 'string') return null;
+    return PHONEME_VISEMES[phoneme.trim().toUpperCase()] || null;
+  }
+
   function localAssetPath(value, label) {
     if (
       typeof value !== 'string'
@@ -493,5 +517,6 @@
     ResourceManager,
     VisemeController,
     localAssetPath,
+    visemeForPhoneme,
   });
 });

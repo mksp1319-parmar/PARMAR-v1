@@ -197,6 +197,11 @@ class VOKKI3DRuntime {
     return this.primaryRecord()?.viseme.setViseme(name, intensity) || false;
   }
 
+  setPhoneme(phoneme, intensity = 1) {
+    const viseme = Characters.visemeForPhoneme(phoneme);
+    return viseme ? this.setViseme(viseme, intensity) : false;
+  }
+
   clearViseme() {
     this.primaryRecord()?.viseme.clear();
   }

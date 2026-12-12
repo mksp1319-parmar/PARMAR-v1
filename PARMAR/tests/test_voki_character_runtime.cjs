@@ -13,6 +13,7 @@ const {
   ResourceManager,
   VisemeController,
   localAssetPath,
+  visemeForPhoneme,
 } = require('../interface/static/voki-character-runtime.js');
 
 const rivenManifest = {
@@ -35,6 +36,22 @@ function fakeRoot(x = 0) {
     },
   };
 }
+
+test('English speech phonemes resolve to the supported VOKKI viseme contract', () => {
+  const cases = {
+    P: 'PP', B: 'PP', M: 'PP', F: 'FF', V: 'FF', TH: 'TH',
+    T: 'DD', D: 'DD', K: 'kk', G: 'kk', NG: 'kk',
+    CH: 'CH', JH: 'CH', SH: 'CH', S: 'SS', Z: 'SS',
+    N: 'nn', R: 'RR', AA: 'aa', AE: 'aa', AH: 'aa',
+    EH: 'E', ER: 'E', EY: 'E', IH: 'I', IY: 'I',
+    OW: 'O', OY: 'O', UH: 'U', UW: 'U',
+  };
+  for (const [phoneme, expected] of Object.entries(cases)) {
+    assert.equal(visemeForPhoneme(phoneme), expected, phoneme);
+  }
+  assert.equal(visemeForPhoneme('unsupported'), null);
+  assert.equal(visemeForPhoneme(null), null);
+});
 
 test('character manifests validate local asset paths and standard viseme names', () => {
   assert.equal(new CharacterManifest(rivenManifest).id, 'riven');
