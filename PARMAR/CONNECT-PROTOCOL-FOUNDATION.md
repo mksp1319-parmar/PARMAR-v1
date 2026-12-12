@@ -448,3 +448,10 @@ This remains an embedding contract, not a mounted route. The host must implement
 ## CONNECT-44 — external adapter lifecycle conformance
 
 Added an adapter-level end-to-end test that exercises the same external HTTP dispatcher across public OAuth discovery, trusted-host owner authorization using an already-approved request, authorization-code exchange, MCP initialization, authenticated `parmar.get_status` tool invocation, and owner-initiated token-family revocation. The final request with the revoked bearer token must fail with HTTP 401. This test uses local SQLite and in-process protocol handlers; it is not evidence of a deployed HTTPS listener or a live ChatGPT, Claude, or Gemini integration. Runtime NO-GO and human governance requirements remain unchanged.
+
+
+## CONNECT-45 — shared external HTTP framing guard
+
+The external dispatcher now applies a common 65,536-byte body ceiling before endpoint dispatch, rejects non-byte bodies, duplicate case-insensitive headers, Transfer-Encoding, malformed Content-Length, and declared/actual length mismatches. This provides a consistent second-line framing check for discovery, authorization, token, and MCP paths. The actual HTTP server must still enforce limits while reading from the socket; this adapter receives an already-buffered body and cannot prevent a host from buffering an oversized request before dispatch.
+
+Host integration remains deliberately unmounted. The current UI startup code explicitly rejects externally reachable listener mode and production startup until the complete authentication and route-authorization boundary is independently verified. CONNECT must not bypass that NO-GO by reusing the browser listener or weakening startup checks. A dedicated HTTPS host with bounded socket reads, TLS validation, safe logs, trusted owner-session context, and a reviewed consent flow is still required.
