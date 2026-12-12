@@ -107,6 +107,68 @@ def rpc_call():
     }).encode()
 
 
+def test_full_mcp_initialize_discovery_and_revocation_lifecycle(registry):
+    tokens = issue_access_token(registry)
+    resolver = SQLiteAccessTokenResolver(
+        registry=registry,
+        clients=CLIENTS,
+        issuer=ISSUER,
+        resource=RESOURCE,
+        clock=lambda: NOW + timedelta(seconds=2),
+    )
+    transport = StreamableHTTPTransport(authorization_resolver=resolver)
+
+    initialize = transport.handle_post(
+        json.dumps({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": {
+                "protocolVersion": MCP_PROTOCOL_VERSION,
+                "capabilities": {},
+                "clientInfo": {"name": CLIENT.client_id, "version": "1.0"},
+            },
+        }).encode(),
+        {"Content-Type": "application/json", "Accept": ACCEPT},
+    )
+    assert initialize.status == 200
+    initialized = json.loads(initialize.body)["result"]
+    assert initialized["protocolVersion"] == MCP_PROTOCOL_VERSION
+
+    listed = transport.handle_post(
+        json.dumps({
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "tools/list",
+            "params": {},
+        }).encode(),
+        {**HEADERS},
+    )
+    assert listed.status == 200
+    assert {tool["name"] for tool in json.loads(listed.body)["result"]["tools"]} == {
+        "parmar.get_capabilities", "parmar.get_status"
+    }
+
+    authorized = transport.handle_post(
+        rpc_call(),
+        {**HEADERS, "Authorization": f"Bearer {tokens['access_token']}"},
+    )
+    assert authorized.status == 200
+    assert json.loads(authorized.body)["result"]["isError"] is False
+
+    with registry._connect() as db:
+        family_id = db.execute(
+            "SELECT family_id FROM connect_oauth_families"
+        ).fetchone()["family_id"]
+    assert registry.revoke_oauth_token_family(owner_id="owner-1", family_id=family_id)
+
+    revoked = transport.handle_post(
+        rpc_call(),
+        {**HEADERS, "Authorization": f"Bearer {tokens['access_token']}"},
+    )
+    assert revoked.status == 401
+
+
 def test_valid_persisted_grant_authorizes_mcp_and_binds_owner_client(registry):
     tokens = issue_access_token(registry)
     resolver = SQLiteAccessTokenResolver(
