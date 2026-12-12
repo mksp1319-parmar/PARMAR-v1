@@ -3,7 +3,7 @@
   "format": "glTF 2.0 binary",
   "asset": "/static/assets/voki/riven/RIVEN.glb",
   "source": "CharacterCreator generated CC0 output assets",
-  "integration": "Loaded by the PARMAR VOKKI desktop Three.js runtime on supported desktop viewports",
+  "integration": "PARMAR VOKKI desktop Three.js runtime",
   "mobile": "Existing mobile VOKKI presentation remains unchanged",
   "speech_visemes": {
     "structural_targets": 15,
@@ -11,7 +11,7 @@
     "neutral_target": "viseme_sil",
     "status": "procedurally authored morph targets; candidate facial controls, not artist-approved performances"
   },
-  "animation": "12 embedded animation clips; runtime controller maps supported intents to available clips",
+  "animation": "11 or more embedded animation clips; runtime controller maps supported intents to available clips",
   "verification": {
     "glb_structure": "validated by character build workflow",
     "facial_scope": "morph-target presence and accessor integrity only",
