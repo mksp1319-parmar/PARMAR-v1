@@ -482,6 +482,8 @@ def test_shutdown_stops_new_connections_and_waits_for_active_request(
     assert resolver_entered.wait(timeout=3)
 
     assert host.shutdown(wait=False) is False
+    # Repeated non-blocking shutdown remains idempotent while work is active.
+    assert host.shutdown(wait=False) is False
     rejected_server, rejected_client = socket.socketpair()
     host.handle_connection(rejected_server)
     assert rejected_server.fileno() == -1
@@ -501,6 +503,7 @@ def test_shutdown_stops_new_connections_and_waits_for_active_request(
     assert not failures
     assert response.startswith(b"HTTP/1.1 503 Service Unavailable\r\n")
     assert host.shutdown(wait=True, timeout=0.5) is True
+    assert host.shutdown(wait=False) is True
 
     # Shutdown is idempotent and permanently rejects later accepted sockets.
     later_server, later_client = socket.socketpair()
@@ -844,3 +847,19 @@ def test_real_tls_parser_rejections_return_bounded_status_and_release_slot(
     )
     assert followup.startswith(b"HTTP/1.1 200 OK\r\n")
     assert host._active_connections == 0
+
+
+def test_closed_accepted_socket_releases_connection_accounting_and_slot(tmp_path):
+    host = make_host(tmp_path, max_connections=1)
+    closed_server, peer = socket.socketpair()
+    closed_server.close()
+
+    # The accepted descriptor can be closed before the host starts handling it.
+    # Its settimeout failure must still unwind both active-count and semaphore state.
+    host.handle_connection(closed_server)
+    assert host._active_connections == 0
+    assert host._slots.acquire(blocking=False)
+    host._slots.release()
+    peer.close()
+
+    assert host.shutdown(wait=True, timeout=0) is True
