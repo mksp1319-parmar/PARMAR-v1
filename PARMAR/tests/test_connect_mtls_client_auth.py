@@ -1,6 +1,4 @@
 import hashlib
-import ssl
-
 import pytest
 
 from PARMAR.connect.client_auth import (
