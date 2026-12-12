@@ -631,3 +631,35 @@ def test_checkpoint_progress_rejects_invalid_digest(tmp_path):
     invalid = dict(trusted, checkpoint_sha256="0" * 64)
     with pytest.raises(ValueError, match="digest mismatch"):
         registry.verify_backup_key_audit_checkpoint_progress(invalid, trusted)
+
+def test_signed_external_checkpoint_authenticates_and_round_trips(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    registry.register_backup_signing_key("anchor-v1")
+    key = b"k" * 32
+    signed = registry.sign_backup_key_audit_checkpoint(key, "anchor-v1")
+    verified = registry.verify_signed_backup_key_audit_checkpoint(signed, key, "anchor-v1")
+    assert verified["checkpoint_sha256"] == signed["checkpoint"]["checkpoint_sha256"]
+
+def test_signed_external_checkpoint_rejects_tampered_head(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    signed = registry.sign_backup_key_audit_checkpoint(b"k" * 32, "anchor-v1")
+    tampered = dict(signed, checkpoint=dict(signed["checkpoint"], head_hash="f" * 64))
+    with pytest.raises(ValueError, match="signature mismatch"):
+        registry.verify_signed_backup_key_audit_checkpoint(tampered, b"k" * 32, "anchor-v1")
+
+def test_signed_external_checkpoint_rejects_wrong_key_and_key_id(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    signed = registry.sign_backup_key_audit_checkpoint(b"k" * 32, "anchor-v1")
+    with pytest.raises(ValueError, match="signature mismatch"):
+        registry.verify_signed_backup_key_audit_checkpoint(signed, b"x" * 32, "anchor-v1")
+    with pytest.raises(ValueError, match="key ID mismatch"):
+        registry.verify_signed_backup_key_audit_checkpoint(signed, b"k" * 32, "anchor-v2")
+
+def test_signed_external_checkpoint_rejects_malformed_shape_and_weak_key(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    with pytest.raises(ValueError, match="at least 32"):
+        registry.sign_backup_key_audit_checkpoint(b"short", "anchor-v1")
+    signed = registry.sign_backup_key_audit_checkpoint(b"k" * 32, "anchor-v1")
+    malformed = dict(signed, unexpected=True)
+    with pytest.raises(ValueError, match="shape"):
+        registry.verify_signed_backup_key_audit_checkpoint(malformed, b"k" * 32, "anchor-v1")
