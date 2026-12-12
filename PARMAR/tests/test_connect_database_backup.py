@@ -825,3 +825,62 @@ def test_recovery_report_schema_inventory_is_signed_manifest_inventory(tmp_path)
         registry.create_recovery_validation_report(
             backup, manifest, b"b" * 32, "backup-v1", trusted, b"a" * 32, "audit-v1", candidate
         )
+
+
+def test_recovery_report_serialization_is_deterministic_and_signature_verifies(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    registry.register_backup_signing_key("audit-v1")
+    backup = registry.backup_database(tmp_path / "backups" / "connect.sqlite3")
+    manifest = SQLiteInvitationRegistry.sign_database_backup_evidence(backup, b"b" * 32, "backup-v1")
+    trusted = registry.sign_backup_key_audit_checkpoint(b"a" * 32, "audit-v1")
+    candidate = registry.create_backup_key_audit_checkpoint()
+    report = registry.create_recovery_validation_report(
+        backup, manifest, b"b" * 32, "backup-v1", trusted, b"a" * 32, "audit-v1", candidate
+    )
+
+    canonical = SQLiteInvitationRegistry.serialize_recovery_validation_report(report)
+    assert canonical == SQLiteInvitationRegistry.serialize_recovery_validation_report(dict(reversed(list(report.items()))))
+    envelope = SQLiteInvitationRegistry.sign_recovery_validation_report(report, b"r" * 32, "report-v1")
+    verified = SQLiteInvitationRegistry.verify_signed_recovery_validation_report(envelope, b"r" * 32, "report-v1")
+    assert verified == report
+
+
+def test_signed_recovery_report_rejects_tampered_report_and_signature(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    registry.register_backup_signing_key("audit-v1")
+    backup = registry.backup_database(tmp_path / "backups" / "connect.sqlite3")
+    manifest = SQLiteInvitationRegistry.sign_database_backup_evidence(backup, b"b" * 32, "backup-v1")
+    trusted = registry.sign_backup_key_audit_checkpoint(b"a" * 32, "audit-v1")
+    candidate = registry.create_backup_key_audit_checkpoint()
+    report = registry.create_recovery_validation_report(
+        backup, manifest, b"b" * 32, "backup-v1", trusted, b"a" * 32, "audit-v1", candidate
+    )
+    envelope = SQLiteInvitationRegistry.sign_recovery_validation_report(report, b"r" * 32, "report-v1")
+
+    tampered = dict(envelope)
+    tampered["report"] = dict(envelope["report"], status="rejected")
+    with pytest.raises(ValueError, match="status is not validated"):
+        SQLiteInvitationRegistry.verify_signed_recovery_validation_report(tampered, b"r" * 32, "report-v1")
+
+    tampered = dict(envelope, signature="0" * 64)
+    with pytest.raises(ValueError, match="signature verification failed"):
+        SQLiteInvitationRegistry.verify_signed_recovery_validation_report(tampered, b"r" * 32, "report-v1")
+
+
+def test_signed_recovery_report_rejects_wrong_key_and_malformed_envelope(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    registry.register_backup_signing_key("audit-v1")
+    backup = registry.backup_database(tmp_path / "backups" / "connect.sqlite3")
+    manifest = SQLiteInvitationRegistry.sign_database_backup_evidence(backup, b"b" * 32, "backup-v1")
+    trusted = registry.sign_backup_key_audit_checkpoint(b"a" * 32, "audit-v1")
+    candidate = registry.create_backup_key_audit_checkpoint()
+    report = registry.create_recovery_validation_report(
+        backup, manifest, b"b" * 32, "backup-v1", trusted, b"a" * 32, "audit-v1", candidate
+    )
+    envelope = SQLiteInvitationRegistry.sign_recovery_validation_report(report, b"r" * 32, "report-v1")
+
+    with pytest.raises(ValueError, match="signature verification failed"):
+        SQLiteInvitationRegistry.verify_signed_recovery_validation_report(envelope, b"x" * 32, "report-v1")
+    malformed = dict(envelope, unexpected="field")
+    with pytest.raises(ValueError, match="envelope is invalid"):
+        SQLiteInvitationRegistry.verify_signed_recovery_validation_report(malformed, b"r" * 32, "report-v1")
