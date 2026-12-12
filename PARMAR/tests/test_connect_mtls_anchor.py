@@ -78,7 +78,7 @@ def test_external_anchor_detects_rewritten_anchored_event(tmp_path):
         db.execute("UPDATE connect_mtls_audit SET event_hash=? WHERE sequence=1", ("f" * 64,))
     result = r.verify_audit_anchor(remote)
     assert not result.matches
-    assert result.reason == "anchored_hash_mismatch"
+    assert result.reason == "local_hash_chain_invalid"
 
 
 def test_publish_rejects_remote_rollback_and_equivocation(tmp_path):
