@@ -7,7 +7,7 @@ on:
       - 'riven_pipeline/**'
       - '.github/workflows/characters-build.yml'
 permissions:
-  contents: read
+  contents: write
 jobs:
   build-characters:
     runs-on: ubuntu-24.04
@@ -16,7 +16,7 @@ jobs:
       - name: Checkout PARMAR
         uses: actions/checkout@v4
         with:
-          persist-credentials: false
+          persist-credentials: true
       - name: Checkout pinned CharacterCreator source
         uses: actions/checkout@v4
         with:
@@ -84,6 +84,7 @@ jobs:
             mkdir -p "PARMAR/interface/static/assets/voki/$LOWER"
             install -m 0644 "dist/$LOWER/$CHARACTER.glb" "PARMAR/interface/static/assets/voki/$LOWER/$CHARACTER.glb"
             cp "dist/$LOWER/${CHARACTER}_validation.json" "PARMAR/interface/static/assets/voki/$LOWER/validation.json"
+            cp "dist/$LOWER/${CHARACTER}_validation.md" "PARMAR/interface/static/assets/voki/$LOWER/validation.md"
             cat > "PARMAR/interface/static/assets/voki/$LOWER/manifest.json" <<EOF
           {
             "character": "$CHARACTER",
@@ -92,11 +93,39 @@ jobs:
             "source": "Pinned CharacterCreator generated assets with PARMAR character-specific configuration",
             "integration": "PARMAR VOKKI desktop Three.js runtime - asset staged; runtime selector acceptance pending",
             "mobile": "Existing mobile VOKKI presentation remains unchanged",
-            "speech_visemes": "15 localized mouth morph targets generated and structurally validated; phoneme timing is driven by PARMAR VOKKI runtime",
-            "validation": "See validation.json; workflow requires humanoid skin, morph targets and animation clips"
+            "speech_visemes": {
+              "structural_targets": 15,
+              "active_preview_targets": 14,
+              "neutral_target": "viseme_sil",
+              "status": "procedurally authored morph targets; candidate facial controls, not artist-approved performances"
+            },
+            "animation": "11 or more embedded animation clips; runtime controller maps supported intents to available clips",
+            "verification": {
+              "glb_structure": "validated by character build workflow",
+              "facial_scope": "morph-target presence and accessor integrity only",
+              "not_verified": [
+                "phoneme-to-audio timing",
+                "natural-language lip-sync quality",
+                "artist approval",
+                "production visual acceptance"
+              ]
+            },
+            "promotion": "Feature-branch candidate; production promotion requires completed desktop visual acceptance and owner visual approval"
           }
           EOF
           done
+      - name: Commit verified NYRA and ALTHEA assets to the feature branch
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add PARMAR/interface/static/assets/voki/nyra PARMAR/interface/static/assets/voki/althea
+          if git diff --cached --quiet; then
+            echo "No generated character asset changes to commit."
+          else
+            git commit -m "chore(vokki): persist validated NYRA and ALTHEA assets"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          fi
       - name: Upload NYRA and ALTHEA deliverables
         if: always()
         uses: actions/upload-artifact@v4
