@@ -699,3 +699,34 @@ def test_checkpoint_recovery_rejects_signed_anchor_not_in_local_chain(tmp_path):
     candidate = registry.create_backup_key_audit_checkpoint()
     with pytest.raises(sqlite3.DatabaseError, match="head mismatch"):
         registry.verify_backup_key_audit_recovery(candidate, signed_anchor, b"k" * 32, "anchor-v1")
+
+def test_recovery_validation_report_authenticates_artifact_and_audit(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    registry.register_backup_signing_key("audit-v1")
+    registry.create(owner_id="owner-1", scopes={"connect.tools.read"})
+    trusted = registry.sign_backup_key_audit_checkpoint(b"a" * 32, "audit-v1")
+    backup = registry.backup_database(tmp_path / "backups" / "connect.sqlite3")
+    manifest = SQLiteInvitationRegistry.sign_database_backup_evidence(backup, b"b" * 32, "backup-v1")
+    candidate = registry.create_backup_key_audit_checkpoint()
+    report = registry.create_recovery_validation_report(
+        backup, manifest, b"b" * 32, "backup-v1", trusted, b"a" * 32, "audit-v1", candidate
+    )
+    assert report["status"] == "validated"
+    assert report["restore_performed"] is False
+    assert report["live_database_modified"] is False
+    assert report["backup"]["sha256"] == manifest["evidence"]["sha256"]
+    assert len(report["limitations"]) == 3
+
+def test_recovery_validation_report_rejects_tampered_backup(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    registry.register_backup_signing_key("audit-v1")
+    trusted = registry.sign_backup_key_audit_checkpoint(b"a" * 32, "audit-v1")
+    backup = registry.backup_database(tmp_path / "backups" / "connect.sqlite3")
+    manifest = SQLiteInvitationRegistry.sign_database_backup_evidence(backup, b"b" * 32, "backup-v1")
+    with backup.open("ab") as stream:
+        stream.write(b"tamper")
+    candidate = registry.create_backup_key_audit_checkpoint()
+    with pytest.raises(ValueError, match="backup SHA-256 evidence mismatch|quick_check failed"):
+        registry.create_recovery_validation_report(
+            backup, manifest, b"b" * 32, "backup-v1", trusted, b"a" * 32, "audit-v1", candidate
+        )
