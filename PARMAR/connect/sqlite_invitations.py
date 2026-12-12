@@ -457,6 +457,46 @@ class SQLiteInvitationRegistry(InvitationRegistry):
         if not hmac.compare_digest(digest, expected):
             raise ValueError("CONNECT backup audit checkpoint digest mismatch.")
         return True
+    def create_recovery_validation_report(
+        self, backup_path: str | Path, backup_manifest: dict[str, object],
+        backup_key: bytes, backup_key_id: str,
+        signed_trusted_checkpoint: dict[str, object], checkpoint_key: bytes,
+        checkpoint_key_id: str, candidate_checkpoint: dict[str, object]
+    ) -> dict[str, object]:
+        """Produce a non-mutating report for separately authenticated recovery evidence.
+
+        The backup manifest authenticates the exact backup artifact. The checkpoint
+        checks authenticate and validate this registry's audit-chain continuity.
+        This report deliberately does not claim that the backup contains that exact
+        audit prefix; operators must retain the signed backup and checkpoint as a
+        coordinated recovery set. No restore or live-path change is performed.
+        """
+        SQLiteInvitationRegistry.verify_signed_database_backup_manifest(
+            backup_path, backup_manifest, backup_key, backup_key_id
+        )
+        audit = self.verify_backup_key_audit_recovery(
+            candidate_checkpoint, signed_trusted_checkpoint, checkpoint_key, checkpoint_key_id
+        )
+        evidence = backup_manifest["evidence"]
+        return {
+            "format": "parmar-connect-recovery-validation-report-v1",
+            "status": "validated",
+            "backup": {
+                "sha256": evidence["sha256"],
+                "size_bytes": evidence["size_bytes"],
+                "integrity": evidence["integrity"],
+                "foreign_keys": evidence["foreign_keys"],
+                "manifest_key_id": backup_manifest["signature"]["key_id"],
+            },
+            "audit": audit,
+            "restore_performed": False,
+            "live_database_modified": False,
+            "limitations": [
+                "Audit checkpoint continuity is verified against the current registry, not cryptographically bound to rows inside the backup artifact.",
+                "The signed backup manifest and signed audit checkpoint must be retained as one independently protected recovery set.",
+                "Restore remains a separate explicit operation to a new destination path.",
+            ],
+        }
     def verify_backup_key_audit_recovery(
         self, candidate: dict[str, object], signed_trusted_checkpoint: dict[str, object],
         key: bytes, expected_key_id: str
