@@ -166,6 +166,28 @@ test('RIVEN, NYRA, and ALTHEA expose only GLB-audited eye gaze and blink morphs'
   }
 });
 
+test('gaze vector smoothly addresses both axes and clears stale directional morphs', () => {
+  const names = ['look_left', 'look_right', 'look_up', 'look_down', 'blink_left', 'blink_right'];
+  const mesh = {
+    morphTargetDictionary: Object.fromEntries(names.map((name, index) => [name, index])),
+    morphTargetInfluences: names.map(() => 0),
+  };
+  const root = { traverse(callback) { callback(mesh); } };
+  const expression = new ExpressionController(root, {
+    gaze: {
+      left: 'look_left', right: 'look_right', up: 'look_up', down: 'look_down',
+      blinkLeft: 'blink_left', blinkRight: 'blink_right',
+    },
+  });
+
+  assert.equal(expression.setGazeVector(-0.5, 0.25, 0.4), true);
+  assert.deepEqual(mesh.morphTargetInfluences, [0.2, 0, 0, 0.1, 0, 0]);
+  assert.equal(expression.setGazeVector(0.75, -0.5, 0.4), true);
+  assert.deepEqual(mesh.morphTargetInfluences, [0, 0.3, 0.2, 0, 0, 0]);
+  expression.setGazeVector(0, 0, 0.4);
+  assert.deepEqual(mesh.morphTargetInfluences, [0, 0, 0, 0, 0, 0]);
+});
+
 test('natural blink smoothly closes and reopens both eyes and clears on disposal', () => {
   const targets = ['blink_left', 'blink_right'];
   const mesh = {

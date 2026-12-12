@@ -23,6 +23,18 @@ class VOKKI3DRuntime {
     this.sceneManager = null;
     this.primarySpeakerId = null;
     this.selectionGeneration = 0;
+    this.gazeTarget = new THREE.Vector2(0, 0);
+    this.gazeCurrent = new THREE.Vector2(0, 0);
+    this.onPointerMove = (event) => {
+      if (this.isSmallViewport || event.pointerType === 'touch') return;
+      const bounds = this.host.getBoundingClientRect();
+      if (!bounds.width || !bounds.height) return;
+      this.gazeTarget.set(
+        THREE.MathUtils.clamp(((event.clientX - bounds.left) / bounds.width - 0.5) * 2, -1, 1),
+        THREE.MathUtils.clamp(((event.clientY - bounds.top) / bounds.height - 0.5) * 2, -1, 1),
+      );
+    };
+    this.onPointerLeave = () => this.gazeTarget.set(0, 0);
     this.onContextLost = (event) => {
       event.preventDefault();
       cancelAnimationFrame(this.frame);
@@ -79,6 +91,10 @@ class VOKKI3DRuntime {
       await this.selectCharacter(this.characterId || defaultCharacter);
       this.resizeObserver = new ResizeObserver(() => this.resize());
       this.resizeObserver.observe(this.host);
+      if (!this.isSmallViewport) {
+        this.host.addEventListener('pointermove', this.onPointerMove, { passive: true });
+        this.host.addEventListener('pointerleave', this.onPointerLeave, { passive: true });
+      }
       this.resize();
       this.canvas.hidden = false;
       this.renderer.render(this.scene, this.camera);
@@ -195,6 +211,10 @@ class VOKKI3DRuntime {
     return this.primaryRecord()?.expression.setGaze(direction, intensity) || false;
   }
 
+  setGazeVector(horizontal = 0, vertical = 0, intensity = 1) {
+    return this.primaryRecord()?.expression.setGazeVector(horizontal, vertical, intensity) || false;
+  }
+
   setViseme(name, intensity = 1) {
     return this.primaryRecord()?.viseme.setViseme(name, intensity) || false;
   }
@@ -242,6 +262,8 @@ class VOKKI3DRuntime {
     if (!targetCanvas) return false;
 
     this.pause();
+    this.host.removeEventListener('pointermove', this.onPointerMove);
+    this.host.removeEventListener('pointerleave', this.onPointerLeave);
     this.resizeObserver?.disconnect();
     if (this.canvas.parentElement === this.host) {
       const placeholder = this.host.ownerDocument.createElement('canvas');
@@ -259,6 +281,12 @@ class VOKKI3DRuntime {
     this.host.dataset.avatarCharacter = this.primarySpeakerId;
     this.host.dataset.avatarAppearance = `${this.primarySpeakerId}-3d`;
     this.resizeObserver?.observe(this.host);
+    if (!this.isSmallViewport) {
+      this.host.addEventListener('pointermove', this.onPointerMove, { passive: true });
+      this.host.addEventListener('pointerleave', this.onPointerLeave, { passive: true });
+    }
+    this.gazeTarget.set(0, 0);
+    this.gazeCurrent.set(0, 0);
     this.resume();
     return true;
   }
@@ -306,9 +334,11 @@ class VOKKI3DRuntime {
     if (this.disposed || !this.renderer || !this.isActive) return;
     this.frame = requestAnimationFrame(() => this.animate());
     const delta = Math.min(this.clock.getDelta(), 0.05);
+    this.gazeCurrent.lerp(this.gazeTarget, 1 - Math.exp(-delta * 5));
     for (const record of this.records.values()) {
       record.animation.update(delta);
       record.blink?.update(delta);
+      record.expression.setGazeVector(this.gazeCurrent.x, this.gazeCurrent.y, 0.42);
     }
     this.renderer.render(this.scene, this.camera);
   }
@@ -327,6 +357,8 @@ class VOKKI3DRuntime {
     this.disposed = true;
     this.pause();
     this.resizeObserver?.disconnect();
+    this.host?.removeEventListener('pointermove', this.onPointerMove);
+    this.host?.removeEventListener('pointerleave', this.onPointerLeave);
     this.canvas?.removeEventListener('webglcontextlost', this.onContextLost);
     await this.disposeResources();
     this.renderer?.dispose();

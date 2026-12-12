@@ -500,7 +500,30 @@
 
     setGaze(direction, intensity = 1) {
       const key = this.gazeKeys.has(direction) ? direction : `look_${direction}`;
-      return this.gazeKeys.has(key) && this.set(key, intensity);
+      if (!this.gazeKeys.has(key)) return false;
+      const directionalKeys = ['left', 'right', 'up', 'down'];
+      for (const other of directionalKeys) {
+        if (other !== key && this.gazeKeys.has(other)) this.set(other, 0);
+      }
+      return this.set(key, intensity);
+    }
+
+    setGazeVector(horizontal = 0, vertical = 0, intensity = 1) {
+      const x = Math.max(-1, Math.min(1, Number(horizontal)));
+      const y = Math.max(-1, Math.min(1, Number(vertical)));
+      const strength = Math.max(0, Math.min(1, Number(intensity)));
+      if (![x, y, strength].every(Number.isFinite)) {
+        throw new TypeError('Gaze vector values must be finite numbers.');
+      }
+      const requested = [];
+      for (const direction of ['left', 'right', 'up', 'down']) {
+        if (this.gazeKeys.has(direction)) this.set(direction, 0);
+      }
+      if (x < -0.02 && this.gazeKeys.has('left')) requested.push(this.set('left', -x * strength));
+      if (x > 0.02 && this.gazeKeys.has('right')) requested.push(this.set('right', x * strength));
+      if (y < -0.02 && this.gazeKeys.has('up')) requested.push(this.set('up', -y * strength));
+      if (y > 0.02 && this.gazeKeys.has('down')) requested.push(this.set('down', y * strength));
+      return requested.every(Boolean);
     }
   }
 
