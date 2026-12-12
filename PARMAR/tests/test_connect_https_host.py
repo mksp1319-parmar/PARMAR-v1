@@ -794,19 +794,19 @@ def test_logger_exception_does_not_break_connection_cleanup(
     "request,expected_status",
     [
         (
-            b"GET / HTTP/1.1\\r\\nHost: parmar.example\\r\\n"
-            b"Content-Length: 0\\r\\ncontent-length: 0\\r\\n\\r\\n",
-            b"HTTP/1.1 400 Bad Request\\r\\n",
+            b"GET / HTTP/1.1\r\nHost: parmar.example\r\n"
+            b"Content-Length: 0\r\ncontent-length: 0\r\n\r\n",
+            b"HTTP/1.1 400 Bad Request\r\n",
         ),
         (
-            b"GET / HTTP/1.1\\r\\nHost: parmar.example\\r\\n"
-            + b"X-Oversized: " + b"a" * 16_500 + b"\\r\\n\\r\\n",
-            b"HTTP/1.1 431 Request Header Fields Too Large\\r\\n",
+            b"GET / HTTP/1.1\r\nHost: parmar.example\r\n"
+            + b"X-Oversized: " + b"a" * 16_500 + b"\r\n\r\n",
+            b"HTTP/1.1 431 Request Header Fields Too Large\r\n",
         ),
         (
-            b"POST /mcp HTTP/1.1\\r\\nHost: parmar.example\\r\\n"
-            b"Content-Length: 65537\\r\\n\\r\\n",
-            b"HTTP/1.1 413 Content Too Large\\r\\n",
+            b"POST /mcp HTTP/1.1\r\nHost: parmar.example\r\n"
+            b"Content-Length: 65537\r\n\r\n",
+            b"HTTP/1.1 413 Content Too Large\r\n",
         ),
     ],
     ids=["duplicate-header", "oversized-header", "oversized-body"],
@@ -838,9 +838,9 @@ def test_real_tls_parser_rejections_return_bounded_status_and_release_slot(
     followup_server, followup_client = socket.socketpair()
     followup = _serve_tls_request(
         host, followup_server, followup_client,
-        b"GET /.well-known/oauth-authorization-server HTTP/1.1\\r\\n"
-        b"Host: parmar.example\\r\\nConnection: close\\r\\n\\r\\n",
+        b"GET /.well-known/oauth-authorization-server HTTP/1.1\r\n"
+        b"Host: parmar.example\r\nConnection: close\r\n\r\n",
         cert,
     )
-    assert followup.startswith(b"HTTP/1.1 200 OK\\r\\n")
+    assert followup.startswith(b"HTTP/1.1 200 OK\r\n")
     assert host._active_connections == 0
