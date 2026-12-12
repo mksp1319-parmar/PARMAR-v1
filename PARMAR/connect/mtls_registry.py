@@ -1,4 +1,4 @@
-"""Persistent lifecycle management for trusted CONNECT mTLS certificates.
+"""Persistent lifecycle management and auditable operations for CONNECT mTLS certificates.
 
 Provisioning must supply DER bytes obtained through an independently verified
 certificate-enrolment process. This store does not parse or validate a CA chain.
@@ -8,12 +8,15 @@ verification before the peer certificate reaches the resolver.
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import sqlite3
 import stat
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from types import MappingProxyType
+from typing import Mapping
 
 from .client_auth import VerifiedClientIdentity
 
@@ -29,8 +32,20 @@ class MTLSCertificateRecord:
     rotated_from: str | None
 
 
+@dataclass(frozen=True)
+class MTLSAuditEvent:
+    sequence: int
+    event_type: str
+    fingerprint: str
+    client_id: str
+    occurred_at: datetime
+    details: Mapping[str, str]
+    previous_hash: str
+    event_hash: str
+
+
 class SQLiteMTLSClientRegistry:
-    """Private SQLite registry supporting registration, rotation and revocation."""
+    """Private SQLite registry with a hash-chained certificate lifecycle audit."""
 
     def __init__(self, database_path: str | Path) -> None:
         path = Path(database_path).expanduser()
@@ -79,6 +94,18 @@ class SQLiteMTLSClientRegistry:
             """)
             db.execute("""CREATE INDEX IF NOT EXISTS idx_connect_mtls_client_status
                           ON connect_mtls_certificates(client_id,status,expires_at)""")
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS connect_mtls_audit (
+                    sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+                    event_type TEXT NOT NULL,
+                    fingerprint TEXT NOT NULL,
+                    client_id TEXT NOT NULL,
+                    occurred_at TEXT NOT NULL,
+                    details_json TEXT NOT NULL,
+                    previous_hash TEXT NOT NULL,
+                    event_hash TEXT NOT NULL
+                )
+            """)
 
     @staticmethod
     def fingerprint(certificate_der: bytes) -> str:
@@ -111,6 +138,47 @@ class SQLiteMTLSClientRegistry:
             rotated_from=row["rotated_from"],
         )
 
+    @staticmethod
+    def _audit_payload(sequence: int, event_type: str, fingerprint: str,
+                       client_id: str, occurred_at: str, details_json: str,
+                       previous_hash: str) -> str:
+        payload = {
+            "sequence": sequence,
+            "event_type": event_type,
+            "fingerprint": fingerprint,
+            "client_id": client_id,
+            "occurred_at": occurred_at,
+            "details_json": details_json,
+            "previous_hash": previous_hash,
+        }
+        return json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+
+    def _append_audit(self, db: sqlite3.Connection, *, event_type: str,
+                      fingerprint: str, client_id: str, occurred_at: datetime,
+                      details: Mapping[str, str] | None = None) -> None:
+        """Append within the caller's existing write transaction."""
+        safe_details = dict(details or {})
+        if any(not isinstance(k, str) or not isinstance(v, str) for k, v in safe_details.items()):
+            raise TypeError("Audit details must contain string keys and values.")
+        details_json = json.dumps(safe_details, sort_keys=True, separators=(",", ":"))
+        previous = db.execute(
+            "SELECT event_hash FROM connect_mtls_audit ORDER BY sequence DESC LIMIT 1"
+        ).fetchone()
+        previous_hash = previous["event_hash"] if previous else "0" * 64
+        timestamp = occurred_at.isoformat()
+        cursor = db.execute(
+            """INSERT INTO connect_mtls_audit
+            (event_type,fingerprint,client_id,occurred_at,details_json,previous_hash,event_hash)
+            VALUES (?,?,?,?,?,?,?)""",
+            (event_type, fingerprint, client_id, timestamp, details_json, previous_hash, ""),
+        )
+        sequence = cursor.lastrowid
+        canonical = self._audit_payload(sequence, event_type, fingerprint, client_id,
+                                        timestamp, details_json, previous_hash)
+        event_hash = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+        db.execute("UPDATE connect_mtls_audit SET event_hash=? WHERE sequence=?",
+                   (event_hash, sequence))
+
     def register(
         self,
         *,
@@ -134,6 +202,9 @@ class SQLiteMTLSClientRegistry:
                     (fingerprint, identity.client_id, identity.client_name,
                      current.isoformat(), expires.isoformat()),
                 )
+                self._append_audit(db, event_type="certificate_registered",
+                                   fingerprint=fingerprint, client_id=identity.client_id,
+                                   occurred_at=current, details={"expires_at": expires.isoformat()})
                 row = db.execute(
                     "SELECT * FROM connect_mtls_certificates WHERE fingerprint=?",
                     (fingerprint,),
@@ -184,6 +255,13 @@ class SQLiteMTLSClientRegistry:
                     WHERE fingerprint=? AND status='active'""",
                     (current.isoformat(), old),
                 )
+                self._append_audit(db, event_type="certificate_rotated_out",
+                                   fingerprint=old, client_id=identity.client_id,
+                                   occurred_at=current, details={"replacement_fingerprint": new})
+                self._append_audit(db, event_type="certificate_rotated_in",
+                                   fingerprint=new, client_id=identity.client_id,
+                                   occurred_at=current, details={"previous_fingerprint": old,
+                                                                 "expires_at": expires.isoformat()})
                 row = db.execute(
                     "SELECT * FROM connect_mtls_certificates WHERE fingerprint=?",
                     (new,),
@@ -205,12 +283,28 @@ class SQLiteMTLSClientRegistry:
         key = self._valid_fingerprint(fingerprint)
         current = self._now(now)
         with self._connect() as db:
-            changed = db.execute(
-                """UPDATE connect_mtls_certificates SET status='revoked',revoked_at=?
-                WHERE fingerprint=? AND status='active'""",
-                (current.isoformat(), key),
-            )
-            return changed.rowcount == 1
+            db.execute("BEGIN IMMEDIATE")
+            try:
+                row = db.execute(
+                    "SELECT client_id,status FROM connect_mtls_certificates WHERE fingerprint=?",
+                    (key,),
+                ).fetchone()
+                if row is None or row["status"] != "active":
+                    db.commit()
+                    return False
+                db.execute(
+                    """UPDATE connect_mtls_certificates SET status='revoked',revoked_at=?
+                    WHERE fingerprint=? AND status='active'""",
+                    (current.isoformat(), key),
+                )
+                self._append_audit(db, event_type="certificate_revoked",
+                                   fingerprint=key, client_id=row["client_id"],
+                                   occurred_at=current)
+                db.commit()
+                return True
+            except Exception:
+                db.rollback()
+                raise
 
     def resolve_fingerprint(
         self, fingerprint: str, *, now: datetime | None = None
@@ -236,6 +330,9 @@ class SQLiteMTLSClientRegistry:
                         WHERE fingerprint=? AND status='active'""",
                         (key,),
                     )
+                    self._append_audit(db, event_type="certificate_expired",
+                                       fingerprint=key, client_id=row["client_id"],
+                                       occurred_at=current)
                     db.commit()
                     return None
                 result = self._record(row).identity
@@ -244,6 +341,57 @@ class SQLiteMTLSClientRegistry:
             except Exception:
                 db.rollback()
                 raise
+
+    def list_audit_events(self, *, limit: int = 100) -> tuple[MTLSAuditEvent, ...]:
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 1000:
+            raise ValueError("Audit event limit must be between 1 and 1000.")
+        with self._connect() as db:
+            rows = db.execute(
+                "SELECT * FROM connect_mtls_audit ORDER BY sequence DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+        events = []
+        for row in reversed(rows):
+            events.append(MTLSAuditEvent(
+                sequence=row["sequence"],
+                event_type=row["event_type"],
+                fingerprint=row["fingerprint"],
+                client_id=row["client_id"],
+                occurred_at=datetime.fromisoformat(row["occurred_at"]),
+                details=MappingProxyType(json.loads(row["details_json"])),
+                previous_hash=row["previous_hash"],
+                event_hash=row["event_hash"],
+            ))
+        return tuple(events)
+
+    def verify_audit_chain(self) -> bool:
+        """Detect edits or gaps in retained events; external anchoring is needed to detect tail truncation."""
+        with self._connect() as db:
+            rows = db.execute("SELECT * FROM connect_mtls_audit ORDER BY sequence").fetchall()
+        previous_hash = "0" * 64
+        expected_sequence = 1
+        for row in rows:
+            if row["sequence"] != expected_sequence or row["previous_hash"] != previous_hash:
+                return False
+            try:
+                details = json.loads(row["details_json"])
+                if not isinstance(details, dict) or any(
+                    not isinstance(k, str) or not isinstance(v, str) for k, v in details.items()
+                ):
+                    return False
+            except (TypeError, ValueError):
+                return False
+            canonical = self._audit_payload(
+                row["sequence"], row["event_type"], row["fingerprint"],
+                row["client_id"], row["occurred_at"], row["details_json"],
+                row["previous_hash"],
+            )
+            actual = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+            if not hashlib.compare_digest(actual, row["event_hash"]):
+                return False
+            previous_hash = actual
+            expected_sequence += 1
+        return True
 
     def list_for_client(self, *, client_id: str) -> tuple[MTLSCertificateRecord, ...]:
         if not isinstance(client_id, str) or not client_id.strip():
