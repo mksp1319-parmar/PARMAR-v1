@@ -129,6 +129,17 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                     claim_token TEXT NOT NULL,
                     lease_expires_at TEXT NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS connect_recovery_reports (
+                    report_id TEXT PRIMARY KEY,
+                    report_sha256 TEXT NOT NULL UNIQUE,
+                    key_id TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    envelope_json TEXT NOT NULL,
+                    previous_hash TEXT NOT NULL,
+                    event_hash TEXT NOT NULL UNIQUE
+                );
+                CREATE INDEX IF NOT EXISTS idx_connect_recovery_reports_created
+                    ON connect_recovery_reports(created_at, report_id);
                 CREATE TABLE IF NOT EXISTS connect_backup_signing_keys (
                     key_id TEXT PRIMARY KEY,
                     status TEXT NOT NULL CHECK (status IN ('active', 'retired', 'revoked')),
@@ -247,6 +258,110 @@ class SQLiteInvitationRegistry(InvitationRegistry):
             VALUES (?, ?, ?, ?, ?, ?)""",
             (event_type, key_id, occurred_at, details_json, previous_hash, event_hash),
         )
+
+    @staticmethod
+    def _recovery_report_record_hash(
+        report_id: str, report_sha256: str, key_id: str,
+        created_at: str, previous_hash: str,
+    ) -> str:
+        payload = {
+            "report_id": report_id, "report_sha256": report_sha256,
+            "key_id": key_id, "created_at": created_at,
+            "previous_hash": previous_hash,
+        }
+        return hashlib.sha256(
+            json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("ascii")
+        ).hexdigest()
+
+    def retain_signed_recovery_report(
+        self, envelope: dict[str, object], key: bytes, expected_key_id: str,
+        *, now: datetime | None = None,
+    ) -> dict[str, object]:
+        """Verify and retain a signed report in a tamper-evident local registry."""
+        verified = self.verify_signed_recovery_validation_report(envelope, key, expected_key_id)
+        canonical = self.serialize_recovery_validation_report(verified)
+        report_digest = hashlib.sha256(canonical).hexdigest()
+        envelope_json = json.dumps(
+            envelope, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False
+        )
+        timestamp = (now or datetime.now(timezone.utc)).astimezone(timezone.utc).isoformat()
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            existing = db.execute(
+                "SELECT report_id, report_sha256, key_id, created_at, previous_hash, event_hash "
+                "FROM connect_recovery_reports WHERE report_sha256=?", (report_digest,)
+            ).fetchone()
+            if existing is not None:
+                db.commit()
+                return {**dict(existing), "status": "already_retained"}
+            head = db.execute(
+                "SELECT event_hash FROM connect_recovery_reports ORDER BY rowid DESC LIMIT 1"
+            ).fetchone()
+            previous_hash = str(head["event_hash"]) if head else "0" * 64
+            report_id = secrets.token_hex(16)
+            event_hash = self._recovery_report_record_hash(
+                report_id, report_digest, expected_key_id, timestamp, previous_hash
+            )
+            db.execute(
+                """INSERT INTO connect_recovery_reports
+                (report_id, report_sha256, key_id, created_at, envelope_json, previous_hash, event_hash)
+                VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                (report_id, report_digest, expected_key_id, timestamp, envelope_json, previous_hash, event_hash),
+            )
+            db.commit()
+        return {
+            "report_id": report_id, "report_sha256": report_digest,
+            "key_id": expected_key_id, "created_at": timestamp,
+            "previous_hash": previous_hash, "event_hash": event_hash,
+            "status": "retained",
+        }
+
+    def verify_recovery_report_registry(self) -> bool:
+        """Verify report registry ordering, canonical envelopes, and its hash chain."""
+        with self._connect() as db:
+            rows = db.execute(
+                "SELECT report_id, report_sha256, key_id, created_at, envelope_json, previous_hash, event_hash "
+                "FROM connect_recovery_reports ORDER BY rowid"
+            ).fetchall()
+        previous_hash = "0" * 64
+        seen_digests: set[str] = set()
+        for row in rows:
+            if row["previous_hash"] != previous_hash:
+                raise sqlite3.DatabaseError("CONNECT recovery report registry chain mismatch.")
+            envelope = json.loads(row["envelope_json"])
+            if not isinstance(envelope, dict) or envelope.get("format") != "parmar-connect-signed-recovery-report-v1":
+                raise sqlite3.DatabaseError("CONNECT recovery report registry envelope is invalid.")
+            report = envelope.get("report")
+            if envelope.get("key_id") != row["key_id"]:
+                raise sqlite3.DatabaseError("CONNECT recovery report registry key ID mismatch.")
+            canonical = self.serialize_recovery_validation_report(report)
+            embedded_digest = hashlib.sha256(canonical).hexdigest()
+            if envelope.get("report_sha256") != embedded_digest:
+                raise sqlite3.DatabaseError("CONNECT recovery report registry embedded digest mismatch.")
+            signature = envelope.get("signature")
+            if not isinstance(signature, str) or len(signature) != 64 or any(ch not in "0123456789abcdef" for ch in signature):
+                raise sqlite3.DatabaseError("CONNECT recovery report registry signature encoding is invalid.")
+            digest = hashlib.sha256(self.serialize_recovery_validation_report(report)).hexdigest()
+            if digest != row["report_sha256"] or digest in seen_digests:
+                raise sqlite3.DatabaseError("CONNECT recovery report registry digest mismatch.")
+            expected_hash = self._recovery_report_record_hash(
+                row["report_id"], digest, row["key_id"], row["created_at"], previous_hash
+            )
+            if not hmac.compare_digest(row["event_hash"], expected_hash):
+                raise sqlite3.DatabaseError("CONNECT recovery report registry integrity failure.")
+            seen_digests.add(digest)
+            previous_hash = row["event_hash"]
+        return True
+
+    def list_retained_recovery_reports(self, *, limit: int = 100) -> list[dict[str, object]]:
+        if type(limit) is not int or not 1 <= limit <= 500:
+            raise ValueError("CONNECT recovery report limit must be between 1 and 500.")
+        with self._connect() as db:
+            rows = db.execute(
+                "SELECT report_id, report_sha256, key_id, created_at, previous_hash, event_hash "
+                "FROM connect_recovery_reports ORDER BY rowid DESC LIMIT ?", (limit,)
+            ).fetchall()
+        return [dict(row) for row in rows]
 
     def verify_backup_key_audit_chain(self) -> bool:
         """Verify local hash-chain consistency; this is not an external trust anchor."""
