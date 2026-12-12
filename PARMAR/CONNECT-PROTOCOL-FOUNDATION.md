@@ -436,3 +436,10 @@ they are not cryptographic proof of a vendor's behavior.
 This is not mounted in `PARMARRequestHandler` and does not start a listener. The host must provide a dedicated HTTPS route boundary, enforce TLS and request-size limits, avoid logging credentials, and configure trusted OAuth clients and token resolution. Invitation redemption and the browser-mediated authorization endpoint remain outside this adapter: redemption requires a separately configured client-authentication boundary, while authorization requires a trusted owner session and explicit consent. No ChatGPT, Claude, Gemini, or other external client is claimed compatible by this change. Runtime NO-GO and human approval remain unchanged.
 
 `PARMAR/tests/test_connect_external_http.py` covers discovery responses, token rejection, unauthenticated MCP tool-call denial, method restrictions, and delegation of unknown paths to the host router.
+
+
+## CONNECT-43 — trusted owner authorization dispatch
+
+The external HTTP adapter can now optionally dispatch the OAuth authorization endpoint when both an `OAuthAuthorizationHTTPHandler` and a trusted host-context resolver are injected. The host passes its opaque request/session context separately from URL parameters; the resolver must derive the authenticated owner and already-approved connection request from that trusted context. The raw OAuth query is parsed with the existing strict duplicate/malformed-parameter checks, and approval/request identifiers supplied by the client are never used as authority. If the handler/resolver pair is absent, the authorization endpoint returns `503 authorization_not_configured`; configuring only one half is rejected at construction.
+
+This remains an embedding contract, not a mounted route. The host must implement authenticated browser-session validation, CSRF/state protections appropriate to its authorization flow, a clear owner consent experience, and selection of the exact owner-approved request. The adapter does not itself create a login session or consent UI. The owner approval record must already exist in persistent storage. Runtime NO-GO remains unchanged.
