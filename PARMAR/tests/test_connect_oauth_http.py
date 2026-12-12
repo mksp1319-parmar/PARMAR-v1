@@ -2,7 +2,7 @@ import base64
 import hashlib
 import json
 from datetime import datetime, timezone
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, quote, urlencode, urlsplit
 
 import pytest
 
@@ -138,6 +138,24 @@ def test_authorization_handler_never_accepts_request_id_from_oauth_parameters(re
     assert response.status == 400
 
 
+
+def test_authorization_query_parser_rejects_duplicate_and_malformed_parameters(registry, approved_request):
+    handler = OAuthAuthorizationHTTPHandler(
+        registry=registry, clients=CLIENTS,
+        authorization_endpoint=ISSUER + "/oauth/authorize",
+    )
+    valid = urlencode(AUTH_PARAMS)
+    duplicate = valid + "&client_id=attacker"
+    malformed = valid + "&state=%ZZ"
+    for raw in (duplicate, malformed):
+        response = handler.handle_query_string(
+            raw, owner_id="owner-1",
+            approved_request_id=approved_request.request_id,
+        )
+        assert response.status == 400
+        assert "Location" not in response.headers
+
+
 def test_authorization_handler_refuses_untrusted_endpoint_configuration(registry):
     for url in (
         "http://parmar.example/oauth/authorize",
@@ -166,9 +184,9 @@ def test_token_http_handler_exchanges_code_with_strict_form_and_no_cache(registr
         "grant_type=authorization_code"
         "&client_id=" + CLIENT.client_id
         + "&code=" + code
-        + "&redirect_uri=" + __import__("urllib.parse").parse.quote(REDIRECT, safe="")
+        + "&redirect_uri=" + quote(REDIRECT, safe="")
         + "&code_verifier=" + VERIFIER
-        + "&resource=" + __import__("urllib.parse").parse.quote(RESOURCE, safe="")
+        + "&resource=" + quote(RESOURCE, safe="")
     ).encode()
     response = handler.handle_post(form, {
         "Content-Type": "application/x-www-form-urlencoded",
