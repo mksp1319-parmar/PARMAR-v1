@@ -429,3 +429,84 @@ def test_authorization_resolver_failure_returns_500_and_releases_connection_slot
         cert,
     )
     assert followup.startswith(b"HTTP/1.1 200 OK\r\n")
+
+@pytestmark_tls
+def test_shutdown_stops_new_connections_and_waits_for_active_request(
+    tmp_path, server_certificate,
+):
+    cert, key = server_certificate
+    server_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    server_context.minimum_version = ssl.TLSVersion.TLSv1_2
+    server_context.load_cert_chain(str(cert), str(key))
+    resolver_entered = threading.Event()
+    release_resolver = threading.Event()
+
+    def blocking_resolver(_tls_socket):
+        resolver_entered.set()
+        assert release_resolver.wait(timeout=3)
+        return object()
+
+    host = make_host(
+        tmp_path, tls_context=server_context,
+        owner_context_resolver=blocking_resolver,
+        socket_timeout_seconds=2.0, max_connections=1,
+    )
+    server_side, client_side = socket.socketpair()
+    failures = []
+
+    def serve():
+        try:
+            host.handle_connection(server_side)
+        except Exception as exc:
+            failures.append(exc)
+
+    thread = threading.Thread(target=serve, daemon=True)
+    thread.start()
+    client_context = ssl.create_default_context(
+        ssl.Purpose.SERVER_AUTH, cafile=str(cert)
+    )
+    client_context.check_hostname = True
+    client_context.minimum_version = ssl.TLSVersion.TLSv1_2
+    tls_client = client_context.wrap_socket(client_side, server_hostname="localhost")
+    tls_client.sendall(
+        b"GET /oauth/authorize?code=private HTTP/1.1\r\n"
+        b"Host: parmar.example\r\n\r\n"
+    )
+    assert resolver_entered.wait(timeout=3)
+
+    assert host.shutdown(wait=False) is False
+    rejected_server, rejected_client = socket.socketpair()
+    host.handle_connection(rejected_server)
+    assert rejected_server.fileno() == -1
+
+    assert host.shutdown(wait=True, timeout=0.01) is False
+    release_resolver.set()
+    response = b""
+    while True:
+        chunk = tls_client.recv(4096)
+        if not chunk:
+            break
+        response += chunk
+    tls_client.close()
+    thread.join(timeout=5)
+
+    assert not thread.is_alive()
+    assert not failures
+    assert response.startswith(b"HTTP/1.1 503 Service Unavailable\r\n")
+    assert host.shutdown(wait=True, timeout=0.5) is True
+
+    # Shutdown is idempotent and permanently rejects later accepted sockets.
+    later_server, later_client = socket.socketpair()
+    host.handle_connection(later_server)
+    assert later_server.fileno() == -1
+    later_client.close()
+
+
+def test_shutdown_argument_validation_and_idle_completion(tmp_path):
+    host = make_host(tmp_path)
+    with pytest.raises(TypeError, match="wait"):
+        host.shutdown(wait=1)
+    with pytest.raises(ValueError, match="timeout"):
+        host.shutdown(timeout=-0.1)
+    assert host.shutdown(wait=True, timeout=0) is True
+    assert host.shutdown(wait=False) is True
