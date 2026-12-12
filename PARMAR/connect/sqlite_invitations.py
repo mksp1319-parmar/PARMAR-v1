@@ -381,6 +381,87 @@ class SQLiteInvitationRegistry(InvitationRegistry):
             db.commit()
         return True
 
+    def respond_to_backup_key_compromise(
+        self, compromised_key_id: str, replacement_key_id: str,
+        *, now: datetime | None = None,
+    ) -> dict[str, str]:
+        """Atomically revoke a compromised key ID and register its replacement."""
+        compromised = self._backup_key_id(compromised_key_id)
+        replacement = self._backup_key_id(replacement_key_id)
+        if compromised == replacement:
+            raise ValueError("Compromised and replacement key IDs must differ.")
+        timestamp = self._now(now).isoformat()
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            try:
+                old = db.execute(
+                    "SELECT status FROM connect_backup_signing_keys WHERE key_id=?",
+                    (compromised,),
+                ).fetchone()
+                if old is None or old["status"] == "revoked":
+                    raise ValueError("Compromised CONNECT backup key is unknown or already revoked.")
+                if db.execute(
+                    "SELECT 1 FROM connect_backup_signing_keys WHERE key_id=?",
+                    (replacement,),
+                ).fetchone():
+                    raise ValueError("Replacement CONNECT backup key ID already exists.")
+                db.execute(
+                    "UPDATE connect_backup_signing_keys SET status='revoked', revoked_at=? "
+                    "WHERE key_id=? AND status IN ('active', 'retired')",
+                    (timestamp, compromised),
+                )
+                db.execute(
+                    "INSERT INTO connect_backup_signing_keys "
+                    "(key_id, status, created_at) VALUES (?, 'active', ?)",
+                    (replacement, timestamp),
+                )
+                self._append_backup_key_event(
+                    db, "key_compromise_response", compromised, timestamp,
+                    {"replacement_key_id": replacement, "old_key_status": old["status"]},
+                )
+                self._append_backup_key_event(
+                    db, "replacement_key_activated", replacement, timestamp,
+                    {"compromised_key_id": compromised},
+                )
+                db.commit()
+            except Exception:
+                db.rollback()
+                raise
+        return {
+            "compromised_key_id": compromised,
+            "replacement_key_id": replacement,
+            "status": "replacement_active",
+            "responded_at": timestamp,
+        }
+
+    def sign_registered_backup_manifest(
+        self, backup_path: str | Path, key: bytes, key_id: str,
+        *, now: datetime | None = None,
+    ) -> dict[str, object]:
+        """Sign only with a currently active registered key and audit the event."""
+        key_id = self._backup_key_id(key_id)
+        timestamp = self._now(now).isoformat()
+        status = self.get_backup_signing_key_status(key_id)
+        if status is None or status["status"] != "active":
+            raise ValueError("CONNECT backup signing key is not active.")
+        manifest = self.sign_database_backup_evidence(backup_path, key, key_id)
+        backup_digest = str(manifest["evidence"]["sha256"])
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            current = db.execute(
+                "SELECT status FROM connect_backup_signing_keys WHERE key_id=?",
+                (key_id,),
+            ).fetchone()
+            if current is None or current["status"] != "active":
+                db.rollback()
+                raise ValueError("CONNECT backup signing key is no longer active.")
+            self._append_backup_key_event(
+                db, "backup_manifest_signed", key_id, timestamp,
+                {"backup_sha256": backup_digest},
+            )
+            db.commit()
+        return manifest
+
     def get_backup_signing_key_status(self, key_id: str) -> dict[str, str] | None:
         """Return non-secret lifecycle metadata for a registered signing key."""
         key_id = self._backup_key_id(key_id)
@@ -401,11 +482,24 @@ class SQLiteInvitationRegistry(InvitationRegistry):
         key_id = manifest["signature"].get("key_id")
         key_id = self._backup_key_id(key_id)
         record = self.get_backup_signing_key_status(key_id)
-        if record is None or record["status"] == "revoked":
-            raise ValueError("CONNECT backup signing key is unknown or revoked.")
-        return self.verify_signed_database_backup_manifest(
-            backup_path, manifest, key, key_id
-        )
+        result = "rejected"
+        try:
+            if record is None or record["status"] == "revoked":
+                raise ValueError("CONNECT backup signing key is unknown or revoked.")
+            verified = self.verify_signed_database_backup_manifest(
+                backup_path, manifest, key, key_id
+            )
+            result = "verified"
+            return verified
+        finally:
+            timestamp = datetime.now(timezone.utc).isoformat()
+            with self._connect() as db:
+                db.execute("BEGIN IMMEDIATE")
+                self._append_backup_key_event(
+                    db, "backup_manifest_verification_" + result, key_id, timestamp,
+                    {"backup_name": Path(backup_path).name[:255]},
+                )
+                db.commit()
 
     @staticmethod
     def validate_database_backup(backup_path: str | Path) -> None:
