@@ -502,11 +502,16 @@ def test_shutdown_stops_new_connections_and_waits_for_active_request(
     later_client.close()
 
 
+@pytest.mark.parametrize("timeout", [-0.1, float("inf"), float("-inf"), float("nan"), True])
+def test_shutdown_rejects_invalid_timeouts(tmp_path, timeout):
+    host = make_host(tmp_path)
+    with pytest.raises(ValueError, match="timeout"):
+        host.shutdown(timeout=timeout)
+
+
 def test_shutdown_argument_validation_and_idle_completion(tmp_path):
     host = make_host(tmp_path)
     with pytest.raises(TypeError, match="wait"):
         host.shutdown(wait=1)
-    with pytest.raises(ValueError, match="timeout"):
-        host.shutdown(timeout=-0.1)
     assert host.shutdown(wait=True, timeout=0) is True
     assert host.shutdown(wait=False) is True
