@@ -201,13 +201,9 @@ def test_refresh_token_reuse_revokes_access_tokens_seen_by_resolver(registry):
 
 def test_unregistered_client_or_scope_escalation_in_persisted_grant_fails_closed(registry):
     access = issue_access_token(registry)["access_token"]
-    narrower_client = OAuthClientRegistry((OAuthClientRegistration(
-        client_id=CLIENT.client_id,
-        redirect_uris=CLIENT.redirect_uris,
-        allowed_scopes=frozenset({"connect.tools.write"}),
-    ),))
+    unregistered_client = OAuthClientRegistry(())
     resolver = SQLiteAccessTokenResolver(
-        registry=registry, clients=narrower_client,
+        registry=registry, clients=unregistered_client,
         issuer=ISSUER, resource=RESOURCE,
         clock=lambda: NOW + timedelta(seconds=2),
     )
