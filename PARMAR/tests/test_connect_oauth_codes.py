@@ -194,6 +194,7 @@ def test_wrong_owner_cannot_issue_code(registry):
             owner_id="another-owner",
             request_id=approved.request_id,
             authorization_request=authorization_request(),
+            clients=CLIENTS,
             now=NOW,
         )
 
