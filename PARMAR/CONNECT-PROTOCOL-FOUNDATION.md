@@ -291,3 +291,15 @@ This is a compatibility-gated mTLS option, not universal AI-client linking. A cl
 The registry accepts DER bytes only from a trusted provisioning process. It does not validate certificate chains, issue certificates, hold private keys, configure a CA, or implement a client self-service enrolment protocol. The TLS server must independently require client certificates, validate them against the configured CA, enforce certificate validity, and terminate TLS directly at the trusted PARMAR process. Proxy headers remain untrusted. Production CA provisioning, revocation distribution/CRL or OCSP strategy, key custody, audit retention, and real handshake interoperability still require deployment design and independent security review.
 
 Tests in `PARMAR/tests/test_connect_mtls_registry.py` cover persistence, permissions, expiry, revocation, rotation atomicity, identity binding, malformed inputs, and unsafe storage paths. The mTLS resolver now accepts the persistent registry and rejects TLS versions below 1.2. This does not activate external redemption, mount OAuth/MCP routes, or change Runtime NO-GO, human consent, or the ₹0/no-paid-fallback policy.
+
+
+## Real TLS handshake conformance (CONNECT-31)
+
+`PARMAR/tests/test_connect_mtls_handshake.py` now creates ephemeral test-only CA, server, and client certificates with the OpenSSL CLI, starts a loopback TLS server that requires client certificates, and performs actual TLS handshakes using Python's `ssl` stack.
+
+- A trusted client certificate signed by the configured test CA completes a TLS 1.2+ handshake and resolves only when its exact DER fingerprint is registered.
+- A CA-valid but unregistered client certificate completes TLS authentication but is denied by the PARMAR identity registry.
+- A client that presents no certificate is rejected by the TLS server because `CERT_REQUIRED` is enforced.
+- The resolver checks the server-side `SSLObject` attached to the accepted `SSLSocket`, requires `CERT_REQUIRED`, verifies negotiated TLS 1.2 or TLS 1.3, and hashes the peer DER certificate. It does not inspect forwarded headers or bearer claims.
+
+These are local test fixtures only; no test CA or private key is shipped as a production trust anchor. CI requires the OpenSSL CLI (available on the Ubuntu runner). The tests do not configure a production CA, validate a live external AI vendor, exercise CRL/OCSP revocation, or prove reverse-proxy termination safety. Production mTLS remains unmounted and NO-GO until CA/key operations, certificate status distribution, monitoring, rate limiting, and independent security review are complete.
