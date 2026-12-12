@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable, Mapping, Protocol
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 from .mtls_registry import AuditAnchor, AuditAnchorStore
 
@@ -156,7 +156,8 @@ class RemoteAuditAnchorStore(AuditAnchorStore):
             _ = parsed.port
         except ValueError as error:
             raise ValueError("Audit endpoint port is invalid.") from error
-        if parsed.path and (parsed.path.startswith("//") or "/../" in f"{parsed.path}/"):
+        decoded_path = unquote(parsed.path)
+        if decoded_path.startswith("//") or any(part in {".", ".."} for part in decoded_path.split("/")):
             raise ValueError("Audit endpoint path is invalid.")
         return value.rstrip("/")
 
@@ -281,7 +282,13 @@ class RemoteAuditAnchorStore(AuditAnchorStore):
             raise
         except Exception as error:
             raise RemoteAuditTransportError("Remote audit transport failed.") from error
-        if type(response) is not RemoteHTTPResponse or not isinstance(response.body, bytes):
+        if (
+            type(response) is not RemoteHTTPResponse
+            or type(response.status) is not int
+            or not 100 <= response.status <= 599
+            or not isinstance(response.headers, Mapping)
+            or not isinstance(response.body, bytes)
+        ):
             raise RemoteAuditTransportError("Remote audit transport returned an invalid response.")
         if len(response.body) > self.MAX_RESPONSE_BYTES:
             raise RemoteAuditTransportError("Remote audit response exceeds the size limit.")
@@ -289,7 +296,9 @@ class RemoteAuditAnchorStore(AuditAnchorStore):
 
     @staticmethod
     def _json_response(response: RemoteHTTPResponse) -> dict:
-        content_type = next((v for k, v in response.headers.items() if k.lower() == "content-type"), "")
+        if not isinstance(response.headers, Mapping):
+            raise RemoteAuditTransportError("Remote audit service returned invalid headers.")
+        content_type = next((v for k, v in response.headers.items() if isinstance(k, str) and k.lower() == "content-type"), "")
         if not isinstance(content_type, str) or "application/json" not in content_type.lower():
             raise RemoteAuditTransportError("Remote audit service returned a non-JSON response.")
         try:
