@@ -1,0 +1,79 @@
+from io import BytesIO
+import socket
+
+import pytest
+
+from PARMAR.connect.host_boundary import (
+    MAX_CONNECT_BODY_BYTES,
+    BoundedHTTPRequest,
+    ConnectHostProtocolError,
+    read_bounded_http_request,
+    require_tls_connection,
+    safe_connect_log_fields,
+)
+
+
+def test_reads_origin_form_request_with_bounded_body():
+    raw = (
+        b"POST /mcp?access_token=secret HTTP/1.1\r\n"
+        b"Host: parmar.example\r\n"
+        b"Content-Type: application/json\r\n"
+        b"Content-Length: 2\r\n\r\n{}"
+    )
+    request = read_bounded_http_request(BytesIO(raw))
+    assert request.method == "POST"
+    assert request.path == "/mcp"
+    assert request.query_string == "access_token=secret"
+    assert request.headers["host"] == "parmar.example"
+    assert request.body == b"{}"
+
+
+@pytest.mark.parametrize("raw", [
+    b"POST /mcp HTTP/1.1\r\nContent-Length: 1\r\ncontent-length: 1\r\n\r\nx",
+    b"POST /mcp HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n",
+    b"POST /mcp HTTP/1.1\r\nContent-Length: +1\r\n\r\nx",
+    b"POST http://evil.example/mcp HTTP/1.1\r\nHost: evil.example\r\n\r\n",
+    b"POST /mcp HTTP/1.1\r\n X-Folded: yes\r\n\r\n",
+])
+def test_rejects_ambiguous_http_framing_and_targets(raw):
+    with pytest.raises(ConnectHostProtocolError):
+        read_bounded_http_request(BytesIO(raw))
+
+
+def test_rejects_oversized_body_before_reading_it():
+    raw = (
+        b"POST /mcp HTTP/1.1\r\nContent-Length: "
+        + str(MAX_CONNECT_BODY_BYTES + 1).encode()
+        + b"\r\n\r\n"
+    )
+    with pytest.raises(ConnectHostProtocolError, match="too large"):
+        read_bounded_http_request(BytesIO(raw))
+
+
+def test_rejects_incomplete_body():
+    raw = b"POST /mcp HTTP/1.1\r\nContent-Length: 4\r\n\r\n{}"
+    with pytest.raises(ConnectHostProtocolError, match="Incomplete"):
+        read_bounded_http_request(BytesIO(raw))
+
+
+def test_log_fields_never_include_query_or_authorization():
+    request = BoundedHTTPRequest(
+        method="GET", path="/oauth/authorize", query_string="code=secret",
+        headers={"authorization": "Bearer secret"}, body=b"",
+    )
+    fields = safe_connect_log_fields(request, 302)
+    assert fields == {
+        "method": "GET", "path": "/oauth/authorize",
+        "status": 302, "body_bytes": 0,
+    }
+    assert "secret" not in repr(fields)
+
+
+def test_plain_socket_is_not_accepted_as_external_tls_connection():
+    left, right = socket.socketpair()
+    try:
+        with pytest.raises(PermissionError, match="TLS socket"):
+            require_tls_connection(left)
+    finally:
+        left.close()
+        right.close()
