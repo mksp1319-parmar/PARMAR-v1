@@ -9,12 +9,12 @@ intentionally not dispatched here.
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from urllib.parse import urlsplit
 
 from .discovery import OAuthDiscovery
 from .http import HTTPResponse, StreamableHTTPTransport
-from .oauth_http import OAuthTokenHTTPHandler
+from .oauth_http import OAuthAuthorizationHTTPHandler, OAuthTokenHTTPHandler
 
 
 class ConnectExternalHTTPAdapter:
@@ -26,6 +26,8 @@ class ConnectExternalHTTPAdapter:
         discovery: OAuthDiscovery,
         token_handler: OAuthTokenHTTPHandler,
         mcp_transport: StreamableHTTPTransport,
+        authorization_handler: OAuthAuthorizationHTTPHandler | None = None,
+        authorization_context_resolver: Callable[[object], tuple[str | None, str | None]] | None = None,
     ) -> None:
         if type(discovery) is not OAuthDiscovery:
             raise TypeError("A trusted static OAuthDiscovery is required.")
@@ -35,6 +37,14 @@ class ConnectExternalHTTPAdapter:
             raise TypeError("A configured StreamableHTTPTransport is required.")
         self._discovery = discovery
         self._token_handler = token_handler
+        if (authorization_handler is None) != (authorization_context_resolver is None):
+            raise ValueError("Authorization handler and trusted context resolver must be configured together.")
+        if authorization_handler is not None and type(authorization_handler) is not OAuthAuthorizationHTTPHandler:
+            raise TypeError("A configured OAuthAuthorizationHTTPHandler is required.")
+        if authorization_context_resolver is not None and not callable(authorization_context_resolver):
+            raise TypeError("A trusted authorization context resolver is required.")
+        self._authorization_handler = authorization_handler
+        self._authorization_context_resolver = authorization_context_resolver
         self._mcp_transport = mcp_transport
         self._mcp_path = urlsplit(discovery.resource).path or "/"
         self._documents = {
@@ -64,6 +74,9 @@ class ConnectExternalHTTPAdapter:
         path: str,
         body: bytes,
         headers: Mapping[str, str],
+        *,
+        query_string: str = "",
+        host_context: object | None = None,
     ) -> HTTPResponse | None:
         """Return a protocol response for a known endpoint, else None.
 
@@ -81,6 +94,22 @@ class ConnectExternalHTTPAdapter:
 
         if method == "GET" and path in self._documents:
             return self._json_response(200, self._documents[path])
+
+        authorization_path = urlsplit(self._discovery.authorization_endpoint).path
+        if path == authorization_path:
+            if method != "GET":
+                return self._json_response(405, {"error": "method_not_allowed"})
+            if self._authorization_handler is None or self._authorization_context_resolver is None:
+                return self._json_response(503, {"error": "authorization_not_configured"})
+            try:
+                owner_id, approved_request_id = self._authorization_context_resolver(host_context)
+            except Exception:
+                return self._json_response(401, {"error": "login_required"})
+            return self._authorization_handler.handle_query_string(
+                query_string,
+                owner_id=owner_id,
+                approved_request_id=approved_request_id,
+            )
 
         token_path = urlsplit(self._discovery.token_endpoint).path
         if path == token_path:
