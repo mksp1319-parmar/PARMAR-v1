@@ -628,6 +628,92 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                 "Restore remains a separate explicit operation to a new destination path.",
             ],
         }
+    @staticmethod
+    def serialize_recovery_validation_report(report: dict[str, object]) -> bytes:
+        """Return deterministic canonical UTF-8 JSON for a validated recovery report."""
+        if not isinstance(report, dict) or report.get("format") != "parmar-connect-recovery-validation-report-v1":
+            raise ValueError("CONNECT recovery report format is invalid.")
+        if report.get("status") != "validated":
+            raise ValueError("CONNECT recovery report is not validated.")
+        required = {"format", "status", "backup", "schema", "audit", "restore_performed", "live_database_modified", "limitations"}
+        if set(report) != required:
+            raise ValueError("CONNECT recovery report fields are incomplete or unexpected.")
+        if report["restore_performed"] is not False or report["live_database_modified"] is not False:
+            raise ValueError("CONNECT recovery report safety flags are invalid.")
+        try:
+            return json.dumps(
+                report, sort_keys=True, separators=(",", ":"),
+                ensure_ascii=True, allow_nan=False,
+            ).encode("ascii")
+        except (TypeError, ValueError, UnicodeError) as exc:
+            raise ValueError("CONNECT recovery report cannot be canonically serialized.") from exc
+
+    @staticmethod
+    def _canonical_signed_recovery_report_payload(
+        report: dict[str, object], key_id: str
+    ) -> bytes:
+        payload = {
+            "format": "parmar-connect-signed-recovery-report-v1",
+            "key_id": key_id,
+            "report": report,
+            "report_sha256": hashlib.sha256(
+                SQLiteInvitationRegistry.serialize_recovery_validation_report(report)
+            ).hexdigest(),
+        }
+        return json.dumps(
+            payload, sort_keys=True, separators=(",", ":"),
+            ensure_ascii=True, allow_nan=False,
+        ).encode("ascii")
+
+    @staticmethod
+    def sign_recovery_validation_report(
+        report: dict[str, object], key: bytes, key_id: str
+    ) -> dict[str, object]:
+        """Authenticate a deterministic recovery report with a caller-managed HMAC key."""
+        SQLiteInvitationRegistry._validate_backup_signing_inputs(key, key_id)
+        payload = SQLiteInvitationRegistry.serialize_recovery_validation_report(report)
+        digest = hashlib.sha256(payload).hexdigest()
+        signed_payload = SQLiteInvitationRegistry._canonical_signed_recovery_report_payload(report, key_id)
+        signature = hmac.new(key, signed_payload, hashlib.sha256).hexdigest()
+        return {
+            "format": "parmar-connect-signed-recovery-report-v1",
+            "key_id": key_id,
+            "report": json.loads(payload.decode("ascii")),
+            "report_sha256": digest,
+            "signature": signature,
+        }
+
+    @staticmethod
+    def verify_signed_recovery_validation_report(
+        envelope: dict[str, object], key: bytes, expected_key_id: str
+    ) -> dict[str, object]:
+        """Verify report schema, canonical digest, key identity, and HMAC signature."""
+        SQLiteInvitationRegistry._validate_backup_signing_inputs(key, expected_key_id)
+        required = {"format", "key_id", "report", "report_sha256", "signature"}
+        if not isinstance(envelope, dict) or set(envelope) != required:
+            raise ValueError("CONNECT signed recovery report envelope is invalid.")
+        if envelope["format"] != "parmar-connect-signed-recovery-report-v1":
+            raise ValueError("CONNECT signed recovery report format is unsupported.")
+        key_id = SQLiteInvitationRegistry._backup_key_id(envelope["key_id"])
+        if not hmac.compare_digest(key_id, expected_key_id):
+            raise ValueError("CONNECT recovery report key ID mismatch.")
+        report = envelope["report"]
+        canonical = SQLiteInvitationRegistry.serialize_recovery_validation_report(report)
+        digest = hashlib.sha256(canonical).hexdigest()
+        supplied_digest = envelope["report_sha256"]
+        if not isinstance(supplied_digest, str) or len(supplied_digest) != 64 or any(ch not in "0123456789abcdef" for ch in supplied_digest):
+            raise ValueError("CONNECT recovery report digest encoding is invalid.")
+        if not hmac.compare_digest(supplied_digest, digest):
+            raise ValueError("CONNECT recovery report digest mismatch.")
+        signature = envelope["signature"]
+        if not isinstance(signature, str) or len(signature) != 64 or any(ch not in "0123456789abcdef" for ch in signature):
+            raise ValueError("CONNECT recovery report signature encoding is invalid.")
+        signed_payload = SQLiteInvitationRegistry._canonical_signed_recovery_report_payload(report, key_id)
+        expected_signature = hmac.new(key, signed_payload, hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(signature, expected_signature):
+            raise ValueError("CONNECT recovery report signature verification failed.")
+        return json.loads(canonical.decode("ascii"))
+
     def verify_backup_key_audit_recovery(
         self, candidate: dict[str, object], signed_trusted_checkpoint: dict[str, object],
         key: bytes, expected_key_id: str
