@@ -42,6 +42,15 @@ test('viseme controller reports missing shapes without inventing morph targets',
   assert.equal(controller.set('TH', 1), false);
 });
 
+test('unavailable viseme leaves the currently active mouth shape unchanged', () => {
+  const face = makeFace(['PP']);
+  const controller = new VOKKIVisemeController(face.root);
+  assert.equal(controller.set('PP', 0.65), true);
+  assert.equal(controller.set('TH', 1), false);
+  assert.equal(face.influences[0], 0.65);
+  assert.equal(controller.currentViseme, 'PP');
+});
+
 test('viseme controller rejects unknown names and non-finite weights', () => {
   const face = makeFace();
   const controller = new VOKKIVisemeController(face.root);

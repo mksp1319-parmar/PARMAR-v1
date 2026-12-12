@@ -41,6 +41,12 @@ class VOKKIVisemeController {
     const weight = Number(intensity);
     if (!Number.isFinite(weight)) throw new TypeError('Viseme intensity must be a finite number.');
     const bounded = Math.max(0, Math.min(1, weight));
+    const requestedTarget = `viseme_${normalized}`;
+    const targetAvailable = this.meshes.some(
+      (mesh) => Number.isInteger(mesh.dictionary[requestedTarget]),
+    );
+    // A missing requested shape must not clear the currently active mouth shape.
+    if (!targetAvailable) return false;
     let applied = false;
     for (const candidate of VISEME_NAMES) {
       const target = `viseme_${candidate}`;
