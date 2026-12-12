@@ -103,8 +103,8 @@ def test_independent_checkpoint_detects_tail_truncation(tmp_path):
 
 
 def test_checkpoint_verifies_prefix_after_newer_events(tmp_path):
-    r=reg(tmp_path)
-    r.register(certificate_der=A,identity=I,now=NOW)
+    r=store(tmp_path)
+    r.register(certificate_der=CERT_A, identity=IDENTITY, now=NOW)
     checkpoint=r.create_audit_checkpoint(now=NOW.replace(hour=1))
     r.register(certificate_der=CERT_B, identity=VerifiedClientIdentity("audit-client-2", "Second Audit Client"), now=NOW.replace(hour=2))
     assert r.verify_audit_checkpoint(checkpoint)
@@ -112,8 +112,8 @@ def test_checkpoint_verifies_prefix_after_newer_events(tmp_path):
 
 def test_checkpoint_rejects_forged_or_future_timestamp(tmp_path):
     from dataclasses import replace
-    r=reg(tmp_path)
-    r.register(certificate_der=A,identity=I,now=NOW)
+    r=store(tmp_path)
+    r.register(certificate_der=CERT_A, identity=IDENTITY, now=NOW)
     checkpoint=r.create_audit_checkpoint(now=NOW.replace(hour=1))
     assert not r.verify_audit_checkpoint(replace(checkpoint,event_hash="f"*64))
     assert not r.verify_audit_checkpoint(replace(checkpoint,generated_at=NOW.replace(hour=0)))
@@ -121,17 +121,17 @@ def test_checkpoint_rejects_forged_or_future_timestamp(tmp_path):
 
 
 def test_empty_checkpoint_is_valid_and_does_not_claim_history(tmp_path):
-    r=reg(tmp_path)
+    r=store(tmp_path)
     checkpoint=r.create_audit_checkpoint(now=NOW)
     assert checkpoint.sequence == 0
     assert r.verify_audit_checkpoint(checkpoint)
-    r.register(certificate_der=A,identity=I,now=NOW)
+    r.register(certificate_der=CERT_A, identity=IDENTITY, now=NOW)
     assert r.verify_audit_checkpoint(checkpoint)
 
 
 def test_checkpoint_creation_refuses_corrupted_history(tmp_path):
-    r=reg(tmp_path)
-    r.register(certificate_der=A,identity=I,now=NOW)
+    r=store(tmp_path)
+    r.register(certificate_der=CERT_A, identity=IDENTITY, now=NOW)
     with r._connect() as db:
         db.execute("UPDATE connect_mtls_audit SET event_hash=? WHERE sequence=1",("f"*64,))
     with pytest.raises(ValueError):
