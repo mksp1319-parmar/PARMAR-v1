@@ -18,6 +18,7 @@ MAX_CONNECT_HEADER_BYTES = 16_384
 MAX_CONNECT_REQUEST_LINE_BYTES = 8_192
 MAX_CONNECT_BODY_BYTES = 65_536
 _HEADER_NAME = re.compile(r"^[!#$%&'*+.^_`|~0-9A-Za-z-]+$")
+_METHOD_TOKEN = re.compile(r"^[A-Za-z0-9!#$%&'*+.^_`|~-]+$")
 
 
 @dataclass(frozen=True)
@@ -99,7 +100,7 @@ def read_bounded_http_request(stream: BinaryIO) -> BoundedHTTPRequest:
         method, target, version = request_line.split(" ")
     except (UnicodeDecodeError, ValueError) as exc:
         raise ConnectHostProtocolError("Malformed request line.") from exc
-    if not re.fullmatch(r"[A-Z]{1,16}", method) or version not in {"HTTP/1.0", "HTTP/1.1"}:
+    if not _METHOD_TOKEN.fullmatch(method) or len(method) > 32 or version not in {"HTTP/1.0", "HTTP/1.1"}:
         raise ConnectHostProtocolError("Unsupported HTTP request line.")
     if not target.startswith("/") or target.startswith("//"):
         raise ConnectHostProtocolError("Only origin-form request targets are accepted.")
