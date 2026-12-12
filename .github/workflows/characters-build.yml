@@ -1,8 +1,12 @@
 name: PARMAR VOKKI - NYRA and ALTHEA 3D Builds
+
+concurrency:
+  group: parmar-vokki-character-builds
+  cancel-in-progress: false
 on:
   workflow_dispatch:
   push:
-    branches: [parmar/vokki-riven-3d]
+    branches: [main]
     paths:
       - 'riven_pipeline/**'
       - '.github/workflows/characters-build.yml'
@@ -11,7 +15,7 @@ permissions:
 jobs:
   build-characters:
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 120
     steps:
       - name: Checkout PARMAR
         uses: actions/checkout@v4
@@ -30,6 +34,8 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Test speech-viseme authoring
+        run: python -m unittest riven_pipeline.test_author_speech_visemes
       - name: Install browser dependencies
         run: |
           npm install --no-save playwright@1.56.1
@@ -60,6 +66,7 @@ jobs:
             export CHARACTER_CONFIG="$GITHUB_WORKSPACE/riven_pipeline/characters/${CHARACTER,,}.json"
             export CHARACTER_OUTPUT_DIR="$GITHUB_WORKSPACE/dist/${CHARACTER,,}"
             node riven_pipeline/build_character.mjs
+            python riven_pipeline/author_speech_visemes.py "$CHARACTER_OUTPUT_DIR/$CHARACTER.glb" --out "$CHARACTER_OUTPUT_DIR/$CHARACTER.glb"
             python riven_pipeline/validate_riven_glb.py "$CHARACTER_OUTPUT_DIR/$CHARACTER.glb" --out "$CHARACTER_OUTPUT_DIR/${CHARACTER}_validation.json"
             LIBGL_ALWAYS_SOFTWARE=1 PYTHONPATH=/tmp/blender-python-deps blender --background --python riven_pipeline/create_character_blend.py -- --input "$CHARACTER_OUTPUT_DIR/$CHARACTER.glb" --outdir "$CHARACTER_OUTPUT_DIR" --name "$CHARACTER"
             test -s "$CHARACTER_OUTPUT_DIR/$CHARACTER.glb"
@@ -77,14 +84,43 @@ jobs:
             cp "dist/$LOWER/${CHARACTER}_validation.json" "PARMAR/interface/static/assets/voki/$LOWER/validation.json"
             cat > "PARMAR/interface/static/assets/voki/$LOWER/manifest.json" <<EOF
           {
+            "version": 1,
+            "id": "$LOWER",
             "character": "$CHARACTER",
+            "name": "$CHARACTER",
             "format": "glTF 2.0 binary",
             "asset": "/static/assets/voki/$LOWER/$CHARACTER.glb",
             "source": "Pinned CharacterCreator generated assets with PARMAR character-specific configuration",
-            "integration": "PARMAR VOKKI desktop Three.js runtime - asset staged; runtime selector acceptance pending",
+            "integration": "PARMAR VOKKI manifest-driven desktop Three.js runtime",
             "mobile": "Existing mobile VOKKI presentation remains unchanged",
-            "speech_visemes": "Not yet implemented; separately tracked",
-            "validation": "See validation.json; workflow requires humanoid skin, morph targets and animation clips"
+            "animations": {
+              "idle": "idle_breathe",
+              "walk": "walk",
+              "run": "run",
+              "look": "idle_look",
+              "gesture": "idle_fidget"
+            },
+            "expressions": {},
+            "gaze": {
+              "left": "look_left",
+              "right": "look_right",
+              "up": "look_up",
+              "down": "look_down",
+              "blinkLeft": "blink_left",
+              "blinkRight": "blink_right"
+            },
+            "visemes": {
+              "sil": "viseme_sil", "PP": "viseme_PP", "FF": "viseme_FF",
+              "TH": "viseme_TH", "DD": "viseme_DD", "kk": "viseme_kk",
+              "CH": "viseme_CH", "SS": "viseme_SS", "nn": "viseme_nn",
+              "RR": "viseme_RR", "aa": "viseme_aa", "E": "viseme_E",
+              "I": "viseme_I", "O": "viseme_O", "U": "viseme_U"
+            },
+            "verification": {
+              "glbStructure": "PASS only after humanoid, animation and 15 speech-viseme validation",
+              "browserRendering": "Pending merged-runtime browser acceptance",
+              "speechVisemes": "15 procedural Body-mesh morph targets authored; audio timing and visual quality require separate acceptance"
+            }
           }
           EOF
           done
@@ -93,9 +129,9 @@ jobs:
           git add PARMAR/interface/static/assets/voki/nyra PARMAR/interface/static/assets/voki/althea
           if ! git diff --cached --quiet; then
             git commit -m "Add verified NYRA and ALTHEA 3D character assets"
-            git fetch origin parmar/vokki-riven-3d
+            git fetch origin main
             git rebase FETCH_HEAD
-            git push origin HEAD:parmar/vokki-riven-3d
+            git push origin HEAD:main
           fi
       - name: Upload NYRA and ALTHEA deliverables
         uses: actions/upload-artifact@v4
