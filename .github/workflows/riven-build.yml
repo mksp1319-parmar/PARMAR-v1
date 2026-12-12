@@ -159,10 +159,13 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add PARMAR/interface/static/assets/voki/riven PARMAR/interface/static/assets/voki/nyra PARMAR/interface/static/assets/voki/althea
           if ! git diff --cached --quiet; then
-            git commit -m "Build and validate all VOKKI character speech rigs"
             for attempt in 1 2 3; do
               git fetch origin main
-              git rebase origin/main
+              git reset --soft origin/main
+              git reset
+              git add PARMAR/interface/static/assets/voki/riven PARMAR/interface/static/assets/voki/nyra PARMAR/interface/static/assets/voki/althea
+              if git diff --cached --quiet; then exit 0; fi
+              git commit -m "Build and validate all VOKKI character speech rigs"
               if git push origin HEAD:main; then exit 0; fi
               sleep 2
             done

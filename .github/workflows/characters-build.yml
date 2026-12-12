@@ -1,11 +1,7 @@
 name: PARMAR VOKKI - NYRA and ALTHEA 3D Builds
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - 'riven_pipeline/**'
-      - '.github/workflows/characters-build.yml'
+  # NYRA and ALTHEA are now built by the unified three-character workflow.
 permissions:
   contents: write
 jobs:
