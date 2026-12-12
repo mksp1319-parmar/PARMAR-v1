@@ -303,3 +303,22 @@ def test_external_adapter_full_owner_consent_oauth_mcp_and_revocation(tmp_path):
     assert registry.revoke_oauth_token_family(owner_id="owner-1", family_id=family_id)
     revoked = adapter.handle("POST", "/mcp", call_body, call_headers)
     assert revoked is not None and revoked.status == 401
+
+
+@pytest.mark.parametrize("body,headers,status", [
+    (b"x" * 65_537, {}, 413),
+    (b"abc", {"Content-Length": "2"}, 400),
+    (b"abc", {"Content-Length": "3", "content-length": "3"}, 400),
+    (b"abc", {"Transfer-Encoding": "chunked"}, 400),
+    (b"abc", {"Content-Length": "+3"}, 400),
+])
+def test_external_adapter_rejects_ambiguous_or_oversized_http_framing(
+    adapter, body, headers, status
+):
+    response = adapter.handle("POST", "/oauth/token", body, headers)
+    assert response is not None and response.status == status
+
+
+def test_external_adapter_rejects_non_bytes_body(adapter):
+    response = adapter.handle("POST", "/oauth/token", "grant_type=invalid", {})
+    assert response is not None and response.status == 400
