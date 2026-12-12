@@ -460,12 +460,16 @@
 
     setViseme(name, intensity = 1) {
       if (!this.visemeKeys.has(name)) return false;
+      // Apply the requested viseme before clearing the previous one. If the
+      // target is missing, retain the current mouth shape instead of mutating
+      // the face and then reporting a failed transition.
+      const applied = this.set(name, intensity);
+      if (!applied) return false;
       for (const key of this.visemeKeys) {
         if (key !== name) this.set(key, 0);
       }
-      const applied = this.set(name, intensity);
-      this.currentViseme = applied && intensity > 0 ? name : null;
-      return applied;
+      this.currentViseme = intensity > 0 ? name : null;
+      return true;
     }
 
     clear() {

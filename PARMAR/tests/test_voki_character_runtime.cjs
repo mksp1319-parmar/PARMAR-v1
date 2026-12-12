@@ -138,8 +138,12 @@ test('viseme availability reflects real morph targets, not manifest declarations
   assert.deepEqual(availability.available, ['PP']);
   assert.ok(availability.missing.includes('TH'));
   assert.deepEqual(availability.missingTargets.TH, ['viseme_TH']);
+  assert.equal(controller.setViseme('PP', 0.8), true);
+  assert.equal(controller.currentViseme, 'PP');
+  assert.deepEqual(mesh.morphTargetInfluences, [0.8, 0]);
   assert.equal(controller.setViseme('TH', 0.7), false);
-  assert.deepEqual(mesh.morphTargetInfluences, [0, 0]);
+  assert.equal(controller.currentViseme, 'PP');
+  assert.deepEqual(mesh.morphTargetInfluences, [0.8, 0]);
 });
 
 test('morph controllers drive only mapped face, gaze, and viseme targets', () => {
