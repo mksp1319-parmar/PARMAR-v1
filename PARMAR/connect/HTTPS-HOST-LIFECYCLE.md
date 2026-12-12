@@ -41,3 +41,8 @@ No listener is created here. The existing startup NO-GO for external listener an
 ## CONNECT-83 delivery leases
 
 Checkpoint delivery claims are serialized with SQLite `BEGIN IMMEDIATE` and a five-minute lease. A live claim returns `in_progress` without calling the sink. Expired claims can be reclaimed after a process crash. A worker may acknowledge only while its unique claim token remains current; a slow worker whose lease was reclaimed returns `stale_worker` and cannot overwrite the newer result. Remote sink writes must remain idempotent by checkpoint digest because a process can crash after remote acceptance but before local acknowledgement. Configure sink request timeouts comfortably below the lease duration; the lease is not a substitute for a bounded transport timeout.
+
+
+## CONNECT-84 external checkpoint rollback checks
+
+`verify_backup_key_audit_checkpoint_progress(candidate, trusted)` validates both checkpoint shapes and digests, rejects a candidate behind the independently retrieved trusted checkpoint, and rejects a different head at the same event count (fork). Exact same-position checkpoints are idempotently accepted; a strictly later position is accepted. This is a monotonic-position guard, not proof that two different heads share the same event-chain ancestry. Before trusting a candidate, also call `verify_backup_key_audit_checkpoint(candidate)` against the local chain and obtain `trusted` from independent external custody. A digest alone is not an authenticity mechanism; protect the external checkpoint with the sink's authenticated receipt/signature policy.
