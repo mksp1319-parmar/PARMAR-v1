@@ -1,4 +1,4 @@
-# CONNECT HTTPS host lifecycle (CONNECT-47)
+# CONNECT HTTPS host lifecycle (CONNECT-48)
 
 Status: opt-in host class implemented; not started or mounted by PARMAR.
 
@@ -12,7 +12,10 @@ Status: opt-in host class implemented; not started or mounted by PARMAR.
 - Parses exactly one HTTP/1.x origin-form request using the CONNECT-46 parser.
 - Resolves owner-session context only for the configured OAuth authorization path, using an injected host-owned resolver. The request headers and forwarded identity are not passed to that resolver.
 - Dispatches through `ConnectExternalHTTPAdapter`, writes a `Connection: close` response, and closes the socket.
-- Emits only the redacted safe log projection; logger failures do not change request authorization.
+- Emits only a fixed route label in logs; raw request paths, query strings, authorization headers, and bodies are excluded. Logger failures do not change request authorization.
+- Rejects already TLS-wrapped input sockets to prevent accidental double wrapping.
+- Validates outbound response header names and values, drops duplicate/reserved/invalid headers, and owns framing headers (`Content-Length`, `Connection`, and `Transfer-Encoding`).
+- Includes OpenSSL-backed TLS integration tests for certificate-verified discovery dispatch and server-owned authorization context resolution, plus response-header and log-redaction tests.
 
 Parser failures map to bounded HTTP statuses (400, 408, 413, 431). TLS/transport errors fail closed. No exception details, query strings, authorization headers, request bodies, invitation secrets, or OAuth codes are logged.
 
