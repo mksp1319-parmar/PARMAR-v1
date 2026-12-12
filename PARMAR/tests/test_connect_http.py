@@ -17,6 +17,11 @@ BASE_HEADERS = {
 AUTH = AuthorizationContext(
     subject="verified-connect-client",
     scopes=frozenset({"connect.tools.read"}),
+    owner_id="owner-1",
+    client_id="verified-connect-client",
+    issuer="https://parmar.example",
+    resource="https://parmar.example/mcp",
+    expires_at=__import__("datetime").datetime(2027, 1, 1, tzinfo=__import__("datetime").timezone.utc),
 )
 
 
