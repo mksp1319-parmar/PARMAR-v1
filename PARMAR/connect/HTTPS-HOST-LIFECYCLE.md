@@ -62,3 +62,7 @@ create_recovery_validation_report(...) verifies a signed backup manifest against
 ## CONNECT-89 backup schema compatibility
 
 Recovery validation now requires the supported SQLite `user_version` (currently 0) and verifies required CONNECT tables and columns, including the backup-key audit event and signing-key lifecycle tables. Unknown schema versions, missing tables, or missing required columns fail closed before checkpoint validation. This is a compatibility gate, not an automatic migration; a future schema change must deliberately update the supported version and compatibility profile with migration tests.
+
+## CONNECT-90 recovery report completeness
+
+The recovery validation report now includes a schema inventory sourced from the signed backup manifest: SQLite `user_version`, `application_id`, and the complete non-internal table list. It also records the named recovery compatibility profile and explicit required-table/required-column validation results. The report's table inventory is covered by the backup manifest signature; a modified inventory fails manifest verification. The trusted audit checkpoint is verified against the backup's read-only audit rows, while the candidate checkpoint is checked against the current registry and may legitimately be newer than the backup snapshot. These are distinct facts and are labelled accordingly.
