@@ -11,7 +11,6 @@ import hashlib
 import os
 import sqlite3
 import stat
-import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
