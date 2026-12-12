@@ -352,3 +352,54 @@ def test_backup_audit_event_listing_has_bounded_limit(tmp_path):
     registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
     with pytest.raises(ValueError, match="between 1 and 1000"):
         registry.list_backup_key_audit_events(limit=1001)
+
+def test_backup_key_audit_checkpoint_verifies_empty_and_populated_prefix(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    empty = registry.create_backup_key_audit_checkpoint()
+    assert empty["event_count"] == 0
+    assert registry.verify_backup_key_audit_checkpoint(empty)
+
+    registry.register_backup_signing_key("checkpoint-key")
+    checkpoint = registry.create_backup_key_audit_checkpoint()
+    assert checkpoint["event_count"] == 1
+    assert registry.verify_backup_key_audit_checkpoint(checkpoint)
+
+
+def test_backup_key_audit_checkpoint_remains_valid_after_later_appends(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    registry.register_backup_signing_key("checkpoint-first")
+    checkpoint = registry.create_backup_key_audit_checkpoint()
+    registry.rotate_backup_signing_key("checkpoint-second")
+
+    assert registry.verify_backup_key_audit_checkpoint(checkpoint)
+    assert registry.verify_backup_key_audit_chain()
+
+
+def test_backup_key_audit_checkpoint_detects_tampered_anchored_prefix(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    registry.register_backup_signing_key("checkpoint-tamper")
+    checkpoint = registry.create_backup_key_audit_checkpoint()
+    with sqlite3.connect(registry.database_path) as db:
+        db.execute(
+            "UPDATE connect_backup_key_events SET details_json=? WHERE event_id=1",
+            ('{"tampered":true}',),
+        )
+
+    with pytest.raises(sqlite3.DatabaseError, match="checkpoint chain mismatch"):
+        registry.verify_backup_key_audit_checkpoint(checkpoint)
+
+
+def test_backup_key_audit_checkpoint_rejects_modified_or_malformed_checkpoint(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    registry.register_backup_signing_key("checkpoint-invalid")
+    checkpoint = registry.create_backup_key_audit_checkpoint()
+
+    modified = dict(checkpoint)
+    modified["head_hash"] = "f" * 64
+    with pytest.raises(ValueError, match="digest mismatch"):
+        registry.verify_backup_key_audit_checkpoint(modified)
+
+    malformed = dict(checkpoint)
+    malformed["unexpected"] = "field"
+    with pytest.raises(ValueError, match="shape is invalid"):
+        registry.verify_backup_key_audit_checkpoint(malformed)
