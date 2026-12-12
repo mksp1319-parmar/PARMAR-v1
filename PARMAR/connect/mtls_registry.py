@@ -13,6 +13,7 @@ import json
 import os
 import sqlite3
 import stat
+import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -31,6 +32,22 @@ class MTLSCertificateRecord:
     expires_at: datetime
     revoked_at: datetime | None
     rotated_from: str | None
+
+
+@dataclass(frozen=True)
+class MTLSIncidentRecord:
+    incident_id: str
+    severity: str
+    client_id: str
+    fingerprint: str | None
+    reason_code: str
+    description: str
+    status: str
+    opened_at: datetime
+    opened_by: str
+    resolved_at: datetime | None
+    resolved_by: str | None
+    resolution_summary: str | None
 
 
 @dataclass(frozen=True)
@@ -95,6 +112,19 @@ class SQLiteMTLSClientRegistry:
             """)
             db.execute("""CREATE INDEX IF NOT EXISTS idx_connect_mtls_client_status
                           ON connect_mtls_certificates(client_id,status,expires_at)""")
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS connect_mtls_incidents (
+                    incident_id TEXT PRIMARY KEY,
+                    severity TEXT NOT NULL CHECK(severity IN ('critical','high','medium','low')),
+                    client_id TEXT NOT NULL, fingerprint TEXT,
+                    reason_code TEXT NOT NULL CHECK(reason_code IN
+                        ('compromise','key_loss','suspicious_activity','operator_action','other')),
+                    description TEXT NOT NULL,
+                    status TEXT NOT NULL CHECK(status IN ('open','resolved')),
+                    opened_at TEXT NOT NULL, opened_by TEXT NOT NULL,
+                    resolved_at TEXT, resolved_by TEXT, resolution_summary TEXT
+                )
+            """)
             db.execute("""
                 CREATE TABLE IF NOT EXISTS connect_mtls_audit (
                     sequence INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -404,3 +434,115 @@ class SQLiteMTLSClientRegistry:
                 (client_id,),
             ).fetchall()
         return tuple(self._record(row) for row in rows)
+
+
+    @staticmethod
+    def _operator_id(value: str) -> str:
+        if not isinstance(value, str) or not value.strip() or value != value.strip() or len(value) > 200:
+            raise ValueError("A trusted operator identifier is required.")
+        return value
+
+    @staticmethod
+    def _incident_record(row: sqlite3.Row) -> MTLSIncidentRecord:
+        return MTLSIncidentRecord(
+            incident_id=row["incident_id"], severity=row["severity"], client_id=row["client_id"],
+            fingerprint=row["fingerprint"], reason_code=row["reason_code"], description=row["description"],
+            status=row["status"], opened_at=datetime.fromisoformat(row["opened_at"]),
+            opened_by=row["opened_by"],
+            resolved_at=datetime.fromisoformat(row["resolved_at"]) if row["resolved_at"] else None,
+            resolved_by=row["resolved_by"], resolution_summary=row["resolution_summary"],
+        )
+
+    def emergency_revoke(self, *, actor_id: str, severity: str, reason_code: str,
+                         description: str, client_id: str | None = None,
+                         fingerprint: str | None = None, now: datetime | None = None) -> MTLSIncidentRecord:
+        actor = self._operator_id(actor_id)
+        if (client_id is None) == (fingerprint is None):
+            raise ValueError("Specify exactly one client_id or certificate fingerprint.")
+        if severity not in {"critical", "high", "medium", "low"}:
+            raise ValueError("Incident severity is invalid.")
+        if reason_code not in {"compromise", "key_loss", "suspicious_activity", "operator_action", "other"}:
+            raise ValueError("Incident reason code is invalid.")
+        if not isinstance(description, str) or not description.strip() or len(description.strip()) > 500:
+            raise ValueError("Incident description must be 1–500 characters.")
+        description = " ".join(description.split())
+        if client_id is not None and (not isinstance(client_id, str) or not client_id.strip()
+                or client_id != client_id.strip() or len(client_id) > 200):
+            raise ValueError("Client identifier is invalid.")
+        key = self._valid_fingerprint(fingerprint) if fingerprint is not None else None
+        current, incident_id = self._now(now), str(uuid.uuid4())
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            try:
+                if key:
+                    rows = db.execute("SELECT fingerprint,client_id FROM connect_mtls_certificates WHERE fingerprint=? AND status='active'", (key,)).fetchall()
+                    if not rows:
+                        raise LookupError("No active certificate matches the incident target.")
+                    target_client = rows[0]["client_id"]
+                else:
+                    target_client = client_id
+                    rows = db.execute("SELECT fingerprint,client_id FROM connect_mtls_certificates WHERE client_id=? AND status='active'", (target_client,)).fetchall()
+                db.execute("""INSERT INTO connect_mtls_incidents
+                    (incident_id,severity,client_id,fingerprint,reason_code,description,status,opened_at,opened_by)
+                    VALUES (?,?,?,?,?,?,'open',?,?)""",
+                    (incident_id,severity,target_client,key,reason_code,description,current.isoformat(),actor))
+                self._append_audit(db,event_type="security_incident_opened",
+                    fingerprint=key or "0"*64,client_id=target_client,occurred_at=current,
+                    details={"incident_id":incident_id,"severity":severity,"reason_code":reason_code,
+                             "actor_id":actor,"description":description})
+                for item in rows:
+                    db.execute("UPDATE connect_mtls_certificates SET status='revoked',revoked_at=? WHERE fingerprint=? AND status='active'",
+                               (current.isoformat(),item["fingerprint"]))
+                    self._append_audit(db,event_type="certificate_emergency_revoked",
+                        fingerprint=item["fingerprint"],client_id=target_client,occurred_at=current,
+                        details={"incident_id":incident_id,"actor_id":actor,"reason_code":reason_code})
+                result=db.execute("SELECT * FROM connect_mtls_incidents WHERE incident_id=?",(incident_id,)).fetchone()
+                db.commit()
+                return self._incident_record(result)
+            except Exception:
+                db.rollback()
+                raise
+
+    def list_incidents(self, *, status: str | None = None, limit: int = 100) -> tuple[MTLSIncidentRecord, ...]:
+        if status not in {None,"open","resolved"}:
+            raise ValueError("Incident status filter is invalid.")
+        if isinstance(limit,bool) or not isinstance(limit,int) or not 1 <= limit <= 1000:
+            raise ValueError("Incident limit must be between 1 and 1000.")
+        with self._connect() as db:
+            if status is None:
+                rows=db.execute("SELECT * FROM connect_mtls_incidents ORDER BY opened_at DESC LIMIT ?",(limit,)).fetchall()
+            else:
+                rows=db.execute("SELECT * FROM connect_mtls_incidents WHERE status=? ORDER BY opened_at DESC LIMIT ?",(status,limit)).fetchall()
+        return tuple(self._incident_record(row) for row in rows)
+
+    def resolve_incident(self, *, incident_id: str, actor_id: str,
+                         resolution_summary: str, now: datetime | None = None) -> MTLSIncidentRecord:
+        actor=self._operator_id(actor_id)
+        try:
+            key=str(uuid.UUID(incident_id))
+        except (TypeError,ValueError,AttributeError) as error:
+            raise ValueError("Incident identifier is invalid.") from error
+        if not isinstance(resolution_summary,str) or not resolution_summary.strip() or len(resolution_summary.strip()) > 500:
+            raise ValueError("Resolution summary must be 1–500 characters.")
+        summary=" ".join(resolution_summary.split())
+        current=self._now(now)
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            try:
+                row=db.execute("SELECT * FROM connect_mtls_incidents WHERE incident_id=?",(key,)).fetchone()
+                if row is None:
+                    raise LookupError("Incident not found.")
+                if row["status"] != "open":
+                    raise PermissionError("Incident is already resolved.")
+                db.execute("""UPDATE connect_mtls_incidents SET status='resolved',resolved_at=?,
+                    resolved_by=?,resolution_summary=? WHERE incident_id=? AND status='open'""",
+                    (current.isoformat(),actor,summary,key))
+                self._append_audit(db,event_type="security_incident_resolved",
+                    fingerprint=row["fingerprint"] or "0"*64,client_id=row["client_id"],occurred_at=current,
+                    details={"incident_id":key,"actor_id":actor,"resolution_summary":summary})
+                updated=db.execute("SELECT * FROM connect_mtls_incidents WHERE incident_id=?",(key,)).fetchone()
+                db.commit()
+                return self._incident_record(updated)
+            except Exception:
+                db.rollback()
+                raise
