@@ -667,3 +667,33 @@ def test_signed_external_checkpoint_rejects_malformed_shape_and_weak_key(tmp_pat
     malformed = dict(signed, unexpected=True)
     with pytest.raises(ValueError, match="shape"):
         registry.verify_signed_backup_key_audit_checkpoint(malformed, b"k" * 32, "anchor-v1")
+
+def test_checkpoint_recovery_verifies_signed_anchor_and_local_continuity(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    registry.register_backup_signing_key("anchor-v1")
+    registry.create(owner_id="owner-1", scopes={"connect.tools.read"})
+    trusted = registry.sign_backup_key_audit_checkpoint(b"k" * 32, "anchor-v1")
+    registry.create(owner_id="owner-2", scopes={"connect.tools.read"})
+    candidate = registry.create_backup_key_audit_checkpoint()
+    result = registry.verify_backup_key_audit_recovery(candidate, trusted, b"k" * 32, "anchor-v1")
+    assert result["status"] == "verified"
+    assert result["candidate_event_count"] > trusted["checkpoint"]["event_count"]
+
+def test_checkpoint_recovery_rejects_candidate_older_than_signed_anchor(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    registry.register_backup_signing_key("anchor-v1")
+    registry.create(owner_id="owner-1", scopes={"connect.tools.read"})
+    candidate = registry.create_backup_key_audit_checkpoint()
+    trusted = registry.sign_backup_key_audit_checkpoint(b"k" * 32, "anchor-v1")
+    with pytest.raises(sqlite3.DatabaseError, match="rollback detected"):
+        registry.verify_backup_key_audit_recovery(candidate, trusted, b"k" * 32, "anchor-v1")
+
+def test_checkpoint_recovery_rejects_signed_anchor_not_in_local_chain(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    foreign = SQLiteInvitationRegistry(tmp_path / "foreign" / "connect.sqlite3")
+    foreign.register_backup_signing_key("anchor-v1")
+    foreign.create(owner_id="different-owner", scopes={"connect.tools.read"})
+    signed_anchor = foreign.sign_backup_key_audit_checkpoint(b"k" * 32, "anchor-v1")
+    candidate = registry.create_backup_key_audit_checkpoint()
+    with pytest.raises(sqlite3.DatabaseError, match="prefix is missing|head mismatch"):
+        registry.verify_backup_key_audit_recovery(candidate, signed_anchor, b"k" * 32, "anchor-v1")
