@@ -288,6 +288,87 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                 raise ValueError(f"CONNECT backup evidence mismatch: {key}.")
         return True
 
+    @staticmethod
+    def _validate_backup_signing_inputs(key: bytes, key_id: str) -> None:
+        if not isinstance(key, bytes) or len(key) < 32:
+            raise ValueError("CONNECT backup signing key must contain at least 32 bytes.")
+        if (
+            not isinstance(key_id, str)
+            or not key_id
+            or len(key_id) > 128
+            or any(ord(char) < 0x21 or ord(char) > 0x7e for char in key_id)
+        ):
+            raise ValueError("CONNECT backup signing key ID is invalid.")
+
+    @staticmethod
+    def _canonical_backup_manifest_payload(evidence: dict[str, object]) -> bytes:
+        normalized = dict(evidence)
+        if isinstance(normalized.get("tables"), tuple):
+            normalized["tables"] = list(normalized["tables"])
+        try:
+            return json.dumps(
+                normalized, sort_keys=True, separators=(",", ":"),
+                ensure_ascii=True, allow_nan=False,
+            ).encode("ascii")
+        except (TypeError, ValueError, UnicodeError) as exc:
+            raise ValueError("CONNECT backup evidence cannot be canonicalized.") from exc
+
+    @staticmethod
+    def sign_database_backup_evidence(
+        backup_path: str | Path, key: bytes, key_id: str
+    ) -> dict[str, object]:
+        """Create an HMAC-SHA256 manifest; the caller owns key custody."""
+        SQLiteInvitationRegistry._validate_backup_signing_inputs(key, key_id)
+        evidence = SQLiteInvitationRegistry.database_backup_evidence(backup_path)
+        payload = SQLiteInvitationRegistry._canonical_backup_manifest_payload(evidence)
+        signature = hmac.new(key, payload, hashlib.sha256).hexdigest()
+        return {
+            "format": "parmar-connect-signed-backup-manifest-v1",
+            "evidence": evidence,
+            "signature": {
+                "algorithm": "hmac-sha256",
+                "key_id": key_id,
+                "value": signature,
+            },
+        }
+
+    @staticmethod
+    def verify_signed_database_backup_manifest(
+        backup_path: str | Path,
+        manifest: dict[str, object],
+        key: bytes,
+        expected_key_id: str,
+    ) -> bool:
+        """Verify a manifest using a caller-supplied trusted key; no key is stored."""
+        SQLiteInvitationRegistry._validate_backup_signing_inputs(key, expected_key_id)
+        if not isinstance(manifest, dict) or set(manifest) != {
+            "format", "evidence", "signature"
+        }:
+            raise ValueError("CONNECT signed backup manifest shape is invalid.")
+        if manifest.get("format") != "parmar-connect-signed-backup-manifest-v1":
+            raise ValueError("CONNECT signed backup manifest format is unsupported.")
+        signature = manifest.get("signature")
+        evidence = manifest.get("evidence")
+        if not isinstance(signature, dict) or set(signature) != {
+            "algorithm", "key_id", "value"
+        }:
+            raise ValueError("CONNECT backup signature metadata is invalid.")
+        if signature.get("algorithm") != "hmac-sha256":
+            raise ValueError("CONNECT backup signature algorithm is unsupported.")
+        if signature.get("key_id") != expected_key_id:
+            raise ValueError("CONNECT backup signing key ID mismatch.")
+        supplied_signature = signature.get("value")
+        if not isinstance(supplied_signature, str) or len(supplied_signature) != 64:
+            raise ValueError("CONNECT backup signature encoding is invalid.")
+        if not isinstance(evidence, dict):
+            raise ValueError("CONNECT backup manifest evidence is invalid.")
+        SQLiteInvitationRegistry.verify_database_backup_evidence(backup_path, evidence)
+        payload = SQLiteInvitationRegistry._canonical_backup_manifest_payload(evidence)
+        expected_signature = hmac.new(key, payload, hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(supplied_signature, expected_signature):
+            raise ValueError("CONNECT backup manifest signature verification failed.")
+        return True
+
     def backup_database(self, destination: str | Path) -> Path:
         """Create a consistent SQLite snapshot; never overwrite an existing path."""
         target = Path(destination).expanduser()
