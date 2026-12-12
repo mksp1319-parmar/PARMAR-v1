@@ -1,0 +1,62 @@
+name: PARMAR Home visual acceptance
+
+on:
+  pull_request:
+    paths:
+      - "PARMAR/interface/**"
+      - "PARMAR/tests/**"
+      - ".github/workflows/parmar-home-visual-acceptance.yml"
+  push:
+    paths:
+      - "PARMAR/interface/**"
+      - "PARMAR/tests/**"
+      - ".github/workflows/parmar-home-visual-acceptance.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  home-visual-acceptance:
+    name: Home browser acceptance (Playwright 1.65.1)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.23.5"
+          cache: npm
+          cache-dependency-path: PARMAR/interface/visual-tests/package-lock.json
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12.8"
+
+      - name: Install pinned browser-test dependencies
+        working-directory: PARMAR/interface/visual-tests
+        run: npm ci
+
+      - name: Install matching Chromium build and Linux dependencies
+        working-directory: PARMAR/interface/visual-tests
+        run: npx playwright install --with-deps chromium
+
+      - name: Build locally bundled 3D runtime
+        working-directory: PARMAR/interface
+        run: npm install --no-audit --no-fund && npm run build:vendor
+
+      - name: Run Home-only browser acceptance at desktop and mobile viewports
+        working-directory: PARMAR/interface/visual-tests
+        env:
+          CI: "true"
+        run: npx playwright test home-experience.spec.cjs
+
+      - name: Retain Home screenshots and Playwright report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: parmar-home-visual-acceptance
+          path: PARMAR/interface/visual-tests/artifacts/**
+          if-no-files-found: warn
+          retention-days: 14
