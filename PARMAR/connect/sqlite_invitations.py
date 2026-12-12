@@ -111,6 +111,19 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                 );
                 CREATE INDEX IF NOT EXISTS idx_connect_backup_key_events_key
                     ON connect_backup_key_events(key_id, event_id);
+                CREATE TABLE IF NOT EXISTS connect_backup_checkpoint_outbox (
+                    checkpoint_sha256 TEXT PRIMARY KEY,
+                    checkpoint_json TEXT NOT NULL,
+                    status TEXT NOT NULL CHECK (status IN ('pending', 'acknowledged')),
+                    attempts INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+                    created_at TEXT NOT NULL,
+                    last_attempt_at TEXT,
+                    acknowledged_at TEXT,
+                    receipt_id TEXT,
+                    last_error_code TEXT
+                );
+                CREATE INDEX IF NOT EXISTS idx_connect_backup_checkpoint_outbox_status
+                    ON connect_backup_checkpoint_outbox(status, created_at);
                 CREATE TABLE IF NOT EXISTS connect_backup_signing_keys (
                     key_id TEXT PRIMARY KEY,
                     status TEXT NOT NULL CHECK (status IN ('active', 'retired', 'revoked')),
@@ -379,6 +392,134 @@ class SQLiteInvitationRegistry(InvitationRegistry):
         ):
             raise sqlite3.DatabaseError("CONNECT backup audit checkpoint head mismatch.")
         return True
+
+    def enqueue_backup_key_audit_checkpoint(self) -> dict[str, object]:
+        """Persist a checkpoint in a retry-safe outbox; performs no network I/O."""
+        checkpoint = self.create_backup_key_audit_checkpoint()
+        checkpoint_json = json.dumps(
+            checkpoint, sort_keys=True, separators=(",", ":"),
+            ensure_ascii=True, allow_nan=False,
+        )
+        digest = str(checkpoint["checkpoint_sha256"])
+        timestamp = datetime.now(timezone.utc).isoformat()
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute(
+                """INSERT OR IGNORE INTO connect_backup_checkpoint_outbox
+                (checkpoint_sha256, checkpoint_json, status, attempts, created_at)
+                VALUES (?, ?, 'pending', 0, ?)""",
+                (digest, checkpoint_json, timestamp),
+            )
+            row = db.execute(
+                "SELECT checkpoint_sha256, status, attempts, receipt_id "
+                "FROM connect_backup_checkpoint_outbox WHERE checkpoint_sha256=?",
+                (digest,),
+            ).fetchone()
+            db.commit()
+        return dict(row)
+
+    def deliver_backup_key_audit_checkpoint(
+        self, checkpoint_sha256: str, transport: object
+    ) -> dict[str, object]:
+        """Deliver once through an injected idempotent sink; never opens a network."""
+        if (
+            not isinstance(checkpoint_sha256, str) or len(checkpoint_sha256) != 64
+            or any(char not in "0123456789abcdef" for char in checkpoint_sha256)
+        ):
+            raise ValueError("CONNECT checkpoint delivery digest is invalid.")
+        if not callable(getattr(transport, "store_checkpoint", None)):
+            raise TypeError("CONNECT checkpoint transport must implement store_checkpoint.")
+        timestamp = datetime.now(timezone.utc).isoformat()
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute(
+                "SELECT checkpoint_json, status, attempts FROM connect_backup_checkpoint_outbox "
+                "WHERE checkpoint_sha256=?", (checkpoint_sha256,)
+            ).fetchone()
+            if row is None:
+                db.rollback()
+                raise KeyError("CONNECT checkpoint is not present in the outbox.")
+            if row["status"] == "acknowledged":
+                db.commit()
+                return {
+                    "status": "acknowledged", "checkpoint_sha256": checkpoint_sha256,
+                    "receipt_id": self._outbox_receipt(checkpoint_sha256),
+                    "attempts": int(row["attempts"]),
+                }
+            checkpoint = json.loads(row["checkpoint_json"])
+            db.execute(
+                "UPDATE connect_backup_checkpoint_outbox "
+                "SET attempts=attempts+1, last_attempt_at=?, last_error_code=NULL "
+                "WHERE checkpoint_sha256=? AND status='pending'",
+                (timestamp, checkpoint_sha256),
+            )
+            db.commit()
+        try:
+            receipt = transport.store_checkpoint(
+                checkpoint, idempotency_key=checkpoint_sha256
+            )
+            if not isinstance(receipt, dict):
+                raise ValueError("invalid_receipt")
+            receipt_id = receipt.get("receipt_id")
+            if (
+                not isinstance(receipt_id, str) or not receipt_id
+                or len(receipt_id) > 256
+                or any(ord(char) < 0x21 or ord(char) > 0x7e for char in receipt_id)
+                or receipt.get("checkpoint_sha256") != checkpoint_sha256
+                or receipt.get("idempotency_key") != checkpoint_sha256
+            ):
+                raise ValueError("invalid_receipt")
+        except Exception as exc:
+            error_code = "transport_error" if not isinstance(exc, ValueError) else "invalid_receipt"
+            with self._connect() as db:
+                db.execute("BEGIN IMMEDIATE")
+                db.execute(
+                    "UPDATE connect_backup_checkpoint_outbox SET last_error_code=? "
+                    "WHERE checkpoint_sha256=? AND status='pending'",
+                    (error_code, checkpoint_sha256),
+                )
+                db.commit()
+            return {
+                "status": "pending", "checkpoint_sha256": checkpoint_sha256,
+                "error_code": error_code,
+            }
+        acknowledged_at = datetime.now(timezone.utc).isoformat()
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute(
+                """UPDATE connect_backup_checkpoint_outbox
+                   SET status='acknowledged', acknowledged_at=?, receipt_id=?,
+                       last_error_code=NULL
+                   WHERE checkpoint_sha256=? AND status='pending'""",
+                (acknowledged_at, receipt_id, checkpoint_sha256),
+            )
+            db.commit()
+        return {
+            "status": "acknowledged", "checkpoint_sha256": checkpoint_sha256,
+            "receipt_id": receipt_id,
+        }
+
+    def _outbox_receipt(self, checkpoint_sha256: str) -> str | None:
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT receipt_id FROM connect_backup_checkpoint_outbox "
+                "WHERE checkpoint_sha256=?", (checkpoint_sha256,)
+            ).fetchone()
+        return str(row["receipt_id"]) if row and row["receipt_id"] else None
+
+    def list_backup_key_audit_checkpoint_outbox(
+        self, *, limit: int = 100
+    ) -> list[dict[str, object]]:
+        if type(limit) is not int or not 1 <= limit <= 500:
+            raise ValueError("CONNECT checkpoint outbox limit must be between 1 and 500.")
+        with self._connect() as db:
+            rows = db.execute(
+                "SELECT checkpoint_sha256, status, attempts, created_at, "
+                "last_attempt_at, acknowledged_at, receipt_id, last_error_code "
+                "FROM connect_backup_checkpoint_outbox ORDER BY created_at DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+        return [dict(row) for row in rows]
 
     @staticmethod
     def _backup_key_id(key_id: str) -> str:
