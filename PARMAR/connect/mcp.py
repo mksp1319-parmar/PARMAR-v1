@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any, Mapping
 
 MCP_PROTOCOL_VERSION = "2025-03-26"
@@ -40,7 +41,7 @@ class AuthorizationContext:
     client_id: str
     issuer: str
     resource: str
-    expires_at: object
+    expires_at: datetime
     authenticated: bool = True
 
     def __post_init__(self) -> None:
@@ -58,7 +59,6 @@ class AuthorizationContext:
             raise ValueError("The verified subject must match the registered client.")
         if not self.issuer.startswith("https://") or not self.resource.startswith("https://"):
             raise ValueError("Verified issuer and resource must use HTTPS.")
-        from datetime import datetime
         if not isinstance(self.expires_at, datetime) or self.expires_at.tzinfo is None:
             raise ValueError("A timezone-aware access-token expiry is required.")
         if type(self.scopes) is not frozenset or any(
