@@ -10,6 +10,7 @@ const {
   CharacterRegistry,
   CharacterSceneManager,
   ExpressionController,
+  NaturalBlinkController,
   ResourceManager,
   VisemeController,
   localAssetPath,
@@ -163,6 +164,37 @@ test('RIVEN, NYRA, and ALTHEA expose only GLB-audited eye gaze and blink morphs'
     assert.deepEqual(controller.getAvailability().gaze.available, Object.keys(expectedGaze), id);
     for (const direction of Object.keys(expectedGaze)) assert.equal(controller.setGaze(direction), true, `${id}:${direction}`);
   }
+});
+
+test('natural blink smoothly closes and reopens both eyes and clears on disposal', () => {
+  const targets = ['blink_left', 'blink_right'];
+  const mesh = {
+    morphTargetDictionary: Object.fromEntries(targets.map((name, index) => [name, index])),
+    morphTargetInfluences: [0, 0],
+  };
+  const root = { traverse(callback) { callback(mesh); } };
+  const expression = new ExpressionController(root, {
+    gaze: { blinkLeft: 'blink_left', blinkRight: 'blink_right' },
+  });
+  const blink = new NaturalBlinkController(expression, {
+    initialDelaySeconds: 0,
+    minIntervalSeconds: 1,
+    maxIntervalSeconds: 1,
+    durationSeconds: 0.2,
+    random: () => 0,
+  });
+
+  assert.ok(blink.update(0.05) > 0.6);
+  assert.ok(mesh.morphTargetInfluences[0] > 0.6);
+  assert.ok(mesh.morphTargetInfluences[1] > 0.6);
+  assert.equal(blink.update(0.05), 1);
+  assert.ok(blink.update(0.05) > 0.6);
+  assert.equal(blink.update(0.05), 0);
+  assert.deepEqual(mesh.morphTargetInfluences, [0, 0]);
+
+  blink.dispose();
+  assert.deepEqual(mesh.morphTargetInfluences, [0, 0]);
+  assert.equal(blink.update(0.05), 0);
 });
 
 test('viseme availability reflects real morph targets, not manifest declarations alone', () => {

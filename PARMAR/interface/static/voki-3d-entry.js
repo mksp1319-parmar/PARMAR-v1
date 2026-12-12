@@ -146,8 +146,10 @@ class VOKKI3DRuntime {
         expressions: manifest.expressions,
         gaze: manifest.gaze,
       }),
+      blink: null,
       viseme: new Characters.VisemeController(model, manifest.visemes),
     };
+    record.blink = new Characters.NaturalBlinkController(record.expression);
     this.records.set(id, record);
     record.animation.play('idle', 0);
     this.sceneManager.layout();
@@ -216,6 +218,7 @@ class VOKKI3DRuntime {
 
   async unloadCharacter(id) {
     const record = this.records.get(id);
+    record?.blink?.dispose();
     record?.animation.dispose();
     const unloaded = await this.lifecycle.unload(id);
     this.records.delete(id);
@@ -303,13 +306,19 @@ class VOKKI3DRuntime {
     if (this.disposed || !this.renderer || !this.isActive) return;
     this.frame = requestAnimationFrame(() => this.animate());
     const delta = Math.min(this.clock.getDelta(), 0.05);
-    for (const record of this.records.values()) record.animation.update(delta);
+    for (const record of this.records.values()) {
+      record.animation.update(delta);
+      record.blink?.update(delta);
+    }
     this.renderer.render(this.scene, this.camera);
   }
 
   async disposeResources() {
     if (this.lifecycle) await this.lifecycle.unloadAll();
-    for (const record of this.records.values()) record.animation.dispose();
+    for (const record of this.records.values()) {
+      record.blink?.dispose();
+      record.animation.dispose();
+    }
     this.records.clear();
   }
 

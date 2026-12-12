@@ -398,6 +398,69 @@
     }
   }
 
+  class NaturalBlinkController {
+    constructor(expression, {
+      initialDelaySeconds = 2.4,
+      minIntervalSeconds = 2.8,
+      maxIntervalSeconds = 5.2,
+      durationSeconds = 0.16,
+      random = Math.random,
+    } = {}) {
+      if (!expression || typeof expression.setGaze !== 'function') {
+        throw new TypeError('Natural blink controller requires an expression controller.');
+      }
+      if (typeof random !== 'function') throw new TypeError('Blink interval randomizer must be a function.');
+      if (!(durationSeconds > 0) || !(minIntervalSeconds > 0) || maxIntervalSeconds < minIntervalSeconds) {
+        throw new RangeError('Natural blink timing values are invalid.');
+      }
+      this.expression = expression;
+      this.initialDelaySeconds = Math.max(0, initialDelaySeconds);
+      this.minIntervalSeconds = minIntervalSeconds;
+      this.maxIntervalSeconds = maxIntervalSeconds;
+      this.durationSeconds = durationSeconds;
+      this.random = random;
+      this.elapsed = 0;
+      this.blinkStartedAt = null;
+      this.nextBlinkAt = this.initialDelaySeconds;
+      this.disposed = false;
+    }
+
+    update(deltaSeconds) {
+      if (this.disposed) return 0;
+      const delta = Number(deltaSeconds);
+      if (!Number.isFinite(delta) || delta < 0) throw new TypeError('Blink delta must be a non-negative finite number.');
+      this.elapsed += Math.min(delta, 0.1);
+      if (this.blinkStartedAt === null && this.elapsed >= this.nextBlinkAt) {
+        this.blinkStartedAt = this.elapsed;
+      }
+
+      let weight = 0;
+      if (this.blinkStartedAt !== null) {
+        const progress = (this.elapsed - this.blinkStartedAt) / this.durationSeconds;
+        if (progress >= 1) {
+          this.blinkStartedAt = null;
+          const jitter = Math.max(0, Math.min(1, Number(this.random()) || 0));
+          this.nextBlinkAt = this.elapsed
+            + this.minIntervalSeconds
+            + (this.maxIntervalSeconds - this.minIntervalSeconds) * jitter;
+        } else {
+          weight = Math.sin(Math.PI * Math.max(0, progress));
+        }
+      }
+
+      this.expression.setGaze('blinkLeft', weight);
+      this.expression.setGaze('blinkRight', weight);
+      return weight;
+    }
+
+    dispose() {
+      if (this.disposed) return;
+      this.expression.setGaze('blinkLeft', 0);
+      this.expression.setGaze('blinkRight', 0);
+      this.disposed = true;
+    }
+  }
+
   class ExpressionController extends MorphTargetController {
     constructor(root, { expressions = {}, gaze = {} } = {}) {
       super(root, { ...expressions, ...gaze });
@@ -514,6 +577,7 @@
     CharacterSceneManager,
     ExpressionController,
     MorphTargetController,
+    NaturalBlinkController,
     ResourceManager,
     VisemeController,
     localAssetPath,
