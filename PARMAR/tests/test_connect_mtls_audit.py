@@ -93,8 +93,8 @@ def test_audit_query_rejects_invalid_limits(tmp_path, limit):
 
 
 def test_independent_checkpoint_detects_tail_truncation(tmp_path):
-    r=reg(tmp_path)
-    r.register(certificate_der=A,identity=I,now=NOW)
+    r=store(tmp_path)
+    r.register(certificate_der=CERT_A, identity=IDENTITY, now=NOW)
     checkpoint=r.create_audit_checkpoint(now=NOW.replace(hour=1))
     assert checkpoint.sequence == 1 and r.verify_audit_checkpoint(checkpoint)
     with r._connect() as db:
@@ -106,7 +106,7 @@ def test_checkpoint_verifies_prefix_after_newer_events(tmp_path):
     r=reg(tmp_path)
     r.register(certificate_der=A,identity=I,now=NOW)
     checkpoint=r.create_audit_checkpoint(now=NOW.replace(hour=1))
-    r.register(certificate_der=B,identity=J,now=NOW.replace(hour=2))
+    r.register(certificate_der=CERT_B, identity=VerifiedClientIdentity("audit-client-2", "Second Audit Client"), now=NOW.replace(hour=2))
     assert r.verify_audit_checkpoint(checkpoint)
 
 
