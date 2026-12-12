@@ -9,7 +9,7 @@ Status: opt-in host class implemented; not started or mounted by PARMAR.
 - Performs a server-side TLS handshake using an explicitly supplied server `SSLContext`.
 - Applies a bounded socket timeout before handshake and during request/response I/O.
 - Enforces a bounded concurrent-connection semaphore (configured maximum 1–128).
-- Provides an idempotent graceful `shutdown(wait=True, timeout=None)` lifecycle: stops new accepted sockets, optionally waits for in-flight requests to drain, and returns `False` when a bounded wait expires without cancelling active requests. The embedding process remains responsible for closing its listener.
+- Provides an idempotent graceful `shutdown(wait=True, timeout=None)` lifecycle: stops new accepted sockets, optionally waits for in-flight requests to drain, and returns `False` when a bounded wait expires without cancelling active requests. Shutdown timeouts must be finite, non-negative numbers (or `None` for an unbounded wait). The embedding process remains responsible for closing its listener.
 - Parses exactly one HTTP/1.x origin-form request using the CONNECT-46 parser.
 - Resolves owner-session context only for the configured OAuth authorization path, using an injected host-owned resolver. The request headers and forwarded identity are not passed to that resolver.
 - Dispatches through `ConnectExternalHTTPAdapter`, writes a `Connection: close` response, and closes the socket.
