@@ -5,6 +5,7 @@ startup. The embedding process owns listener creation and network exposure.
 """
 from __future__ import annotations
 
+import math
 import re
 import socket
 import ssl
@@ -82,6 +83,7 @@ class ConnectHTTPSHost:
         if timeout is not None and (
             isinstance(timeout, bool)
             or not isinstance(timeout, (int, float))
+            or not math.isfinite(float(timeout))
             or timeout < 0
         ):
             raise ValueError("timeout must be a non-negative number or None.")
