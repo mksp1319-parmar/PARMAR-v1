@@ -1,8 +1,7 @@
-"""Verified external-client authentication contract for CONNECT redemption.
+"""Verified external-client identity contracts for CONNECT redemption.
 
-The resolver is supplied only by trusted server-side middleware. It must verify
-the bearer credential's signature/issuer, audience, expiry, revocation, client
-binding, and authentication method before returning a client identity.
+The mTLS resolver binds a direct, CA-verified TLS peer certificate to a static
+client registration. It never trusts forwarded certificate headers or claims.
 """
 from __future__ import annotations
 
