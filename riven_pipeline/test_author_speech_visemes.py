@@ -87,7 +87,6 @@ class SpeechVisemeAuthoringTests(unittest.TestCase):
                 self.assertIn(name, VISEMES)
                 delta = accessor_vec3(document, binary, target["POSITION"])
                 self.assertTrue(any(any(abs(component) > 1e-9 for component in vertex) for vertex in delta), name)
-                self.assertTrue(accessor_has_nonzero_vec3(document, binary, target["POSITION"]), name)
                 signatures.add(tuple(round(component, 12) for vertex in delta for component in vertex))
             self.assertEqual(len(signatures), 15, "each viseme must produce a distinct mouth deformation")
             raw = output.read_bytes()
