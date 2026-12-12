@@ -82,7 +82,7 @@ class ConnectExternalHTTPAdapter:
         if method == "GET" and path in self._documents:
             return self._json_response(200, self._documents[path])
 
-        token_path = self._discovery.token_endpoint[len(self._discovery.issuer):]
+        token_path = urlsplit(self._discovery.token_endpoint).path
         if path == token_path:
             if method != "POST":
                 return self._json_response(405, {"error": "method_not_allowed"})
