@@ -219,3 +219,77 @@ def test_transport_contract_sets_no_redirect_and_bounds_response(tmp_path):
     assert request["max_response_bytes"] == store.MAX_RESPONSE_BYTES
     assert request["allow_redirects"] is False
     assert request["headers"]["Authorization"] == f"Bearer {TOKEN}"
+
+
+def test_scheduler_reports_delivery_health_and_failures(tmp_path):
+    from PARMAR.connect.remote_audit import RemoteAuditRetryScheduler
+
+    transport = FakeTransport()
+    store = make_store(tmp_path, transport)
+    store.publish(anchor())
+    scheduler = RemoteAuditRetryScheduler(store, batch_limit=5)
+    result = scheduler.run_once(now=NOW + timedelta(seconds=10), check_health=True)
+    assert result.checked == 0
+    assert result.delivered == 0
+    assert result.pending == 0
+    assert result.failed == 0
+    assert result.health_ok is True
+
+
+def test_scheduler_retries_due_pending_checkpoint(tmp_path):
+    from PARMAR.connect.remote_audit import RemoteAuditRetryScheduler
+
+    transport = FakeTransport()
+    transport.responses = [response(503, {"error": "retry"})]
+    store = make_store(tmp_path, transport)
+    with pytest.raises(RemoteAuditDeliveryPending):
+        store.publish(anchor())
+    due = store.get_delivery(1).next_attempt_at
+    result = RemoteAuditRetryScheduler(store).run_once(
+        now=due + timedelta(seconds=1), check_health=False
+    )
+    assert result.checked == 1
+    assert result.delivered == 1
+    assert result.pending == 0
+    assert result.failed == 0
+    assert result.health_ok is None
+
+
+def test_standard_transport_rejects_redirect_opt_in_and_http():
+    from PARMAR.connect.remote_audit import (
+        RemoteAuditTransportError,
+        StandardLibraryHTTPSAuditTransport,
+    )
+
+    transport = StandardLibraryHTTPSAuditTransport()
+    with pytest.raises(RemoteAuditTransportError):
+        transport.request(
+            method="GET", url="http://example.test/health", headers={},
+            body=None, timeout_seconds=2, max_response_bytes=1024,
+            allow_redirects=False,
+        )
+    with pytest.raises(RemoteAuditTransportError):
+        transport.request(
+            method="GET", url="https://example.test/health", headers={},
+            body=None, timeout_seconds=2, max_response_bytes=1024,
+            allow_redirects=True,
+        )
+
+
+def test_standard_transport_rejects_private_dns_results(monkeypatch):
+    import socket
+    from PARMAR.connect.remote_audit import (
+        RemoteAuditTransportError,
+        StandardLibraryHTTPSAuditTransport,
+    )
+
+    monkeypatch.setattr(
+        socket, "getaddrinfo",
+        lambda *args, **kwargs: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", 443))],
+    )
+    with pytest.raises(RemoteAuditTransportError):
+        StandardLibraryHTTPSAuditTransport().request(
+            method="GET", url="https://audit.example.test/health", headers={},
+            body=None, timeout_seconds=2, max_response_bytes=1024,
+            allow_redirects=False,
+        )
