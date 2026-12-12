@@ -520,3 +520,63 @@ def test_checkpoint_delivery_requires_strong_receipt_key(tmp_path):
             item["checkpoint_sha256"], _CheckpointSink(),
             receipt_key=b"weak", receipt_key_id="sink-key-01",
         )
+
+
+def test_checkpoint_delivery_claim_blocks_concurrent_duplicate_call(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    item = registry.enqueue_backup_key_audit_checkpoint()
+    entered = threading.Event()
+    release = threading.Event()
+
+    class BlockingSink(_CheckpointSink):
+        def store_checkpoint(self, checkpoint, *, idempotency_key):
+            entered.set()
+            assert release.wait(5)
+            return super().store_checkpoint(checkpoint, idempotency_key=idempotency_key)
+
+    sink = BlockingSink()
+    results = []
+    worker = threading.Thread(target=lambda: results.append(
+        _deliver_checkpoint(registry, item["checkpoint_sha256"], sink)
+    ))
+    worker.start()
+    assert entered.wait(5)
+    concurrent = _deliver_checkpoint(registry, item["checkpoint_sha256"], _CheckpointSink())
+    assert concurrent["status"] == "in_progress"
+    release.set()
+    worker.join(5)
+    assert not worker.is_alive()
+    assert results[0]["status"] == "acknowledged"
+    assert len(sink.calls) == 1
+
+
+def test_checkpoint_delivery_expired_lease_rejects_stale_worker_ack(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    item = registry.enqueue_backup_key_audit_checkpoint()
+    entered = threading.Event()
+    release = threading.Event()
+    first_results = []
+
+    class SlowSink(_CheckpointSink):
+        def store_checkpoint(self, checkpoint, *, idempotency_key):
+            entered.set()
+            assert release.wait(5)
+            return super().store_checkpoint(checkpoint, idempotency_key=idempotency_key)
+
+    worker = threading.Thread(target=lambda: first_results.append(
+        _deliver_checkpoint(registry, item["checkpoint_sha256"], SlowSink())
+    ))
+    worker.start()
+    assert entered.wait(5)
+    with registry._connect() as db:
+        db.execute(
+            "UPDATE connect_backup_checkpoint_claims SET lease_expires_at=? WHERE checkpoint_sha256=?",
+            ((datetime.now(timezone.utc) - timedelta(seconds=1)).isoformat(), item["checkpoint_sha256"]),
+        )
+    replacement = _deliver_checkpoint(registry, item["checkpoint_sha256"], _CheckpointSink())
+    assert replacement["status"] == "acknowledged"
+    release.set()
+    worker.join(5)
+    assert not worker.is_alive()
+    assert first_results[0]["status"] == "stale_worker"
+    assert registry.list_backup_key_audit_checkpoint_outbox()[0]["status"] == "acknowledged"
