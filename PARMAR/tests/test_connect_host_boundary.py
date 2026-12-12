@@ -99,7 +99,7 @@ def test_oversized_body_error_carries_http_413_status():
     ],
 )
 def test_rejects_raw_control_characters_in_request_target(target):
-    raw = b"GET " + target + b" HTTP/1.1\\r\\nHost: parmar.example\\r\\n\\r\\n"
+    raw = b"GET " + target + b" HTTP/1.1\r\nHost: parmar.example\r\n\r\n"
     with pytest.raises(ConnectHostProtocolError, match="Control characters"):
         read_bounded_http_request(BytesIO(raw))
 
@@ -107,21 +107,21 @@ def test_rejects_raw_control_characters_in_request_target(target):
 @pytest.mark.parametrize(
     "value",
     [
-        b"parmar\\x00.example",
-        b"parmar\\x01.example",
-        b"parmar\\x7f.example",
+        b"parmar\x00.example",
+        b"parmar\x01.example",
+        b"parmar\x7f.example",
     ],
 )
 def test_rejects_control_characters_in_http_header_values(value):
-    raw = b"GET / HTTP/1.1\\r\\nHost: " + value + b"\\r\\n\\r\\n"
+    raw = b"GET / HTTP/1.1\r\nHost: " + value + b"\r\n\r\n"
     with pytest.raises(ConnectHostProtocolError, match="Control characters"):
         read_bounded_http_request(BytesIO(raw))
 
 
 def test_allows_horizontal_tab_in_optional_header_value():
     raw = (
-        b"GET / HTTP/1.1\\r\\nHost: parmar.example\\r\\n"
-        b"X-Optional: left\\tright\\r\\n\\r\\n"
+        b"GET / HTTP/1.1\r\nHost: parmar.example\r\n"
+        b"X-Optional: left\tright\r\n\r\n"
     )
     request = read_bounded_http_request(BytesIO(raw))
-    assert request.headers["x-optional"] == "left\\tright"
+    assert request.headers["x-optional"] == "left\tright"
