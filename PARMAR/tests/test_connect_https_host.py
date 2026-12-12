@@ -647,3 +647,143 @@ def test_concurrent_connections_and_shutdown_race_drain_all_slots(
     for _ in range(acquired_slots):
         host._slots.release()
     assert host.shutdown(wait=True, timeout=0) is True
+
+
+@pytestmark_tls
+def test_repeated_capacity_saturation_cycles_restore_all_host_resources(
+    tmp_path, server_certificate,
+):
+    cert, key = server_certificate
+    server_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    server_context.minimum_version = ssl.TLSVersion.TLSv1_2
+    server_context.load_cert_chain(str(cert), str(key))
+
+    capacity = 2
+    host = None
+    cycle_events = []
+    cycle_lock = threading.Lock()
+    current_cycle = {"index": -1}
+
+    def blocking_resolver(_tls_socket):
+        with cycle_lock:
+            event = cycle_events[current_cycle["index"]]
+        assert event.wait(timeout=5)
+        return object()
+
+    host = make_host(
+        tmp_path, tls_context=server_context,
+        owner_context_resolver=blocking_resolver,
+        socket_timeout_seconds=3.0, max_connections=capacity,
+    )
+    request = (
+        b"GET /oauth/authorize?code=private HTTP/1.1\\r\\n"
+        b"Host: parmar.example\\r\\n\\r\\n"
+    )
+
+    for cycle in range(3):
+        release = threading.Event()
+        cycle_events.append(release)
+        current_cycle["index"] = cycle
+        clients = []
+        workers = []
+        failures = []
+
+        for _ in range(capacity):
+            server_side, client_side = socket.socketpair()
+
+            def serve(sock=server_side):
+                try:
+                    host.handle_connection(sock)
+                except Exception as exc:
+                    failures.append(exc)
+
+            worker = threading.Thread(target=serve, daemon=True)
+            worker.start()
+            client_context = ssl.create_default_context(
+                ssl.Purpose.SERVER_AUTH, cafile=str(cert)
+            )
+            client_context.check_hostname = True
+            client_context.minimum_version = ssl.TLSVersion.TLSv1_2
+            tls_client = client_context.wrap_socket(
+                client_side, server_hostname="localhost"
+            )
+            tls_client.sendall(request)
+            clients.append(tls_client)
+            workers.append(worker)
+
+        # Both slots are occupied inside the trusted resolver before saturation.
+        for _ in range(100):
+            if host._active_connections == capacity:
+                break
+            threading.Event().wait(0.01)
+        assert host._active_connections == capacity
+
+        excess_server, excess_client = socket.socketpair()
+        host.handle_connection(excess_server)
+        assert excess_server.fileno() == -1
+        assert host._active_connections == capacity
+
+        release.set()
+        responses = []
+        for client in clients:
+            response = b""
+            while True:
+                chunk = client.recv(4096)
+                if not chunk:
+                    break
+                response += chunk
+            responses.append(response)
+            client.close()
+
+        for worker in workers:
+            worker.join(timeout=5)
+            assert not worker.is_alive()
+        excess_client.close()
+
+        assert not failures
+        assert len(responses) == capacity
+        assert all(
+            response.startswith(b"HTTP/1.1 503 Service Unavailable\\r\\n")
+            for response in responses
+        )
+        assert host._active_connections == 0
+
+        # All capacity slots are restored after every saturation/release cycle.
+        restored = sum(
+            1 for _ in range(capacity)
+            if host._slots.acquire(blocking=False)
+        )
+        assert restored == capacity
+        for _ in range(restored):
+            host._slots.release()
+
+    assert host.shutdown(wait=True, timeout=0) is True
+
+
+@pytestmark_tls
+def test_logger_exception_does_not_break_connection_cleanup(
+    tmp_path, server_certificate,
+):
+    cert, key = server_certificate
+    server_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    server_context.minimum_version = ssl.TLSVersion.TLSv1_2
+    server_context.load_cert_chain(str(cert), str(key))
+
+    def broken_logger(_fields):
+        raise RuntimeError("logger failure must remain isolated")
+
+    host = make_host(
+        tmp_path, tls_context=server_context,
+        logger=broken_logger, max_connections=1,
+    )
+    server_side, client_side = socket.socketpair()
+    response = _serve_tls_request(
+        host, server_side, client_side,
+        b"GET /.well-known/oauth-authorization-server HTTP/1.1\\r\\n"
+        b"Host: parmar.example\\r\\nConnection: close\\r\\n\\r\\n",
+        cert,
+    )
+    assert response.startswith(b"HTTP/1.1 200 OK\\r\\n")
+    assert host._active_connections == 0
+    assert host._slots.acquire(blocking=False)
+    host._slots.release()
