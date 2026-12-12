@@ -79,7 +79,8 @@ class MutualTLSClientIdentityResolver:
     def __call__(self, connection: object) -> VerifiedClientIdentity:
         if not isinstance(connection, self._ssl.SSLSocket):
             raise PermissionError("A direct TLS client connection is required.")
-        if getattr(connection, "server_side", False) is not True:
+        ssl_object = getattr(connection, "_sslobj", None)
+        if getattr(ssl_object, "server_side", False) is not True:
             raise PermissionError("The peer certificate must come from a server-side TLS connection.")
         if connection.context.verify_mode != self._ssl.CERT_REQUIRED:
             raise PermissionError("TLS client certificate verification is not required.")
