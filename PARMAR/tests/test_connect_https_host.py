@@ -150,6 +150,48 @@ def test_response_writer_drops_invalid_or_duplicate_header_names():
     assert "Content-Length: 999" not in head
 
 
+@pytest.mark.parametrize("invalid_status", [99, 199, 600, -1, True, "302"])
+def test_response_writer_replaces_invalid_status_and_discards_headers(invalid_status):
+    class FakeTLS:
+        def __init__(self):
+            self.payload = b""
+
+        def sendall(self, payload):
+            self.payload += payload
+
+    connection = FakeTLS()
+    ConnectHTTPSHost._write_response(
+        connection, invalid_status,
+        {"Location": "https://attacker.example/steal", "X-Adapter": "untrusted"},
+        b"adapter body",
+    )
+    head, body = connection.payload.split(b"\\r\\n\\r\\n", 1)
+    assert head.startswith(b"HTTP/1.1 500 Internal Server Error")
+    assert b"Location:" not in head
+    assert b"X-Adapter:" not in head
+    assert body == b'{"error":"internal_error"}'
+
+
+def test_response_writer_replaces_non_bytes_body_and_discards_redirect_headers():
+    class FakeTLS:
+        def __init__(self):
+            self.payload = b""
+
+        def sendall(self, payload):
+            self.payload += payload
+
+    connection = FakeTLS()
+    ConnectHTTPSHost._write_response(
+        connection, 302,
+        {"Location": "https://attacker.example/steal"},
+        "not bytes",
+    )
+    head, body = connection.payload.split(b"\\r\\n\\r\\n", 1)
+    assert head.startswith(b"HTTP/1.1 500 Internal Server Error")
+    assert b"Location:" not in head
+    assert body == b'{"error":"internal_error"}'
+
+
 pytestmark_tls = pytest.mark.skipif(
     shutil.which("openssl") is None, reason="OpenSSL CLI is required"
 )
