@@ -1,6 +1,4 @@
 import json
-from datetime import datetime, timezone
-
 import pytest
 
 from PARMAR.connect.discovery import OAuthDiscovery
@@ -45,7 +43,7 @@ def test_discovery_metadata_is_served_without_browser_session(adapter):
     assert response is not None and response.status == 200
     payload = json.loads(response.body)
     assert payload["issuer"] == ISSUER
-    assert payload["code_challenge_methods_supported"] == ["S256"] or tuple(payload["code_challenge_methods_supported"]) == ("S256",)
+    assert payload["code_challenge_methods_supported"] == ["S256"]
     assert response.headers["Cache-Control"] == "no-store"
 
 
@@ -90,3 +88,24 @@ def test_known_endpoint_rejects_wrong_method(adapter):
 
 def test_unknown_path_is_left_for_host_router(adapter):
     assert adapter.handle("GET", "/api/session", b"", {}) is None
+
+def test_token_route_preserves_issuer_path_prefix(tmp_path):
+    issuer = "https://parmar.example/tenant"
+    resource = "https://parmar.example/tenant/mcp"
+    registry = SQLiteInvitationRegistry(tmp_path / "tenant-connect.sqlite3")
+    discovery = OAuthDiscovery(issuer=issuer, resource=resource, clients=CLIENTS)
+    endpoint = OAuthTokenEndpoint(
+        registry=registry, clients=CLIENTS, issuer=issuer, resource=resource
+    )
+    adapter = ConnectExternalHTTPAdapter(
+        discovery=discovery,
+        token_handler=OAuthTokenHTTPHandler(endpoint=endpoint),
+        mcp_transport=StreamableHTTPTransport(),
+    )
+    response = adapter.handle(
+        "POST", "/tenant/oauth/token",
+        b"grant_type=authorization_code&client_id=test-client&code=invalid&redirect_uri=https%3A%2F%2Fclient.example%2Fcallback&code_verifier=invalid&resource=https%3A%2F%2Fparmar.example%2Ftenant%2Fmcp",
+        {"Content-Type": "application/x-www-form-urlencoded"},
+    )
+    assert response is not None and response.status == 400
+    assert adapter.handle("POST", "/oauth/token", b"", {}) is None
