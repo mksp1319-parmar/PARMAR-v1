@@ -863,3 +863,54 @@ def test_closed_accepted_socket_releases_connection_accounting_and_slot(tmp_path
     peer.close()
 
     assert host.shutdown(wait=True, timeout=0) is True
+
+
+@pytestmark_tls
+def test_response_write_disconnect_still_releases_connection_resources(
+    tmp_path, server_certificate,
+):
+    cert, key = server_certificate
+    server_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    server_context.minimum_version = ssl.TLSVersion.TLSv1_2
+    server_context.load_cert_chain(str(cert), str(key))
+    logs = []
+    host = make_host(
+        tmp_path, tls_context=server_context,
+        logger=logs.append, max_connections=1,
+    )
+
+    def broken_writer(_connection, _status, _headers, _body):
+        raise BrokenPipeError("simulated peer disconnect during response write")
+
+    # Deterministically exercise the same OSError path as a TLS peer that
+    # disconnects while sendall() is writing the response.
+    host._write_response = broken_writer
+    server_side, client_side = socket.socketpair()
+    response = _serve_tls_request(
+        host, server_side, client_side,
+        b"GET /.well-known/oauth-authorization-server HTTP/1.1\\r\\n"
+        b"Host: parmar.example\\r\\nConnection: close\\r\\n\\r\\n",
+        cert,
+    )
+
+    assert response == b""
+    assert host._active_connections == 0
+    assert host._slots.acquire(blocking=False)
+    host._slots.release()
+    assert logs == [{
+        "method": "GET", "route": "external-connect",
+        "status": 400, "body_bytes": 0,
+    }]
+
+    # A failed response write must not poison the next accepted connection.
+    host._write_response = ConnectHTTPSHost._write_response
+    followup_server, followup_client = socket.socketpair()
+    followup = _serve_tls_request(
+        host, followup_server, followup_client,
+        b"GET /.well-known/oauth-authorization-server HTTP/1.1\\r\\n"
+        b"Host: parmar.example\\r\\nConnection: close\\r\\n\\r\\n",
+        cert,
+    )
+    assert followup.startswith(b"HTTP/1.1 200 OK\\r\\n")
+    assert host._active_connections == 0
+    assert host.shutdown(wait=True, timeout=0) is True
