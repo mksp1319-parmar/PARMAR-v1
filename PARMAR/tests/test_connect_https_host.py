@@ -368,9 +368,9 @@ def test_client_disconnect_releases_connection_slot_and_host_remains_usable(
         )
         if failure_kind == "partial_body":
             tls_client.sendall(
-                b"POST /mcp HTTP/1.1\\r\\n"
-                b"Host: parmar.example\\r\\n"
-                b"Content-Length: 5\\r\\n\\r\\nxx"
+                b"POST /mcp HTTP/1.1\r\n"
+                b"Host: parmar.example\r\n"
+                b"Content-Length: 5\r\n\r\nxx"
             )
         # Closing immediately after the handshake exercises EOF before a request.
         tls_client.close()
@@ -384,8 +384,8 @@ def test_client_disconnect_releases_connection_slot_and_host_remains_usable(
     followup_server, followup_client = socket.socketpair()
     response = _serve_tls_request(
         host, followup_server, followup_client,
-        b"GET /.well-known/oauth-authorization-server HTTP/1.1\\r\\n"
-        b"Host: parmar.example\\r\\nConnection: close\\r\\n\\r\\n",
+        b"GET /.well-known/oauth-authorization-server HTTP/1.1\r\n"
+        b"Host: parmar.example\r\nConnection: close\r\n\r\n",
         cert,
     )
-    assert response.startswith(b"HTTP/1.1 200 OK\\r\\n")
+    assert response.startswith(b"HTTP/1.1 200 OK\r\n")
