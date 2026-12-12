@@ -1,5 +1,8 @@
+import shutil
 import socket
 import ssl
+import subprocess
+import threading
 
 import pytest
 
@@ -78,6 +81,182 @@ def test_plain_tcp_connection_is_closed_when_tls_handshake_fails(tmp_path):
         client_side.close()
 
 
+def test_host_rejects_an_already_wrapped_tls_socket(tmp_path):
+    host = make_host(tmp_path)
+    server_side, client_side = socket.socketpair()
+    wrapped = ssl.create_default_context().wrap_socket(
+        server_side, do_handshake_on_connect=False
+    )
+    try:
+        with pytest.raises(TypeError, match="unwrapped TCP"):
+            host.handle_connection(wrapped)
+    finally:
+        wrapped.close()
+        client_side.close()
+
+
 def test_authorization_path_must_be_a_path_not_a_query_string(tmp_path):
     with pytest.raises(ValueError, match="absolute URL path"):
         make_host(tmp_path, authorization_path="/oauth/authorize?owner=spoof")
+
+
+def test_safe_host_log_does_not_include_request_path_or_query(tmp_path):
+    from PARMAR.connect.host_boundary import (
+        BoundedHTTPRequest, safe_connect_log_fields,
+    )
+
+    request = BoundedHTTPRequest(
+        method="GET", path="/invite/secret-id", query_string="token=secret",
+        headers={"authorization": "Bearer secret"}, body=b"",
+    )
+    fields = safe_connect_log_fields(request, 200)
+    assert fields == {
+        "method": "GET", "route": "external-connect",
+        "status": 200, "body_bytes": 0,
+    }
+    assert "secret" not in repr(fields)
+
+
+def test_response_writer_drops_invalid_or_duplicate_header_names():
+    class FakeTLS:
+        def __init__(self):
+            self.payload = b""
+
+        def sendall(self, payload):
+            self.payload += payload
+
+    connection = FakeTLS()
+    ConnectHTTPSHost._write_response(
+        connection, 200,
+        {
+            "Content-Type": "application/json",
+            "Bad Header": "injected",
+            "X-Good": "safe",
+            "x-good": "duplicate",
+            "X-Control": "bad\x01value",
+            "X-CRLF": "safe\r\nInjected: yes",
+            "Content-Length": "999",
+        },
+        b"{}",
+    )
+    head = connection.payload.split(b"\r\n\r\n", 1)[0].decode("latin-1")
+    assert "Content-Type: application/json" in head
+    assert "X-Good: safe" in head
+    assert "Bad Header" not in head
+    assert "duplicate" not in head
+    assert "X-Control" not in head
+    assert "Injected:" not in head
+    assert "Content-Length: 2" in head
+    assert "Content-Length: 999" not in head
+
+
+pytestmark_tls = pytest.mark.skipif(
+    shutil.which("openssl") is None, reason="OpenSSL CLI is required"
+)
+
+
+def _run_openssl(*args):
+    subprocess.run(args, check=True, capture_output=True, text=True)
+
+
+@pytest.fixture
+def server_certificate(tmp_path):
+    key = tmp_path / "server.key"
+    cert = tmp_path / "server.pem"
+    _run_openssl(
+        "openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
+        "-keyout", str(key), "-out", str(cert), "-subj", "/CN=localhost",
+        "-days", "2", "-sha256", "-addext",
+        "subjectAltName=DNS:localhost",
+    )
+    return cert, key
+
+
+def _serve_tls_request(host, server_side, client_side, request):
+    failures = []
+
+    def serve():
+        try:
+            host.handle_connection(server_side)
+        except Exception as exc:
+            failures.append(exc)
+
+    thread = threading.Thread(target=serve, daemon=True)
+    thread.start()
+    client_context = ssl.create_default_context(
+        ssl.Purpose.SERVER_AUTH, cafile=None
+    )
+    client_context.check_hostname = False
+    client_context.verify_mode = ssl.CERT_NONE
+    client_context.minimum_version = ssl.TLSVersion.TLSv1_2
+    response = b""
+    try:
+        with client_context.wrap_socket(client_side, server_hostname="localhost") as tls:
+            tls.sendall(request)
+            chunks = []
+            while True:
+                chunk = tls.recv(4096)
+                if not chunk:
+                    break
+                chunks.append(chunk)
+            response = b"".join(chunks)
+    finally:
+        thread.join(timeout=5)
+    assert not thread.is_alive()
+    assert not failures
+    return response
+
+
+@pytest_tls
+def test_real_tls_handshake_dispatches_discovery_through_external_adapter(
+    tmp_path, server_certificate,
+):
+    cert, key = server_certificate
+    server_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    server_context.minimum_version = ssl.TLSVersion.TLSv1_2
+    server_context.load_cert_chain(str(cert), str(key))
+    logs = []
+    host = make_host(tmp_path, tls_context=server_context, logger=logs.append)
+    server_side, client_side = socket.socketpair()
+    response = _serve_tls_request(
+        host, server_side, client_side,
+        b"GET /.well-known/oauth-authorization-server HTTP/1.1\r\n"
+        b"Host: parmar.example\r\nConnection: close\r\n\r\n",
+    )
+    assert response.startswith(b"HTTP/1.1 200 OK\r\n")
+    assert b'"issuer":"https://parmar.example"' in response
+    assert logs == [{
+        "method": "GET", "route": "external-connect",
+        "status": 200, "body_bytes": 0,
+    }]
+
+
+@pytest_tls
+def test_real_tls_authorization_context_comes_from_host_resolver_not_headers(
+    tmp_path, server_certificate,
+):
+    cert, key = server_certificate
+    server_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    server_context.load_cert_chain(str(cert), str(key))
+    resolved = []
+
+    def resolve(tls_socket):
+        resolved.append((isinstance(tls_socket, ssl.SSLSocket), tls_socket.version()))
+        return object()
+
+    host = make_host(
+        tmp_path, tls_context=server_context,
+        owner_context_resolver=resolve,
+    )
+    server_side, client_side = socket.socketpair()
+    response = _serve_tls_request(
+        host, server_side, client_side,
+        b"GET /oauth/authorize?owner=attacker HTTP/1.1\r\n"
+        b"Host: parmar.example\r\n"
+        b"X-Forwarded-For: 203.0.113.99\r\n"
+        b"X-PARMAR-Owner: attacker\r\n\r\n",
+    )
+    assert response.startswith(b"HTTP/1.1 503 Service Unavailable\r\n")
+    assert len(resolved) == 1
+    assert resolved[0][0] is True
+    assert resolved[0][1] in {"TLSv1.2", "TLSv1.3"}
