@@ -8,6 +8,8 @@ its trusted session/consent UI; neither may come from OAuth query parameters.
 from __future__ import annotations
 
 import json
+import re
+import sqlite3
 from collections.abc import Mapping
 from types import MappingProxyType
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
@@ -86,11 +88,13 @@ class OAuthAuthorizationHTTPHandler:
             )
         except (AuthorizationCodeError, ValueError):
             return _response(403, {"error": "access_denied"})
-        except (OSError, RuntimeError):
+        except (OSError, RuntimeError, sqlite3.Error):
             return _response(503, {"error": "temporarily_unavailable"})
 
         redirect = urlsplit(authorization.redirect_uri)
         query = parse_qsl(redirect.query, keep_blank_values=True, strict_parsing=False)
+        if any(key in {"code", "state", "error", "error_description"} for key, _ in query):
+            return _response(400, {"error": "invalid_request"})
         query.extend((("code", code), ("state", authorization.state)))
         location = urlunsplit((
             redirect.scheme,
@@ -167,6 +171,8 @@ class OAuthTokenHTTPHandler:
             return _response(415, {"error": "unsupported_media_type"})
         try:
             decoded = body.decode("utf-8")
+            if re.search(r"%(?![0-9A-Fa-f]{2})", decoded):
+                raise ValueError("Malformed percent-encoding.")
             pairs = parse_qsl(
                 decoded,
                 keep_blank_values=True,
