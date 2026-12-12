@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping
+from urllib.parse import urlsplit
 
 from .discovery import OAuthDiscovery
 from .http import HTTPResponse, StreamableHTTPTransport
@@ -35,6 +36,7 @@ class ConnectExternalHTTPAdapter:
         self._discovery = discovery
         self._token_handler = token_handler
         self._mcp_transport = mcp_transport
+        self._mcp_path = urlsplit(discovery.resource).path or "/"
         self._documents = {
             discovery.authorization_server_metadata_path: discovery.authorization_server_metadata(),
             discovery.protected_resource_metadata_path: discovery.protected_resource_metadata(),
@@ -87,7 +89,7 @@ class ConnectExternalHTTPAdapter:
             result = self._token_handler.handle_post(body, headers)
             return HTTPResponse(status=result.status, headers=result.headers, body=result.body)
 
-        if path == "/mcp":
+        if path == self._mcp_path:
             if method != "POST":
                 return self._json_response(405, {"error": "method_not_allowed"})
             return self._mcp_transport.handle_post(body, headers)
