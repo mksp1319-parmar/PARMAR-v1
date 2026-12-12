@@ -18,9 +18,33 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import MappingProxyType
-from typing import Mapping
+from typing import Mapping, Protocol
 
 from .client_auth import VerifiedClientIdentity
+
+
+@dataclass(frozen=True)
+class AuditAnchor:
+    sequence: int
+    event_hash: str
+    anchored_at: datetime
+    source_id: str
+
+
+@dataclass(frozen=True)
+class AuditAnchorVerification:
+    matches: bool
+    anchored_sequence: int
+    local_sequence: int
+    unanchored_events: int
+    reason: str
+
+
+class AuditAnchorStore(Protocol):
+    """Separately controlled append-only store; implementations must reject rollback/equivocation."""
+
+    def publish(self, anchor: AuditAnchor) -> None: ...
+    def latest(self) -> AuditAnchor | None: ...
 
 
 @dataclass(frozen=True)
@@ -546,3 +570,89 @@ class SQLiteMTLSClientRegistry:
             except Exception:
                 db.rollback()
                 raise
+
+
+    @staticmethod
+    def _validate_anchor(anchor: AuditAnchor) -> None:
+        if type(anchor) is not AuditAnchor:
+            raise TypeError("External audit store returned an invalid anchor record.")
+        if isinstance(anchor.sequence, bool) or not isinstance(anchor.sequence, int) or anchor.sequence < 0:
+            raise ValueError("Audit anchor sequence is invalid.")
+        if not isinstance(anchor.event_hash, str) or len(anchor.event_hash) != 64:
+            raise ValueError("Audit anchor hash is invalid.")
+        if any(c not in "0123456789abcdef" for c in anchor.event_hash):
+            raise ValueError("Audit anchor hash must be lowercase SHA-256 hex.")
+        if not isinstance(anchor.source_id, str) or not anchor.source_id.strip() or len(anchor.source_id) > 200:
+            raise ValueError("Audit anchor source identifier is invalid.")
+        if anchor.anchored_at.tzinfo is None or anchor.anchored_at.utcoffset() is None:
+            raise ValueError("Audit anchor timestamp must be timezone-aware.")
+
+    def publish_audit_anchor(self, store: AuditAnchorStore, *, source_id: str,
+                             now: datetime | None = None) -> AuditAnchor:
+        """Publish the current audit head to an independently operated append-only store.
+
+        The external store must durably reject lower sequence numbers and conflicting
+        hashes at an already anchored sequence. This method never writes an anchor
+        back into the registry database.
+        """
+        if not isinstance(source_id, str) or not source_id.strip() or source_id != source_id.strip() or len(source_id) > 200:
+            raise ValueError("A stable audit anchor source identifier is required.")
+        current = self._now(now)
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT sequence,event_hash FROM connect_mtls_audit ORDER BY sequence DESC LIMIT 1"
+            ).fetchone()
+        anchor = AuditAnchor(
+            sequence=row["sequence"] if row else 0,
+            event_hash=row["event_hash"] if row else "0" * 64,
+            anchored_at=current,
+            source_id=source_id,
+        )
+        store.publish(anchor)
+        latest = store.latest()
+        self._validate_anchor(latest)
+        if latest.sequence < anchor.sequence:
+            raise RuntimeError("External audit store did not retain the published checkpoint.")
+        if latest.sequence == anchor.sequence and (
+            latest.event_hash != anchor.event_hash or latest.source_id != anchor.source_id
+        ):
+            raise RuntimeError("External audit store returned a conflicting checkpoint.")
+        return anchor
+
+    def verify_audit_anchor(self, store: AuditAnchorStore) -> AuditAnchorVerification:
+        """Compare the latest independent checkpoint with the local retained chain."""
+        anchor = store.latest()
+        if anchor is None:
+            return AuditAnchorVerification(False, 0, 0, 0, "no_external_anchor")
+        self._validate_anchor(anchor)
+        with self._connect() as db:
+            head = db.execute(
+                "SELECT sequence FROM connect_mtls_audit ORDER BY sequence DESC LIMIT 1"
+            ).fetchone()
+            local_sequence = head["sequence"] if head else 0
+            if anchor.sequence == 0:
+                local_hash = "0" * 64
+            elif anchor.sequence > local_sequence:
+                return AuditAnchorVerification(
+                    False, anchor.sequence, local_sequence, 0, "local_audit_truncated_before_anchor"
+                )
+            else:
+                row = db.execute(
+                    "SELECT event_hash FROM connect_mtls_audit WHERE sequence=?",
+                    (anchor.sequence,),
+                ).fetchone()
+                if row is None:
+                    return AuditAnchorVerification(
+                        False, anchor.sequence, local_sequence, 0, "anchored_event_missing"
+                    )
+                local_hash = row["event_hash"]
+        if not hmac.compare_digest(local_hash, anchor.event_hash):
+            return AuditAnchorVerification(
+                False, anchor.sequence, local_sequence,
+                max(0, local_sequence - anchor.sequence), "anchored_hash_mismatch"
+            )
+        return AuditAnchorVerification(
+            True, anchor.sequence, local_sequence,
+            max(0, local_sequence - anchor.sequence),
+            "verified_with_unanchored_tail" if local_sequence > anchor.sequence else "verified",
+        )
