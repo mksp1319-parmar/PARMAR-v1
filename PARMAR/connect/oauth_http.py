@@ -117,8 +117,23 @@ class OAuthAuthorizationHTTPHandler:
         except OAuthAuthorizationError:
             return _response(400, {"error": "invalid_request"})
         redirect = urlsplit(authorization.redirect_uri)
-        query = parse_qsl(redirect.query, keep_blank_values=True, strict_parsing=False)
-        if any(key in {"code", "state", "error", "error_description"} for key, _ in query):
+        try:
+            if re.search(r"%(?![0-9A-Fa-f]{2})", redirect.query):
+                raise ValueError("Malformed redirect query encoding.")
+            query = parse_qsl(
+                redirect.query,
+                keep_blank_values=True,
+                strict_parsing=True,
+                encoding="utf-8",
+                errors="strict",
+                max_num_fields=32,
+            ) if redirect.query else []
+            names = [key for key, _ in query]
+            if len(set(names)) != len(names):
+                raise ValueError("Duplicate redirect query parameter.")
+            if any(key in {"code", "state", "error", "error_description"} for key in names):
+                raise ValueError("Redirect query collides with OAuth response parameters.")
+        except (UnicodeDecodeError, ValueError):
             return _response(400, {"error": "invalid_request"})
         try:
             code = self._registry.issue_authorization_code(
