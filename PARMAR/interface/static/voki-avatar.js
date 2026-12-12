@@ -47,15 +47,16 @@
     if (typeof text !== 'string' || !Number.isInteger(offset) || offset < 0 || offset >= text.length) return null;
     if (typeof locale !== 'string' || !/^en(?:-|$)/i.test(locale)) return null;
     const tail = text.slice(offset);
-    const match = tail.match(/[\\p{L}]+/u);
-    if (!match || !/^[\\x00-\\x7F]+$/.test(match[0])) return null;
+    const match = tail.match(/[\p{L}]+/u);
+    if (!match || !/^[\x00-\x7F]+$/.test(match[0])) return null;
     const word = match[0].toLowerCase();
     for (const [pattern, phoneme] of englishPhonemes) {
       if (pattern.test(word)) return phoneme;
     }
     return null;
   }
-\n  let selectedCharacterId = 'riven';
+
+  let selectedCharacterId = 'riven';
   let sharedRuntime = null;
   let sharedRuntimeStartPromise = null;
 
