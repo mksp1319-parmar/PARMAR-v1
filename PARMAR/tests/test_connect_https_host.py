@@ -289,7 +289,7 @@ def test_real_tls_request_timeout_returns_408(tmp_path, server_certificate):
     client_context.check_hostname = True
     client_context.minimum_version = ssl.TLSVersion.TLSv1_2
     with client_context.wrap_socket(client_side, server_hostname="localhost") as tls:
-        tls.sendall(b"GET / HTTP/1.1\\r\\nHost: parmar.example\\r\\n")
+        tls.sendall(b"GET / HTTP/1.1\r\nHost: parmar.example\r\n")
         response = b""
         while True:
             chunk = tls.recv(4096)
@@ -299,7 +299,7 @@ def test_real_tls_request_timeout_returns_408(tmp_path, server_certificate):
     thread.join(timeout=5)
     assert not thread.is_alive()
     assert not failures
-    assert response.startswith(b"HTTP/1.1 408 Request Timeout\\r\\n")
+    assert response.startswith(b"HTTP/1.1 408 Request Timeout\r\n")
 
 
 @pytestmark_tls
