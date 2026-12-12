@@ -106,7 +106,7 @@ def test_checkpoint_verifies_prefix_after_newer_events(tmp_path):
     r=store(tmp_path)
     r.register(certificate_der=CERT_A, identity=IDENTITY, now=NOW)
     checkpoint=r.create_audit_checkpoint(now=NOW + timedelta(hours=1))
-    r.register(certificate_der=CERT_B, identity=VerifiedClientIdentity("audit-client-2", "Second Audit Client"), now=NOW.replace(hour=2))
+    r.register(certificate_der=CERT_B, identity=VerifiedClientIdentity("audit-client-2", "Second Audit Client"), now=NOW + timedelta(hours=2))
     assert r.verify_audit_checkpoint(checkpoint)
 
 
