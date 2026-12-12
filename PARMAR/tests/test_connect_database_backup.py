@@ -54,3 +54,57 @@ def test_backup_validation_rejects_incomplete_sqlite_schema(tmp_path):
 
     with pytest.raises(sqlite3.DatabaseError, match="schema is incomplete"):
         SQLiteInvitationRegistry.validate_database_backup(incomplete)
+
+
+def test_restore_publishes_validated_snapshot_to_new_path(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    created = registry.create(owner_id="owner-restore", scopes={"connect.tools.read"})
+    backup = registry.backup_database(tmp_path / "backups" / "snapshot.sqlite3")
+
+    restored = SQLiteInvitationRegistry.restore_database(
+        backup, tmp_path / "restore" / "restored.sqlite3"
+    )
+
+    assert restored.is_file()
+    assert stat.S_IMODE(restored.stat().st_mode) == 0o600
+    SQLiteInvitationRegistry.validate_database_backup(restored)
+    with sqlite3.connect(restored) as db:
+        row = db.execute(
+            "SELECT owner_id, token_digest FROM connect_invitations WHERE invitation_id=?",
+            (created.invitation_id,),
+        ).fetchone()
+    assert row is not None
+    assert row[0] == "owner-restore"
+    assert row[1] != created.token
+    registry.verify_database_integrity()
+
+
+def test_restore_never_overwrites_existing_destination(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    backup = registry.backup_database(tmp_path / "backups" / "snapshot.sqlite3")
+    destination = tmp_path / "restore" / "existing.sqlite3"
+    destination.parent.mkdir(mode=0o700)
+    destination.write_bytes(b"keep-this-file")
+
+    with pytest.raises(FileExistsError):
+        SQLiteInvitationRegistry.restore_database(backup, destination)
+    assert destination.read_bytes() == b"keep-this-file"
+
+
+def test_restore_rejects_backup_as_its_own_destination(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    backup = registry.backup_database(tmp_path / "backups" / "snapshot.sqlite3")
+
+    with pytest.raises(ValueError, match="must differ"):
+        SQLiteInvitationRegistry.restore_database(backup, backup)
+
+
+def test_restore_rejects_invalid_backup_without_creating_destination(tmp_path):
+    invalid = tmp_path / "invalid.sqlite3"
+    invalid.write_bytes(b"not-a-database")
+    invalid.chmod(0o600)
+    destination = tmp_path / "restore" / "restored.sqlite3"
+
+    with pytest.raises(sqlite3.DatabaseError):
+        SQLiteInvitationRegistry.restore_database(invalid, destination)
+    assert not destination.exists()
