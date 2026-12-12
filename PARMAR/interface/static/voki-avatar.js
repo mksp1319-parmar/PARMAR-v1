@@ -255,6 +255,9 @@
           const phoneme = phonemeAtSpeechBoundary(text, boundary, language);
           if (phoneme) return this.runtime3D?.setPhoneme?.(phoneme, 0.72, 95) ?? false;
         }
+        // Unsupported languages and unknown word boundaries must not leave a
+        // stale mouth pose from the previous word or language active.
+        this.runtime3D?.clearViseme?.(80);
         return Boolean(this.runtime3D);
       }
       if (speechState === 'ENDED' || speechState === 'IDLE' || speechState === 'CANCELLED' || speechState === 'ERROR') {
