@@ -58,3 +58,7 @@ verify_backup_key_audit_recovery(candidate, signed_trusted_checkpoint, key, expe
 ## CONNECT-87 recovery validation report
 
 create_recovery_validation_report(...) verifies a signed backup manifest against the exact backup file and verifies the signed external audit anchor plus local audit-chain continuity. It returns a structured, non-mutating report with backup digest/size/integrity, key IDs, audit checkpoint evidence, and explicit restore/live-database flags. The signed trusted checkpoint is also verified directly against the audit-event rows inside the read-only backup, binding the external anchor to that backup's actual audit prefix. The candidate checkpoint is separately checked against the current registry to confirm forward continuity. The report never performs restore, repairs data, or changes a live database; restore remains a separate explicit operation to a new path.
+
+## CONNECT-89 backup schema compatibility
+
+Recovery validation now requires the supported SQLite `user_version` (currently 0) and verifies required CONNECT tables and columns, including the backup-key audit event and signing-key lifecycle tables. Unknown schema versions, missing tables, or missing required columns fail closed before checkpoint validation. This is a compatibility gate, not an automatic migration; a future schema change must deliberately update the supported version and compatibility profile with migration tests.
