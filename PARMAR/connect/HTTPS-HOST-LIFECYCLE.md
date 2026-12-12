@@ -36,3 +36,8 @@ The host application must create and bind a dedicated listener separately from t
 ## Not enabled
 
 No listener is created here. The existing startup NO-GO for external listener and production mode remains intact. The class is not wired into `futuristic_app.py`; there is no public endpoint, deployment, or claim of ChatGPT/Claude/Gemini interoperability from this commit. Before any activation, the embedding host still needs certificate lifecycle, network policy, rate limiting, operational monitoring, a real owner-session resolver, complete authorization review, and independent governance approval.
+
+
+## CONNECT-83 delivery leases
+
+Checkpoint delivery claims are serialized with SQLite `BEGIN IMMEDIATE` and a five-minute lease. A live claim returns `in_progress` without calling the sink. Expired claims can be reclaimed after a process crash. A worker may acknowledge only while its unique claim token remains current; a slow worker whose lease was reclaimed returns `stale_worker` and cannot overwrite the newer result. Remote sink writes must remain idempotent by checkpoint digest because a process can crash after remote acceptance but before local acknowledgement. Configure sink request timeouts comfortably below the lease duration; the lease is not a substitute for a bounded transport timeout.
