@@ -95,7 +95,7 @@ def test_audit_query_rejects_invalid_limits(tmp_path, limit):
 def test_independent_checkpoint_detects_tail_truncation(tmp_path):
     r=store(tmp_path)
     r.register(certificate_der=CERT_A, identity=IDENTITY, now=NOW)
-    checkpoint=r.create_audit_checkpoint(now=NOW.replace(hour=1))
+    checkpoint=r.create_audit_checkpoint(now=NOW + timedelta(hours=1))
     assert checkpoint.sequence == 1 and r.verify_audit_checkpoint(checkpoint)
     with r._connect() as db:
         db.execute("DELETE FROM connect_mtls_audit WHERE sequence=1")
@@ -105,7 +105,7 @@ def test_independent_checkpoint_detects_tail_truncation(tmp_path):
 def test_checkpoint_verifies_prefix_after_newer_events(tmp_path):
     r=store(tmp_path)
     r.register(certificate_der=CERT_A, identity=IDENTITY, now=NOW)
-    checkpoint=r.create_audit_checkpoint(now=NOW.replace(hour=1))
+    checkpoint=r.create_audit_checkpoint(now=NOW + timedelta(hours=1))
     r.register(certificate_der=CERT_B, identity=VerifiedClientIdentity("audit-client-2", "Second Audit Client"), now=NOW.replace(hour=2))
     assert r.verify_audit_checkpoint(checkpoint)
 
@@ -114,9 +114,9 @@ def test_checkpoint_rejects_forged_or_future_timestamp(tmp_path):
     from dataclasses import replace
     r=store(tmp_path)
     r.register(certificate_der=CERT_A, identity=IDENTITY, now=NOW)
-    checkpoint=r.create_audit_checkpoint(now=NOW.replace(hour=1))
+    checkpoint=r.create_audit_checkpoint(now=NOW + timedelta(hours=1))
     assert not r.verify_audit_checkpoint(replace(checkpoint,event_hash="f"*64))
-    assert not r.verify_audit_checkpoint(replace(checkpoint,generated_at=NOW.replace(hour=0)))
+    assert not r.verify_audit_checkpoint(replace(checkpoint,generated_at=NOW - timedelta(hours=1)))
     assert not r.verify_audit_checkpoint(replace(checkpoint,sequence=True))
 
 
@@ -135,4 +135,4 @@ def test_checkpoint_creation_refuses_corrupted_history(tmp_path):
     with r._connect() as db:
         db.execute("UPDATE connect_mtls_audit SET event_hash=? WHERE sequence=1",("f"*64,))
     with pytest.raises(ValueError):
-        r.create_audit_checkpoint(now=NOW.replace(hour=1))
+        r.create_audit_checkpoint(now=NOW + timedelta(hours=1))
