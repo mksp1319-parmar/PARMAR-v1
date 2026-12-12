@@ -744,3 +744,31 @@ def test_recovery_validation_report_requires_anchor_inside_backup(tmp_path):
         registry.create_recovery_validation_report(
             backup, manifest, b"b" * 32, "backup-v1", trusted, b"a" * 32, "audit-v1", candidate
         )
+
+def test_recovery_validation_rejects_unsupported_schema_version(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    registry.register_backup_signing_key("audit-v1")
+    backup = registry.backup_database(tmp_path / "backups" / "connect.sqlite3")
+    with sqlite3.connect(backup) as db:
+        db.execute("PRAGMA user_version = 999")
+    manifest = SQLiteInvitationRegistry.sign_database_backup_evidence(backup, b"b" * 32, "backup-v1")
+    trusted = registry.sign_backup_key_audit_checkpoint(b"a" * 32, "audit-v1")
+    candidate = registry.create_backup_key_audit_checkpoint()
+    with pytest.raises(sqlite3.DatabaseError, match="schema version 999 is unsupported"):
+        registry.create_recovery_validation_report(
+            backup, manifest, b"b" * 32, "backup-v1", trusted, b"a" * 32, "audit-v1", candidate
+        )
+
+def test_recovery_validation_rejects_missing_audit_table(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    registry.register_backup_signing_key("audit-v1")
+    backup = registry.backup_database(tmp_path / "backups" / "connect.sqlite3")
+    with sqlite3.connect(backup) as db:
+        db.execute("DROP TABLE connect_backup_key_events")
+    manifest = SQLiteInvitationRegistry.sign_database_backup_evidence(backup, b"b" * 32, "backup-v1")
+    trusted = registry.sign_backup_key_audit_checkpoint(b"a" * 32, "audit-v1")
+    candidate = registry.create_backup_key_audit_checkpoint()
+    with pytest.raises(sqlite3.DatabaseError, match="missing required tables: connect_backup_key_events"):
+        registry.create_recovery_validation_report(
+            backup, manifest, b"b" * 32, "backup-v1", trusted, b"a" * 32, "audit-v1", candidate
+        )
