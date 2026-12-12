@@ -551,8 +551,8 @@ def test_concurrent_connections_and_shutdown_race_drain_all_slots(
     worker_failures = []
 
     request = (
-        b"GET /oauth/authorize?code=private HTTP/1.1\\r\\n"
-        b"Host: parmar.example\\r\\n\\r\\n"
+        b"GET /oauth/authorize?code=private HTTP/1.1\r\n"
+        b"Host: parmar.example\r\n\r\n"
     )
 
     def start_connection():
@@ -626,7 +626,7 @@ def test_concurrent_connections_and_shutdown_race_drain_all_slots(
     assert not worker_failures
     assert len(responses) == connection_count
     assert all(
-        response.startswith(b"HTTP/1.1 503 Service Unavailable\\r\\n")
+        response.startswith(b"HTTP/1.1 503 Service Unavailable\r\n")
         for response in responses
     )
     assert shutdown_results == [True, True]
