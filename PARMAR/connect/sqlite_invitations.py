@@ -488,11 +488,58 @@ class SQLiteInvitationRegistry(InvitationRegistry):
         uri = path.resolve().as_uri() + "?mode=ro"
         try:
             with sqlite3.connect(uri, uri=True, timeout=10.0) as db:
+                schema_version = int(db.execute("PRAGMA user_version").fetchone()[0])
+                if schema_version != 0:
+                    raise sqlite3.DatabaseError(
+                        f"CONNECT backup schema version {schema_version} is unsupported; expected 0."
+                    )
                 tables = {row[0] for row in db.execute(
                     "SELECT name FROM sqlite_master WHERE type='table'"
                 ).fetchall()}
-                if "connect_backup_key_events" not in tables:
-                    raise sqlite3.DatabaseError("CONNECT backup audit event table is missing.")
+                required_columns = {
+                    "connect_backup_key_events": {
+                        "event_id", "event_type", "key_id", "occurred_at", "details_json",
+                        "previous_hash", "event_hash",
+                    },
+                    "connect_backup_signing_keys": {
+                        "key_id", "status", "created_at", "retired_at", "revoked_at",
+                    },
+                    "connect_invitations": {
+                        "invitation_id", "owner_id", "token_digest", "scopes_json",
+                        "created_at", "expires_at", "status",
+                    },
+                    "connect_requests": {
+                        "request_id", "invitation_id", "owner_id", "client_id", "client_name",
+                        "requested_scopes_json", "created_at", "status", "approved_scopes_json", "decided_at",
+                    },
+                    "connect_oauth_codes": {
+                        "code_id", "request_id", "owner_id", "client_id", "redirect_uri",
+                        "code_digest", "code_challenge", "scopes_json", "created_at", "expires_at", "status",
+                    },
+                    "connect_oauth_families": {
+                        "family_id", "owner_id", "client_id", "issuer", "resource",
+                        "scopes_json", "created_at", "expires_at",
+                    },
+                    "connect_oauth_access_tokens": {
+                        "token_id", "family_id", "token_digest", "created_at", "expires_at", "status",
+                    },
+                    "connect_oauth_refresh_tokens": {
+                        "token_id", "family_id", "token_digest", "created_at", "expires_at", "status",
+                    },
+                }
+                missing_tables = set(required_columns) - tables
+                if missing_tables:
+                    raise sqlite3.DatabaseError(
+                        "CONNECT backup schema is missing required tables: " + ", ".join(sorted(missing_tables))
+                    )
+                for table, expected_columns in required_columns.items():
+                    actual_columns = {row[1] for row in db.execute(f'PRAGMA table_info("{table}")').fetchall()}
+                    missing_columns = expected_columns - actual_columns
+                    if missing_columns:
+                        raise sqlite3.DatabaseError(
+                            f"CONNECT backup table {table} is missing required columns: "
+                            + ", ".join(sorted(missing_columns))
+                        )
                 rows = db.execute(
                     "SELECT event_id, event_type, key_id, occurred_at, details_json, "
                     "previous_hash, event_hash FROM connect_backup_key_events "
