@@ -1,4 +1,5 @@
 """PARMAR CONNECT protocol, transport, invitation, OAuth, and storage foundations."""
+from .compatibility import ClientCompatibility, ClientCompatibilityError, ClientCompatibilityRegistry
 from .client_auth import (
     MTLSClientRegistry,
     MutualTLSClientIdentityResolver,
@@ -63,6 +64,9 @@ __all__ = [
     "AuthorizationContext",
     "AuthorizationCodeAlreadyIssued",
     "AuthorizationCodeError",
+    "ClientCompatibility",
+    "ClientCompatibilityError",
+    "ClientCompatibilityRegistry",
     "ConnectionRequest",
     "CreatedInvitation",
     "HTTPResponse",
