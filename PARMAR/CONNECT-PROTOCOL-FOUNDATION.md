@@ -326,3 +326,36 @@ CRL/OCSP distribution and live TLS-stack certificate-status enforcement remain d
 The mTLS registry now supports persisted incident records and emergency revocation. An incident is opened with severity, reason code, bounded description, target client or exact certificate fingerprint, and an operator identifier supplied by trusted host-side authentication. The incident insert, audit event, and certificate state changes share one BEGIN IMMEDIATE transaction. Client-wide incidents revoke every active certificate for that client; fingerprint incidents revoke only the selected active certificate. Audit events are hash-chained with the lifecycle log.
 
 Incidents can be listed with bounded results and resolved by a trusted operator with a bounded summary. Resolution changes incident status only; it never restores a certificate. Re-enrollment remains a separate verified process. No incident HTTP route, operator UI, paging, CRL/OCSP publication, or live TLS-session termination is enabled. Revocation denies future resolver lookups but does not terminate established TLS sessions. Operator role enforcement, external audit anchoring, alerting, runbooks, and independent security review remain outstanding. Runtime NO-GO and human approval remain unchanged.
+
+
+## CONNECT-34 — Independent audit anchoring
+
+The mTLS registry now exposes an external audit-anchor contract:
+
+- `AuditAnchorStore` is an injected protocol with `publish(anchor)` and
+  `latest()`. The registry does not implement a second local database and
+  does not pretend a local copy is independent.
+- `publish_audit_anchor` snapshots the current audit sequence and SHA-256
+  head, then sends that checkpoint to the separately operated store. No
+  anchor state or remote credentials are written into the mTLS SQLite file.
+- The external implementation is required to durably enforce monotonic
+  sequence progression, reject rollback, and reject a conflicting hash at
+  an already anchored sequence. The registry verifies the returned latest
+  checkpoint after publishing.
+- `verify_audit_anchor` detects an externally anchored tail that has been
+  truncated locally, a missing anchored event, or a rewritten anchored hash.
+  It also reports the count of newer local events that have not yet been
+  anchored. An unanchored tail is not represented as fully protected.
+- The protocol carries only sequence, event hash, UTC timestamp, and stable
+  source identifier. It carries no certificate bytes, tokens, private keys,
+  or user payloads.
+
+The tests use an in-memory fake store only to exercise the contract. This is
+not a production remote store. No cloud vendor, remote endpoint, signing key,
+network client, credential, retention policy, alerting, or operator dashboard
+is configured. Production still requires a separately administered,
+append-only/WORM or equivalent remote service, authenticated transport,
+strong operator separation, durable monotonic-write semantics, backup and
+retention policy, monitoring, and independent security review. A compromised
+external anchor service or its administrators remain outside this local
+verification guarantee. Runtime NO-GO and human approval remain unchanged.
