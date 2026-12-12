@@ -40,7 +40,11 @@ for (const viewport of [
     fs.mkdirSync(screenshotDirectory, { recursive: true });
     const home = await openHome(page, viewport.width, viewport.height);
     const layout = await home.evaluate((section) => {
-      const core = section.querySelector('.home-core-stage').getBoundingClientRect();
+      const coreElement = section.querySelector('.home-core-stage');
+      const core = coreElement.getBoundingClientRect();
+      const knotElement = section.querySelector('.home-knot-object');
+      const knot = knotElement.getBoundingClientRect();
+      const knotImage = section.querySelector('.home-knot-object img');
       const command = section.querySelector('.home-command-surface').getBoundingClientRect();
       const voki = section.querySelector('[data-voki-avatar-host]').getBoundingClientRect();
       const styles = (element) => {
@@ -55,7 +59,13 @@ for (const viewport of [
       return {
         documentWidth: document.documentElement.scrollWidth,
         viewportWidth: document.documentElement.clientWidth,
-        core: { left: core.left, right: core.right, width: core.width },
+        core: { left: core.left, right: core.right, top: core.top, bottom: core.bottom, width: core.width, height: core.height },
+        knot: {
+          left: knot.left, right: knot.right, top: knot.top, bottom: knot.bottom,
+          width: knot.width, height: knot.height,
+          widthToCoreRatio: knot.width / core.width,
+          imageVisible: Boolean(knotImage && getComputedStyle(knotImage).display !== 'none' && knotImage.getBoundingClientRect().width > 0),
+        },
         command: { left: command.left, right: command.right, width: command.width },
         voki: { left: voki.left, right: voki.right, width: voki.width },
         sectionStyle: styles(section),
@@ -68,6 +78,17 @@ for (const viewport of [
     expect(layout.documentWidth).toBeLessThanOrEqual(layout.viewportWidth);
     expect(layout.core.left).toBeGreaterThanOrEqual(0);
     expect(layout.core.right).toBeLessThanOrEqual(viewport.width);
+    expect(layout.knot.left).toBeGreaterThanOrEqual(layout.core.left);
+    expect(layout.knot.right).toBeLessThanOrEqual(layout.core.right);
+    expect(layout.knot.top).toBeGreaterThanOrEqual(layout.core.top);
+    expect(layout.knot.bottom).toBeLessThanOrEqual(layout.core.bottom);
+    expect(layout.knot.width).toBeGreaterThan(0);
+    expect(layout.knot.height).toBeGreaterThan(0);
+    expect(layout.knot.width / layout.knot.height).toBeGreaterThan(0.98);
+    expect(layout.knot.width / layout.knot.height).toBeLessThan(1.02);
+    expect(layout.knot.widthToCoreRatio).toBeGreaterThan(0.80);
+    expect(layout.knot.widthToCoreRatio).toBeLessThan(0.88);
+    expect(layout.knot.imageVisible).toBe(true);
     expect(layout.command.left).toBeGreaterThanOrEqual(0);
     expect(layout.command.right).toBeLessThanOrEqual(viewport.width);
     expect(layout.voki.left).toBeGreaterThanOrEqual(0);
@@ -214,4 +235,41 @@ test('Home records browser errors and local-only loading evidence', async ({ pag
     body: Buffer.from(JSON.stringify({ performance, browserErrors, failedRequests, externalRequests }, null, 2)),
     contentType: 'application/json',
   });
+});
+
+test('Home quick launch dock navigates by pointer and keyboard', async ({ page }) => {
+  const home = await openHome(page, 1366, 900);
+  const dock = home.locator('.home-reference-dock');
+  await expect(dock).toHaveAttribute('aria-label', 'Home quick launch');
+
+  const destinations = [
+    { section: 'chat', label: 'CHATS' },
+    { section: 'voki', label: 'VOKKI' },
+    { section: 'aether', label: 'AETHER' },
+    { section: 'workflow', label: 'WORKSPACE' },
+  ];
+
+  for (const destination of destinations) {
+    const launch = dock.locator(`button[data-section="${destination.section}"]`);
+    await expect(launch).toHaveCount(1);
+    await expect(launch).toHaveAccessibleName(new RegExp(destination.label, 'i'));
+    await launch.click();
+    await expect(page.locator('body')).toHaveAttribute('data-active-section', destination.section);
+    await expect(page.locator(`.section-view[data-section="${destination.section}"]`)).toHaveClass(/active/);
+    await page.locator('.nav-item[data-section="home"]').click();
+    await expect(page.locator('body')).toHaveAttribute('data-active-section', 'home');
+  }
+
+  const chats = dock.locator('button[data-section="chat"]');
+  await chats.focus();
+  await expect(chats).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('body')).toHaveAttribute('data-active-section', 'chat');
+
+  await page.locator('.nav-item[data-section="home"]').click();
+  const voki = dock.locator('button[data-section="voki"]');
+  await voki.focus();
+  await expect(voki).toBeFocused();
+  await page.keyboard.press('Space');
+  await expect(page.locator('body')).toHaveAttribute('data-active-section', 'voki');
 });
