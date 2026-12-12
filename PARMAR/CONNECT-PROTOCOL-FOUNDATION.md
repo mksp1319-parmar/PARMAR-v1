@@ -275,3 +275,19 @@ Tests: `PARMAR/tests/test_connect_oauth_http.py` exercises trusted owner/approva
 - Certificate-chain trust, certificate validity, client CA configuration, private-key custody, rotation/revocation operations, rate limiting, and handshake interoperability remain deployment responsibilities and require independent review.
 
 This is a compatibility-gated mTLS option, not universal AI-client linking. A client that cannot present a registered client certificate cannot use this redemption path; do not silently fall back to unauthenticated identity, browser cookies, or an unverified Bearer token. The external redemption route remains unmounted. Tests in `PARMAR/tests/test_connect_mtls_client_auth.py` cover fingerprint binding and fail-closed non-TLS inputs; deployment handshake/CA conformance is still required. Runtime NO-GO, owner consent, and ₹0/no-paid-fallback policy remain unchanged.
+
+
+## mTLS certificate lifecycle (CONNECT-30)
+
+`PARMAR/connect/mtls_registry.py` adds `SQLiteMTLSClientRegistry`, a private file-backed lifecycle registry that can be injected into `MutualTLSClientIdentityResolver`:
+
+- Registration stores a SHA-256 fingerprint of bounded DER certificate bytes, client identity, creation time, expiry, status, and rotation lineage. Raw certificate bytes and private keys are never stored.
+- Registrations have an enforced 1–397 day lifetime (90 days by default). Resolution checks expiry on every lookup and persists the terminal `expired` state.
+- Revocation is immediate and idempotent. A revoked certificate no longer resolves to a client identity.
+- Rotation is transactional: it requires an active, unexpired source certificate and the same client ID, inserts the replacement, and revokes the old fingerprint in one SQLite transaction. Reuse of the same certificate or identity substitution is rejected.
+- The registry database requires a private directory (mode 0700) and database file (mode 0600), rejects symlinks, uses SQLite transactions and a busy timeout, and preserves certificate history for audit review.
+- `list_for_client` exposes registration metadata for a trusted owner/admin surface; no public management HTTP endpoints have been added.
+
+The registry accepts DER bytes only from a trusted provisioning process. It does not validate certificate chains, issue certificates, hold private keys, configure a CA, or implement a client self-service enrolment protocol. The TLS server must independently require client certificates, validate them against the configured CA, enforce certificate validity, and terminate TLS directly at the trusted PARMAR process. Proxy headers remain untrusted. Production CA provisioning, revocation distribution/CRL or OCSP strategy, key custody, audit retention, and real handshake interoperability still require deployment design and independent security review.
+
+Tests in `PARMAR/tests/test_connect_mtls_registry.py` cover persistence, permissions, expiry, revocation, rotation atomicity, identity binding, malformed inputs, and unsafe storage paths. The mTLS resolver now accepts the persistent registry and rejects TLS versions below 1.2. This does not activate external redemption, mount OAuth/MCP routes, or change Runtime NO-GO, human consent, or the ₹0/no-paid-fallback policy.
