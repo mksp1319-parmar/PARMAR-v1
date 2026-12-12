@@ -17,6 +17,8 @@ from .discovery import OAuthDiscovery
 from .http import HTTPResponse, StreamableHTTPTransport
 from .oauth_http import OAuthAuthorizationHTTPHandler, OAuthTokenHTTPHandler
 
+MAX_EXTERNAL_REQUEST_BYTES = 65_536
+
 
 class ConnectExternalHTTPAdapter:
     """Dispatch only the external protocol endpoints, without browser cookies."""
@@ -92,6 +94,28 @@ class ConnectExternalHTTPAdapter:
             for key, value in headers.items()
         ):
             return self._json_response(400, {"error": "invalid_request"})
+        if not isinstance(body, bytes):
+            return self._json_response(400, {"error": "invalid_request"})
+        if len(body) > MAX_EXTERNAL_REQUEST_BYTES:
+            return self._json_response(413, {"error": "request_too_large"})
+        normalized_headers: dict[str, str] = {}
+        for key, value in headers.items():
+            lowered = key.strip().lower()
+            if lowered in normalized_headers:
+                return self._json_response(400, {"error": "invalid_request"})
+            normalized_headers[lowered] = value.strip()
+        if normalized_headers.get("transfer-encoding"):
+            return self._json_response(400, {"error": "invalid_request"})
+        raw_length = normalized_headers.get("content-length")
+        if raw_length is not None:
+            if not raw_length.isascii() or not raw_length.isdecimal():
+                return self._json_response(400, {"error": "invalid_request"})
+            if len(raw_length) > len(str(MAX_EXTERNAL_REQUEST_BYTES)):
+                return self._json_response(413, {"error": "request_too_large"})
+            if int(raw_length) > MAX_EXTERNAL_REQUEST_BYTES:
+                return self._json_response(413, {"error": "request_too_large"})
+            if int(raw_length) != len(body):
+                return self._json_response(400, {"error": "invalid_request"})
 
         if method == "GET" and path in self._documents:
             return self._json_response(200, self._documents[path])
