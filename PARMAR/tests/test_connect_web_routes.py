@@ -272,7 +272,7 @@ def test_client_redemption_creates_owner_request_from_verified_identity(registry
     seen = []
     request = redeem(
         registry, created,
-        resolver=lambda token: seen.append(token) or VerifiedClientIdentity("registered-client-7", "Trusted AI Connector"),
+        resolver=lambda connection: seen.append(connection) or VerifiedClientIdentity("registered-client-7", "Trusted AI Connector"),
     )
     assert request.status == 202
     assert seen == [request.connection]
@@ -302,11 +302,11 @@ def test_client_redemption_does_not_expose_token_or_bearer_in_response(registry)
     created = registry.create(owner_id="owner-1", scopes={"connect.tools.read"})
     request = redeem(
         registry, created,
-        resolver=lambda _token: VerifiedClientIdentity("registered-client-7", "Trusted AI Connector"),
+        resolver=lambda _connection: VerifiedClientIdentity("registered-client-7", "Trusted AI Connector"),
     )
     response = request.body.getvalue()
     assert created.token.encode() not in response
-    assert b"verified-client-token" not in response
+    assert b"Authorization" not in response
 
 
 
