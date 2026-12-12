@@ -7,7 +7,7 @@ on:
       - 'riven_pipeline/**'
       - '.github/workflows/riven-build.yml'
 permissions:
-  contents: read
+  contents: write
 jobs:
   build-riven:
     runs-on: ubuntu-24.04
@@ -16,7 +16,7 @@ jobs:
       - name: Checkout PARMAR
         uses: actions/checkout@v4
         with:
-          persist-credentials: false
+          persist-credentials: true
       - name: Checkout pinned CharacterCreator source
         uses: actions/checkout@v4
         with:
@@ -78,6 +78,8 @@ jobs:
         run: |
           mkdir -p PARMAR/interface/static/assets/voki/riven
           install -m 0644 dist/RIVEN.glb PARMAR/interface/static/assets/voki/riven/RIVEN.glb
+          install -m 0644 dist/RIVEN_validation.json PARMAR/interface/static/assets/voki/riven/validation.json
+          install -m 0644 dist/RIVEN_validation.md PARMAR/interface/static/assets/voki/riven/validation.md
           cat > PARMAR/interface/static/assets/voki/riven/manifest.json <<'EOF'
           {
             "character": "RIVEN",
@@ -86,10 +88,38 @@ jobs:
             "source": "CharacterCreator generated CC0 output assets",
             "integration": "PARMAR VOKKI desktop Three.js runtime",
             "mobile": "Existing mobile VOKKI presentation remains unchanged",
-            "speech_visemes": "15 localized mouth morph targets generated and structurally validated; phoneme timing is driven by PARMAR VOKKI runtime",
-            "verification": "GLB structural validation runs in this workflow"
+            "speech_visemes": {
+              "structural_targets": 15,
+              "active_preview_targets": 14,
+              "neutral_target": "viseme_sil",
+              "status": "procedurally authored morph targets; candidate facial controls, not artist-approved performances"
+            },
+            "animation": "11 or more embedded animation clips; runtime controller maps supported intents to available clips",
+            "verification": {
+              "glb_structure": "validated by character build workflow",
+              "facial_scope": "morph-target presence and accessor integrity only",
+              "not_verified": [
+                "phoneme-to-audio timing",
+                "natural-language lip-sync quality",
+                "artist approval",
+                "production visual acceptance"
+              ]
+            },
+            "promotion": "Feature-branch candidate; production promotion requires completed desktop visual acceptance and owner visual approval"
           }
           EOF
+      - name: Commit verified RIVEN assets to the feature branch
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add PARMAR/interface/static/assets/voki/riven
+          if git diff --cached --quiet; then
+            echo "No generated RIVEN asset changes to commit."
+          else
+            git commit -m "chore(vokki): persist validated RIVEN assets"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          fi
       - name: Upload RIVEN deliverables
         if: always()
         uses: actions/upload-artifact@v4
