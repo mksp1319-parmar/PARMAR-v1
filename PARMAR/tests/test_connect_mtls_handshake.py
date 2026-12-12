@@ -1,4 +1,3 @@
-import hashlib
 import shutil
 import socket
 import ssl
@@ -102,8 +101,7 @@ def _handshake_and_resolve(certificates, registry, client_pair):
 
 
 def test_real_mutual_tls_handshake_resolves_registered_client_certificate(tmp_path, certificates):
-    ca_cert, _, _, client_cert, client_key, _, _ = certificates
-    del ca_cert
+    _, _, _, client_cert, client_key, _, _ = certificates
     der = ssl.PEM_cert_to_DER_cert(client_cert.read_text(encoding="utf-8"))
     identity = VerifiedClientIdentity("verified-client", "Verified Test Client")
     store = SQLiteMTLSClientRegistry(tmp_path / "private" / "mtls.sqlite3")
