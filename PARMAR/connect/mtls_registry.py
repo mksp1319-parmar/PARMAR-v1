@@ -59,6 +59,15 @@ class MTLSCertificateRecord:
 
 
 @dataclass(frozen=True)
+class MTLSAuditCheckpoint:
+    """A head hash intended for storage by an independent append-only system."""
+
+    sequence: int
+    event_hash: str
+    generated_at: datetime
+
+
+@dataclass(frozen=True)
 class MTLSIncidentRecord:
     incident_id: str
     severity: str
@@ -447,6 +456,56 @@ class SQLiteMTLSClientRegistry:
             previous_hash = actual
             expected_sequence += 1
         return True
+
+    def create_audit_checkpoint(self, *, now: datetime | None = None) -> MTLSAuditCheckpoint:
+        """Return the current audit head for storage outside this database.
+
+        The caller must persist this checkpoint in an independently controlled,
+        append-only system. A checkpoint stored only beside this database adds
+        no protection against a privileged database rewrite.
+        """
+        generated_at = self._now(now)
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT sequence,event_hash FROM connect_mtls_audit ORDER BY sequence DESC LIMIT 1"
+            ).fetchone()
+        if row is None:
+            return MTLSAuditCheckpoint(0, "0" * 64, generated_at)
+        return MTLSAuditCheckpoint(row["sequence"], row["event_hash"], generated_at)
+
+    def verify_audit_checkpoint(self, checkpoint: MTLSAuditCheckpoint) -> bool:
+        """Verify local history through an independently retained checkpoint."""
+        if type(checkpoint) is not MTLSAuditCheckpoint:
+            return False
+        if (isinstance(checkpoint.sequence, bool) or not isinstance(checkpoint.sequence, int)
+                or checkpoint.sequence < 0):
+            return False
+        if (not isinstance(checkpoint.event_hash, str)
+                or len(checkpoint.event_hash) != 64
+                or any(char not in "0123456789abcdef" for char in checkpoint.event_hash)):
+            return False
+        try:
+            generated_at = self._now(checkpoint.generated_at)
+        except (TypeError, ValueError):
+            return False
+        if not self.verify_audit_chain():
+            return False
+        if checkpoint.sequence == 0:
+            return hmac.compare_digest(checkpoint.event_hash, "0" * 64)
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT event_hash,occurred_at FROM connect_mtls_audit WHERE sequence=?",
+                (checkpoint.sequence,),
+            ).fetchone()
+        if row is None:
+            return False
+        try:
+            event_time = datetime.fromisoformat(row["occurred_at"])
+        except (TypeError, ValueError):
+            return False
+        if generated_at < event_time:
+            return False
+        return hmac.compare_digest(row["event_hash"], checkpoint.event_hash)
 
     def list_for_client(self, *, client_id: str) -> tuple[MTLSCertificateRecord, ...]:
         if not isinstance(client_id, str) or not client_id.strip():
