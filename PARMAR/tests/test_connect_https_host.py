@@ -515,3 +515,119 @@ def test_shutdown_argument_validation_and_idle_completion(tmp_path):
         host.shutdown(wait=1)
     assert host.shutdown(wait=True, timeout=0) is True
     assert host.shutdown(wait=False) is True
+
+
+@pytestmark_tls
+def test_concurrent_connections_and_shutdown_race_drain_all_slots(
+    tmp_path, server_certificate,
+):
+    cert, key = server_certificate
+    server_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    server_context.minimum_version = ssl.TLSVersion.TLSv1_2
+    server_context.load_cert_chain(str(cert), str(key))
+
+    connection_count = 4
+    entered_count = 0
+    entered_lock = threading.Lock()
+    all_entered = threading.Event()
+    release_resolvers = threading.Event()
+
+    def blocking_resolver(_tls_socket):
+        nonlocal entered_count
+        with entered_lock:
+            entered_count += 1
+            if entered_count == connection_count:
+                all_entered.set()
+        assert release_resolvers.wait(timeout=5)
+        return object()
+
+    host = make_host(
+        tmp_path, tls_context=server_context,
+        owner_context_resolver=blocking_resolver,
+        socket_timeout_seconds=3.0, max_connections=connection_count,
+    )
+    clients = []
+    workers = []
+    worker_failures = []
+
+    request = (
+        b"GET /oauth/authorize?code=private HTTP/1.1\\r\\n"
+        b"Host: parmar.example\\r\\n\\r\\n"
+    )
+
+    def start_connection():
+        server_side, client_side = socket.socketpair()
+
+        def serve():
+            try:
+                host.handle_connection(server_side)
+            except Exception as exc:
+                worker_failures.append(exc)
+
+        worker = threading.Thread(target=serve, daemon=True)
+        worker.start()
+        client_context = ssl.create_default_context(
+            ssl.Purpose.SERVER_AUTH, cafile=str(cert)
+        )
+        client_context.check_hostname = True
+        client_context.minimum_version = ssl.TLSVersion.TLSv1_2
+        tls_client = client_context.wrap_socket(
+            client_side, server_hostname="localhost"
+        )
+        tls_client.sendall(request)
+        clients.append(tls_client)
+        workers.append(worker)
+
+    for _ in range(connection_count):
+        start_connection()
+
+    assert all_entered.wait(timeout=5)
+    assert entered_count == connection_count
+
+    # Shutdown races with concurrent request handlers; no later socket may enter.
+    assert host.shutdown(wait=False) is False
+    rejected_server, rejected_client = socket.socketpair()
+    host.handle_connection(rejected_server)
+    assert rejected_server.fileno() == -1
+
+    shutdown_results = []
+    shutdown_threads = [
+        threading.Thread(
+            target=lambda: shutdown_results.append(
+                host.shutdown(wait=True, timeout=3.0)
+            ),
+            daemon=True,
+        )
+        for _ in range(2)
+    ]
+    for thread in shutdown_threads:
+        thread.start()
+
+    release_resolvers.set()
+    responses = []
+    for client in clients:
+        response = b""
+        while True:
+            chunk = client.recv(4096)
+            if not chunk:
+                break
+            response += chunk
+        responses.append(response)
+        client.close()
+
+    for worker in workers:
+        worker.join(timeout=5)
+        assert not worker.is_alive()
+    for thread in shutdown_threads:
+        thread.join(timeout=5)
+        assert not thread.is_alive()
+
+    rejected_client.close()
+    assert not worker_failures
+    assert len(responses) == connection_count
+    assert all(
+        response.startswith(b"HTTP/1.1 503 Service Unavailable\\r\\n")
+        for response in responses
+    )
+    assert shutdown_results == [True, True]
+    assert host.shutdown(wait=True, timeout=0) is True
