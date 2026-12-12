@@ -1,4 +1,4 @@
-# CONNECT HTTPS host lifecycle (CONNECT-54)
+# CONNECT HTTPS host lifecycle (CONNECT-55)
 
 Status: opt-in host class implemented; not started or mounted by PARMAR.
 
@@ -16,7 +16,7 @@ Status: opt-in host class implemented; not started or mounted by PARMAR.
 - Emits only a fixed route label in logs; raw request paths, query strings, authorization headers, and bodies are excluded. Logger failures do not change request authorization.
 - Rejects already TLS-wrapped input sockets to prevent accidental double wrapping.
 - Validates outbound response header names and values, drops duplicate/reserved/invalid headers, and owns framing headers (`Content-Length`, `Connection`, and `Transfer-Encoding`).
-- Includes OpenSSL-backed TLS integration tests for certificate-verified discovery dispatch, server-owned authorization context resolution, request timeout responses, connection-capacity rejection, client disconnects during TLS handshake / before request / during a partial body, and post-failure connection-slot reuse, resolver-exception sanitization with connection-slot reuse, graceful shutdown/drain behavior, concurrent connection and shutdown-race draining across the configured capacity, finite timeout validation, and response-header and log-redaction tests. Unexpected resolver failures return a generic 500 response; exception details and authorization query values are not returned.
+- Includes OpenSSL-backed TLS integration tests for certificate-verified discovery dispatch, server-owned authorization context resolution, request timeout responses, connection-capacity rejection, client disconnects during TLS handshake / before request / during a partial body, and post-failure connection-slot reuse, resolver-exception sanitization with connection-slot reuse, graceful shutdown/drain behavior, concurrent connection and shutdown-race draining across the configured capacity, full semaphore-slot recovery assertions, three repeated resolver-exception cycles with active-count checks, finite timeout validation, and response-header and log-redaction tests. Unexpected resolver failures return a generic 500 response; exception details and authorization query values are not returned.
 
 Parser failures map to bounded HTTP statuses (400, 408, 413, 431). TLS/transport errors fail closed. No exception details, query strings, authorization headers, request bodies, invitation secrets, or OAuth codes are logged.
 
