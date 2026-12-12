@@ -223,5 +223,8 @@ class OAuthTokenHTTPHandler:
             form = dict(pairs)
         except (UnicodeDecodeError, ValueError, RecursionError):
             return _response(400, {"error": "invalid_request"})
-        result = self._endpoint.handle(form)
+        try:
+            result = self._endpoint.handle(form)
+        except Exception:
+            return _response(503, {"error": "temporarily_unavailable"})
         return _response(result.status_code, dict(result.body), headers=result.headers)
