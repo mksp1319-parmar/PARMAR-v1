@@ -215,3 +215,42 @@ test('Home records browser errors and local-only loading evidence', async ({ pag
     contentType: 'application/json',
   });
 });
+
+test('Home quick launch dock navigates by pointer and keyboard', async ({ page }) => {
+  const home = await openHome(page, 1366, 900);
+  const dock = home.locator('.home-reference-dock');
+  await expect(dock).toHaveAttribute('aria-label', 'Home quick launch');
+
+  const destinations = [
+    { section: 'chat', label: 'CHATS' },
+    { section: 'voki', label: 'VOKKI' },
+    { section: 'aether', label: 'AETHER' },
+    { section: 'workflow', label: 'WORKSPACE' },
+  ];
+
+  for (const destination of destinations) {
+    const launch = dock.locator(`button[data-section="${destination.section}"]`);
+    await expect(launch).toHaveCount(1);
+    await expect(launch).toHaveAccessibleName(new RegExp(destination.label, 'i'));
+    await launch.click();
+    await expect(page.locator('body')).toHaveAttribute('data-active-section', destination.section);
+    await expect(page.locator(`.section-view[data-section="${destination.section}"]`)).toHaveClass(/active/);
+    if (destination.section !== 'workflow') {
+      await page.locator('.nav-item[data-section="home"]').click();
+      await expect(page.locator('body')).toHaveAttribute('data-active-section', 'home');
+    }
+  }
+
+  const chats = dock.locator('button[data-section="chat"]');
+  await chats.focus();
+  await expect(chats).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('body')).toHaveAttribute('data-active-section', 'chat');
+
+  await page.locator('.nav-item[data-section="home"]').click();
+  const voki = dock.locator('button[data-section="voki"]');
+  await voki.focus();
+  await expect(voki).toBeFocused();
+  await page.keyboard.press('Space');
+  await expect(page.locator('body')).toHaveAttribute('data-active-section', 'voki');
+});
