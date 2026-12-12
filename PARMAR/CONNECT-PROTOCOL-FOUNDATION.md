@@ -359,3 +359,26 @@ strong operator separation, durable monotonic-write semantics, backup and
 retention policy, monitoring, and independent security review. A compromised
 external anchor service or its administrators remain outside this local
 verification guarantee. Runtime NO-GO and human approval remain unchanged.
+
+
+## CONNECT-34 — Independent audit checkpointing
+
+The mTLS registry now exposes `create_audit_checkpoint()` and
+`verify_audit_checkpoint()`. A checkpoint records the current audit sequence,
+head hash, and generation timestamp. An operator-controlled external system
+must retain this value independently (for example, an append-only audit
+platform with separate credentials and administrative ownership).
+
+Verification checks the complete local hash chain and confirms that the
+checkpointed sequence still exists with the same hash. This detects edits,
+interior deletion, and tail truncation at or before the externally retained
+checkpoint. Newer local events after the checkpoint are allowed. A checkpoint
+created before any events has sequence zero and proves no historical coverage.
+
+This stage does not transmit checkpoints, provision external credentials,
+select a vendor, or claim immutable storage. Do not store the only checkpoint
+beside the SQLite database: an attacker able to rewrite both could defeat the
+control. Production requires independent retention, access separation,
+monitoring, periodic checkpoint scheduling, recovery procedures, and security
+review. Runtime NO-GO, external CONNECT redemption NO-GO, and human approval
+boundaries remain unchanged.
