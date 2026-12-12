@@ -785,3 +785,43 @@ def test_recovery_validation_accepts_current_schema_profile(tmp_path):
     )
     assert report["status"] == "validated"
     assert report["audit"]["trusted_checkpoint_in_backup"] is True
+
+
+def test_recovery_report_includes_schema_inventory_and_compatibility_evidence(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    registry.register_backup_signing_key("audit-v1")
+    backup = registry.backup_database(tmp_path / "backups" / "connect.sqlite3")
+    manifest = SQLiteInvitationRegistry.sign_database_backup_evidence(backup, b"b" * 32, "backup-v1")
+    trusted = registry.sign_backup_key_audit_checkpoint(b"a" * 32, "audit-v1")
+    candidate = registry.create_backup_key_audit_checkpoint()
+
+    report = registry.create_recovery_validation_report(
+        backup, manifest, b"b" * 32, "backup-v1", trusted, b"a" * 32, "audit-v1", candidate
+    )
+
+    schema = report["schema"]
+    assert schema["user_version"] == manifest["evidence"]["schema_version"] == 0
+    assert schema["application_id"] == manifest["evidence"]["application_id"]
+    assert tuple(schema["tables"]) == tuple(manifest["evidence"]["tables"])
+    assert schema["required_tables_verified"] is True
+    assert schema["required_columns_verified"] is True
+    assert schema["compatibility_profile"] == "parmar-connect-recovery-schema-v1"
+    assert report["audit"]["trusted_checkpoint_in_backup"] is True
+    assert report["restore_performed"] is False
+    assert report["live_database_modified"] is False
+    assert "not cryptographically bound to rows inside the backup artifact" not in " ".join(report["limitations"])
+
+
+def test_recovery_report_schema_inventory_is_signed_manifest_inventory(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    registry.register_backup_signing_key("audit-v1")
+    backup = registry.backup_database(tmp_path / "backups" / "connect.sqlite3")
+    manifest = SQLiteInvitationRegistry.sign_database_backup_evidence(backup, b"b" * 32, "backup-v1")
+    trusted = registry.sign_backup_key_audit_checkpoint(b"a" * 32, "audit-v1")
+    candidate = registry.create_backup_key_audit_checkpoint()
+    manifest["evidence"]["tables"] = ["forged_table"]
+
+    with pytest.raises(ValueError, match="signature"):
+        registry.create_recovery_validation_report(
+            backup, manifest, b"b" * 32, "backup-v1", trusted, b"a" * 32, "audit-v1", candidate
+        )
