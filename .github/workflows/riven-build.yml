@@ -1,8 +1,4 @@
 name: PARMAR VOKKI - RIVEN 3D Build
-
-concurrency:
-  group: parmar-vokki-character-builds
-  cancel-in-progress: false
 on:
   workflow_dispatch:
   push:
@@ -121,9 +117,14 @@ jobs:
           git add PARMAR/interface/static/assets/voki/riven/RIVEN.glb PARMAR/interface/static/assets/voki/riven/manifest.json
           if ! git diff --cached --quiet; then
             git commit -m "Add verified RIVEN GLB to VOKKI assets"
-            git fetch origin main
-            git rebase FETCH_HEAD
-            git push origin HEAD:main
+            for attempt in 1 2 3; do
+              git fetch origin main
+              git rebase origin/main
+              if git push origin HEAD:main; then exit 0; fi
+              sleep 2
+            done
+            echo 'Could not publish character assets after three attempts.' >&2
+            exit 1
           fi
       - name: Upload RIVEN deliverables
         uses: actions/upload-artifact@v4
