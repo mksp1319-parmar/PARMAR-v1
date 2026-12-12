@@ -777,7 +777,7 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                     "access_token": next_access,
                     "refresh_token": next_refresh,
                     "token_type": "Bearer",
-                    "expires_in": access_ttl_seconds,
+                    "expires_in": effective_access_ttl,
                     "scope": " ".join(sorted(self._json_scopes(family["scopes_json"]))),
                     "resource": resource,
                 }
