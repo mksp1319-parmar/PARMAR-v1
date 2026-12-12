@@ -8,6 +8,7 @@ verification before the peer certificate reaches the resolver.
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
 import os
 import sqlite3
@@ -387,7 +388,7 @@ class SQLiteMTLSClientRegistry:
                 row["previous_hash"],
             )
             actual = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
-            if not hashlib.compare_digest(actual, row["event_hash"]):
+            if not hmac.compare_digest(actual, row["event_hash"]):
                 return False
             previous_hash = actual
             expected_sequence += 1
