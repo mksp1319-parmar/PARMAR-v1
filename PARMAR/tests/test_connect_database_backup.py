@@ -165,3 +165,62 @@ def test_backup_evidence_verification_rejects_unexpected_manifest_fields(tmp_pat
 
     with pytest.raises(ValueError, match="fields are incomplete or unexpected"):
         SQLiteInvitationRegistry.verify_database_backup_evidence(backup, evidence)
+
+
+def test_signed_backup_manifest_verifies_with_caller_supplied_key(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    registry.create(owner_id="owner-signed", scopes={"connect.tools.read"})
+    backup = registry.backup_database(tmp_path / "backups" / "signed.sqlite3")
+    key = b"K" * 32
+
+    manifest = SQLiteInvitationRegistry.sign_database_backup_evidence(
+        backup, key, "operator-key-2026-01"
+    )
+
+    assert manifest["format"] == "parmar-connect-signed-backup-manifest-v1"
+    assert manifest["signature"]["algorithm"] == "hmac-sha256"
+    assert SQLiteInvitationRegistry.verify_signed_database_backup_manifest(
+        backup, manifest, key, "operator-key-2026-01"
+    )
+
+
+def test_signed_backup_manifest_rejects_modified_signature(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    backup = registry.backup_database(tmp_path / "backups" / "signed-tamper.sqlite3")
+    key = b"S" * 32
+    manifest = SQLiteInvitationRegistry.sign_database_backup_evidence(
+        backup, key, "key-a"
+    )
+    manifest["signature"]["value"] = "0" * 64
+
+    with pytest.raises(ValueError, match="signature verification failed"):
+        SQLiteInvitationRegistry.verify_signed_database_backup_manifest(
+            backup, manifest, key, "key-a"
+        )
+
+
+def test_signed_backup_manifest_rejects_wrong_key_and_key_id(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    backup = registry.backup_database(tmp_path / "backups" / "signed-key.sqlite3")
+    manifest = SQLiteInvitationRegistry.sign_database_backup_evidence(
+        backup, b"A" * 32, "active-key"
+    )
+
+    with pytest.raises(ValueError, match="key ID mismatch"):
+        SQLiteInvitationRegistry.verify_signed_database_backup_manifest(
+            backup, manifest, b"A" * 32, "retired-key"
+        )
+    with pytest.raises(ValueError, match="signature verification failed"):
+        SQLiteInvitationRegistry.verify_signed_database_backup_manifest(
+            backup, manifest, b"B" * 32, "active-key"
+        )
+
+
+def test_signed_backup_manifest_requires_strong_caller_key(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    backup = registry.backup_database(tmp_path / "backups" / "weak-key.sqlite3")
+
+    with pytest.raises(ValueError, match="at least 32 bytes"):
+        SQLiteInvitationRegistry.sign_database_backup_evidence(
+            backup, b"short", "weak-key"
+        )
