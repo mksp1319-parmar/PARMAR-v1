@@ -235,10 +235,8 @@ test('Home quick launch dock navigates by pointer and keyboard', async ({ page }
     await launch.click();
     await expect(page.locator('body')).toHaveAttribute('data-active-section', destination.section);
     await expect(page.locator(`.section-view[data-section="${destination.section}"]`)).toHaveClass(/active/);
-    if (destination.section !== 'workflow') {
-      await page.locator('.nav-item[data-section="home"]').click();
-      await expect(page.locator('body')).toHaveAttribute('data-active-section', 'home');
-    }
+    await page.locator('.nav-item[data-section="home"]').click();
+    await expect(page.locator('body')).toHaveAttribute('data-active-section', 'home');
   }
 
   const chats = dock.locator('button[data-section="chat"]');
