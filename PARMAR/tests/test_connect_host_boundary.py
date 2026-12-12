@@ -166,3 +166,32 @@ def test_rejects_malformed_http_host_authorities(host):
     raw = f"GET / HTTP/1.1\r\nHost: {host}\r\n\r\n".encode("ascii")
     with pytest.raises(ConnectHostProtocolError, match="Host authority"):
         read_bounded_http_request(BytesIO(raw))
+
+
+def test_parser_consumes_only_one_request_and_leaves_pipeline_unparsed():
+    second_request = b"GET /oauth/authorize?code=must-not-dispatch HTTP/1.1\\r\\nHost: parmar.example\\r\\n\\r\\n"
+    raw = (
+        b"POST /mcp HTTP/1.1\\r\\n"
+        b"Host: parmar.example\\r\\n"
+        b"Content-Length: 2\\r\\n\\r\\n"
+        b"{}" + second_request
+    )
+    stream = BytesIO(raw)
+    request = read_bounded_http_request(stream)
+    assert request.method == "POST"
+    assert request.path == "/mcp"
+    assert request.body == b"{}"
+    # The host closes this socket after dispatch; a pipelined second request
+    # remains unread and can never be dispatched on the same connection.
+    assert stream.read() == second_request
+
+
+def test_rejects_transfer_encoding_even_when_content_length_is_also_present():
+    raw = (
+        b"POST /mcp HTTP/1.1\\r\\n"
+        b"Host: parmar.example\\r\\n"
+        b"Transfer-Encoding: chunked\\r\\n"
+        b"Content-Length: 2\\r\\n\\r\\n{}"
+    )
+    with pytest.raises(ConnectHostProtocolError, match="Transfer-Encoding"):
+        read_bounded_http_request(BytesIO(raw))
