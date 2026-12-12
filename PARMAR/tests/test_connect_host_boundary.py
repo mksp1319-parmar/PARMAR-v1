@@ -233,12 +233,12 @@ def test_accepts_valid_extension_method_token_for_adapter_policy():
     b"/mcp%FF",
 ])
 def test_rejects_malformed_or_ambiguous_encoded_paths(target):
-    raw = b"GET " + target + b" HTTP/1.1\\r\\nHost: parmar.example\\r\\n\\r\\n"
+    raw = b"GET " + target + b" HTTP/1.1\r\nHost: parmar.example\r\n\r\n"
     with pytest.raises(ConnectHostProtocolError):
         read_bounded_http_request(BytesIO(raw))
 
 
 def test_preserves_valid_percent_encoded_path_without_route_rewriting():
-    raw = b"GET /mcp/items%20one HTTP/1.1\\r\\nHost: parmar.example\\r\\n\\r\\n"
+    raw = b"GET /mcp/items%20one HTTP/1.1\r\nHost: parmar.example\r\n\r\n"
     request = read_bounded_http_request(BytesIO(raw))
     assert request.path == "/mcp/items%20one"
