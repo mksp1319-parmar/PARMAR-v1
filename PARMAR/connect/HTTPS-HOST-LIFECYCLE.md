@@ -1,4 +1,4 @@
-# CONNECT HTTPS host lifecycle (CONNECT-66)
+# CONNECT HTTPS host lifecycle (CONNECT-67)
 
 Status: opt-in host class implemented; not started or mounted by PARMAR.
 
@@ -15,6 +15,7 @@ Status: opt-in host class implemented; not started or mounted by PARMAR.
 - Dispatches through `ConnectExternalHTTPAdapter`, writes a `Connection: close` response, and closes the socket.
 - Emits only a fixed route label in logs; raw request paths, query strings, authorization headers, and bodies are excluded. Logger failures do not change request authorization.
 - Rejects already TLS-wrapped input sockets to prevent accidental double wrapping.
+- OAuth redirect registrations require exact allowlisted URI matches; ambiguous syntax such as userinfo, backslashes, whitespace/control characters, fragments, empty ports, invalid ports, and wildcard hosts is rejected before authorization-code issuance.
 - Validates outbound response header names and values, drops duplicate/reserved/invalid headers, and owns framing headers (`Content-Length`, `Connection`, and `Transfer-Encoding`). Invalid response status codes or non-bytes bodies are replaced with a generic 500 response and the adapter-supplied headers are discarded, preventing malformed responses from retaining redirect metadata.
 - Includes OpenSSL-backed TLS integration tests for certificate-verified discovery dispatch, server-owned authorization context resolution, request timeout responses, connection-capacity rejection, client disconnects during TLS handshake / before request / during a partial body, and post-failure connection-slot reuse, resolver-exception sanitization with connection-slot reuse, graceful shutdown/drain behavior, concurrent connection and shutdown-race draining across the configured capacity, full semaphore-slot recovery assertions, three repeated resolver-exception cycles with active-count checks, three repeated full-capacity saturation/release cycles with excess-socket rejection and full slot restoration, logger-exception isolation, real-TLS malformed duplicate-header / oversized-header / oversized-body rejection with bounded 400/431/413 responses and post-rejection slot reuse, finite timeout validation, repeated non-blocking shutdown idempotence before and after drain, closed accepted-socket cleanup with active-count/semaphore recovery, simulated TLS response-write disconnect with cleanup/log-status checks and successful follow-up request, and response-header and log-redaction tests, raw control-character rejection for request targets and header values, and permitted horizontal-tab handling. Unexpected resolver failures return a generic 500 response; exception details and authorization query values are not returned.
 
