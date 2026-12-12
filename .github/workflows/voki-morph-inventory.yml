@@ -2,7 +2,7 @@ name: VOKKI GLB facial morph deformation audit
 on:
   workflow_dispatch:
   push:
-    branches: [parmar/vokki-riven-3d]
+    branches: [main]
     paths:
       - 'tools/voki/inspect_morph_inventory.py'
       - 'tools/voki/test_inspect_morph_inventory.py'
@@ -15,10 +15,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - name: Checkout PARMAR feature branch
+      - name: Checkout PARMAR main branch
         uses: actions/checkout@v4
         with:
-          ref: parmar/vokki-riven-3d
+          ref: main
       - name: Test GLB accessor and morph delta decoder
         run: python3 -m unittest tools/voki/test_inspect_morph_inventory.py -v
       - name: Inspect all three character GLBs
