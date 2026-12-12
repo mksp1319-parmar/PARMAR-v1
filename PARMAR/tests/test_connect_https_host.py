@@ -906,8 +906,8 @@ def test_response_write_disconnect_still_releases_connection_resources(
         client_side, server_hostname="localhost"
     )
     tls_client.sendall(
-        b"GET /.well-known/oauth-authorization-server HTTP/1.1\\r\\n"
-        b"Host: parmar.example\\r\\nConnection: close\\r\\n\\r\\n"
+        b"GET /.well-known/oauth-authorization-server HTTP/1.1\r\n"
+        b"Host: parmar.example\r\nConnection: close\r\n\r\n"
     )
     # The peer disappears while the server is preparing its response.
     tls_client.close()
@@ -929,10 +929,10 @@ def test_response_write_disconnect_still_releases_connection_resources(
     followup_server, followup_client = socket.socketpair()
     followup = _serve_tls_request(
         host, followup_server, followup_client,
-        b"GET /.well-known/oauth-authorization-server HTTP/1.1\\r\\n"
-        b"Host: parmar.example\\r\\nConnection: close\\r\\n\\r\\n",
+        b"GET /.well-known/oauth-authorization-server HTTP/1.1\r\n"
+        b"Host: parmar.example\r\nConnection: close\r\n\r\n",
         cert,
     )
-    assert followup.startswith(b"HTTP/1.1 200 OK\\r\\n")
+    assert followup.startswith(b"HTTP/1.1 200 OK\r\n")
     assert host._active_connections == 0
     assert host.shutdown(wait=True, timeout=0) is True
