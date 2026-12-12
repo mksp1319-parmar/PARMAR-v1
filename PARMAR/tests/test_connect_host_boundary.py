@@ -195,3 +195,24 @@ def test_rejects_transfer_encoding_even_when_content_length_is_also_present():
     )
     with pytest.raises(ConnectHostProtocolError, match="Transfer-Encoding"):
         read_bounded_http_request(BytesIO(raw))
+
+
+@pytest.mark.parametrize("request_line", [
+    b"GET  / HTTP/1.1",
+    b"GET /  HTTP/1.1",
+    b"GET / HTTP/2.0",
+    b"GET / HTTP/1.1 EXTRA",
+    b"GET /bad\\x00path HTTP/1.1",
+    b"BAD\\x01METHOD / HTTP/1.1",
+])
+def test_rejects_malformed_http_request_lines(request_line):
+    raw = request_line + b"\\r\\nHost: parmar.example\\r\\n\\r\\n"
+    with pytest.raises(ConnectHostProtocolError):
+        read_bounded_http_request(BytesIO(raw))
+
+
+def test_accepts_valid_extension_method_token_for_adapter_policy():
+    raw = b"m-search /mcp HTTP/1.1\\r\\nHost: parmar.example\\r\\n\\r\\n"
+    request = read_bounded_http_request(BytesIO(raw))
+    assert request.method == "m-search"
+    assert request.path == "/mcp"
