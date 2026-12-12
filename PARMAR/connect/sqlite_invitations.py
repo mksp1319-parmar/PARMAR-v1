@@ -447,6 +447,15 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                 ).fetchone()
                 if request is None or request["status"] != "approved":
                     raise AuthorizationCodeError("No approved connection request exists.")
+                # Free the one-active-code slot only for codes already expired at
+                # this transaction's trusted timestamp. BEGIN IMMEDIATE serializes
+                # competing issuers and prevents stale issued rows blocking renewal.
+                db.execute(
+                    """UPDATE connect_oauth_codes
+                    SET status='expired'
+                    WHERE request_id=? AND status='issued' AND expires_at<=?""",
+                    (key, current.isoformat()),
+                )
                 approved = self._json_scopes(request["approved_scopes_json"])
                 if (
                     request["client_id"] != authorization_request.client_id
