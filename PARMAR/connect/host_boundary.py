@@ -88,6 +88,8 @@ def read_bounded_http_request(stream: BinaryIO) -> BoundedHTTPRequest:
             raise ConnectHostProtocolError("Invalid or duplicate HTTP header.")
         headers[name] = value
 
+    if version == "HTTP/1.1" and not headers.get("host"):
+        raise ConnectHostProtocolError("HTTP/1.1 requires a Host header.")
     if headers.get("transfer-encoding"):
         raise ConnectHostProtocolError("Transfer-Encoding is not supported.")
     raw_length = headers.get("content-length", "0")
