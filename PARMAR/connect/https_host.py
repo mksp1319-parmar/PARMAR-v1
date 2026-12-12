@@ -210,11 +210,18 @@ class ConnectHTTPSHost:
         headers: dict[str, str],
         body: bytes,
     ) -> None:
-        if not isinstance(status, int) or isinstance(status, bool) or not 100 <= status <= 599:
+        invalid_response = (
+            not isinstance(status, int)
+            or isinstance(status, bool)
+            or not 200 <= status <= 599
+            or not isinstance(body, bytes)
+        )
+        if invalid_response:
+            # Never preserve a caller-supplied redirect or other metadata when
+            # the response envelope itself is malformed.
             status = 500
-        if not isinstance(body, bytes):
-            body = b""
-            status = 500
+            headers = {}
+            body = b'{"error":"internal_error"}'
         reason = {
             200: "OK", 202: "Accepted", 302: "Found", 400: "Bad Request",
             401: "Unauthorized", 403: "Forbidden", 404: "Not Found",
