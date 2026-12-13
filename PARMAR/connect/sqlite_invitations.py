@@ -3168,8 +3168,6 @@ class SQLiteInvitationRegistry(InvitationRegistry):
             if not isinstance(entry, dict) or not isinstance(entry.get("receipt"), dict):
                 raise ValueError("CONNECT anchor receipt export entry is invalid.")
             receipt = entry["receipt"]
-            if cls._backup_key_id(receipt.get("anchor_key_id")) != safe_anchor:
-                raise ValueError("CONNECT receipt belongs to a different anchor identity.")
             sequence = receipt.get("anchor_sequence")
             if isinstance(sequence, bool) or not isinstance(sequence, int) or sequence < 1:
                 raise ValueError("CONNECT receipt anchor sequence is invalid.")
