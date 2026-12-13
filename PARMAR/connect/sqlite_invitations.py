@@ -1569,9 +1569,37 @@ class SQLiteInvitationRegistry(InvitationRegistry):
         for row in rows:
             if row["status"] != "acknowledged" or row["outbox_receipt_id"] != row["receipt_id"]:
                 raise sqlite3.DatabaseError("CONNECT receipt export found an unacknowledged outbox binding.")
+            receipt = json.loads(row["receipt_json"])
+            checkpoint_envelope = json.loads(row["checkpoint_envelope_json"])
+            receipt_key = receipt_keys.get(str(row["anchor_key_id"]))
+            checkpoint_key_id = checkpoint_envelope.get("key_id") if isinstance(checkpoint_envelope, dict) else None
+            checkpoint_key = checkpoint_keys.get(checkpoint_key_id) if isinstance(checkpoint_key_id, str) else None
+            if not isinstance(receipt_key, bytes) or len(receipt_key) < 32:
+                raise ValueError("CONNECT receipt export requires the caller-held anchor verification key.")
+            if not isinstance(checkpoint_key, bytes) or len(checkpoint_key) < 32:
+                raise ValueError("CONNECT receipt export requires the caller-held checkpoint verification key.")
+            receipt_signature = receipt.get("signature")
+            expected_receipt_signature = hmac.new(
+                receipt_key, self._canonical_consent_anchor_receipt_payload(receipt),
+                hashlib.sha256,
+            ).hexdigest()
+            if not isinstance(receipt_signature, str) or not hmac.compare_digest(
+                receipt_signature, expected_receipt_signature
+            ):
+                raise ValueError("CONNECT retained anchor receipt signature verification failed.")
+            checkpoint = self.verify_signed_consent_revocation_checkpoint(
+                checkpoint_envelope, key=checkpoint_key,
+                expected_key_id=checkpoint_key_id,
+            )
+            if (
+                receipt.get("checkpoint_sha256") != row["checkpoint_sha256"]
+                or receipt.get("checkpoint_head_hash") != checkpoint["head_hash"]
+                or receipt.get("checkpoint_event_count") != checkpoint["event_count"]
+            ):
+                raise ValueError("CONNECT retained receipt checkpoint binding mismatch.")
             records.append({
-                "receipt": json.loads(row["receipt_json"]),
-                "checkpoint_envelope": json.loads(row["checkpoint_envelope_json"]),
+                "receipt": receipt,
+                "checkpoint_envelope": checkpoint_envelope,
                 "event": {
                     "receipt_id": row["receipt_id"], "nonce": row["nonce"],
                     "anchor_key_id": row["anchor_key_id"], "anchor_sequence": row["anchor_sequence"],
