@@ -1754,6 +1754,13 @@ def test_consent_delegation_evidence_export_rejects_tampering_and_missing_keys()
             package_key=package_key, expected_package_key_id="portable-package-v2",
         )
 
+    with pytest.raises(ValueError, match="mismatches caller-held"):
+        SQLiteInvitationRegistry.verify_consent_recovery_authority_delegation_evidence_export(
+            package, trusted_roots={"root-tamper": root},
+            authority_keys={"root-tamper-v1": b"Z" * 32, "delegate-tamper-v1": delegate},
+            package_key=package_key, expected_package_key_id="portable-package-v2",
+        )
+
 
 def test_consent_delegation_evidence_progression_rejects_rollback_and_accepts_revocation_append():
     root, delegate, package_key = b"P" * 32, b"Q" * 32, b"S" * 32
