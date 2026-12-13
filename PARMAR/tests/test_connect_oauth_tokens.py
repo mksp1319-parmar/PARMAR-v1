@@ -2611,6 +2611,12 @@ def test_connect_140_signed_trust_decisions_retain_allow_and_deny_outcomes(tmp_p
         decision_id="decision-allow-1", as_of="2027-01-02T00:00:00+00:00")
     assert portable_held["status"] == "legal_hold"
     assert portable_held["expiry_eligible"] is False
+    portable_before_hold = SQLiteInvitationRegistry.get_consent_recovery_authority_delegation_verification_anchor_trust_decision_retention_status_from_export(
+        retention_trusted, actor_keys=retention_keys, package_key=package_key,
+        expected_package_key_id="retention-history-package",
+        decision_id="decision-allow-1", as_of="2026-12-14T02:04:45+00:00")
+    assert portable_before_hold["status"] == "retained"
+    assert portable_before_hold["held"] is False
     portable_expired = SQLiteInvitationRegistry.get_consent_recovery_authority_delegation_verification_anchor_trust_decision_retention_status_from_export(
         retention_trusted, actor_keys=retention_keys, package_key=package_key,
         expected_package_key_id="retention-history-package",
@@ -2636,6 +2642,12 @@ def test_connect_140_signed_trust_decisions_retain_allow_and_deny_outcomes(tmp_p
         retention_until="2027-06-01T00:00:00+00:00", reason_code="standard_audit_retention",
         actor_key_id="retention-authority", actor_sequence=5,
         issued_at="2026-12-14T02:06:00+00:00", actor_key=retention_key)
+    with pytest.raises(ValueError, match="timestamp rollback"):
+        registry.record_consent_recovery_authority_delegation_verification_anchor_trust_decision_retention_event(
+            event_id="retention-backdated", decision_id="decision-deny-2", action="hold",
+            retention_until=None, reason_code="backdated_hold",
+            actor_key_id="retention-authority", actor_sequence=6,
+            issued_at="2026-12-14T02:05:59+00:00", actor_key=retention_key)
     retention_candidate = registry.export_consent_recovery_authority_delegation_verification_anchor_trust_decision_retention_history(
         actor_keys=retention_keys, package_key=package_key,
         package_key_id="retention-history-package")
