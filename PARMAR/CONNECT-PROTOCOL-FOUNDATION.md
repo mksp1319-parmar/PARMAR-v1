@@ -504,3 +504,10 @@ Added deterministic validation-report checkpoints, caller-key HMAC signing/verif
 Added a read-only export package containing the retained signed validation reports, their linked hash-chain evidence, and a signed checkpoint. The package itself is digest-bound and HMAC-signed with caller-managed key material.
 
 The offline verifier checks the package digest/signature, verifies the independently signed checkpoint, verifies every report using an explicit caller-supplied key-ID-to-key mapping, reconstructs the retention event chain, rejects duplicate reports, and confirms the final chain head against the checkpoint. It requires no source database and performs no import or restore. Missing report keys fail closed. Export does not publish itself or establish independent custody; the checkpoint and keys must be retained independently by the owner. No network, worker, listener, or runtime activation is enabled. Runtime NO-GO remains unchanged.
+
+
+## CONNECT-105 — independent-anchor continuity verification
+
+Added an offline progression verifier for portable validation-registry exports. It verifies the package and every retained report first, then verifies a separately supplied trusted checkpoint and the package's candidate checkpoint with their respective caller-held keys. It rejects candidate rollback, same-position forks, and any mismatch between the trusted checkpoint head and the exact report-chain prefix in the portable package. Successful verification reports whether the candidate advanced and confirms the trusted prefix.
+
+The trusted checkpoint must be held independently of the export/source database; a package cannot establish its own trust anchor. No network publication, replay cache, import, restore, worker, listener, or runtime activation is introduced. Runtime NO-GO remains unchanged.
