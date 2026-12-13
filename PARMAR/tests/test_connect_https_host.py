@@ -1039,18 +1039,18 @@ def test_real_https_host_passes_direct_tls_socket_to_external_redemption_resolve
         "requested_scopes": ["connect.tools.read"],
     }).encode()
     request = (
-        b"POST /api/connect/redemptions HTTP/1.1\\r\\n"
-        b"Host: parmar.example\\r\\n"
-        b"Content-Type: application/json\\r\\n"
-        + f"Content-Length: {len(payload)}\\r\\n".encode()
-        + b"Connection: close\\r\\n\\r\\n"
+        b"POST /api/connect/redemptions HTTP/1.1\r\n"
+        b"Host: parmar.example\r\n"
+        b"Content-Type: application/json\r\n"
+        + f"Content-Length: {len(payload)}\r\n".encode()
+        + b"Connection: close\r\n\r\n"
         + payload
     )
     server_side, client_side = socket.socketpair()
     response = _serve_tls_request(
         host, server_side, client_side, request, cert,
     )
-    assert response.startswith(b"HTTP/1.1 202 Accepted\\r\\n")
+    assert response.startswith(b"HTTP/1.1 202 Accepted\r\n")
     assert len(observed) == 1
     assert isinstance(observed[0], ssl.SSLSocket)
     pending = registry.pending_for_owner(owner_id="owner-host")
