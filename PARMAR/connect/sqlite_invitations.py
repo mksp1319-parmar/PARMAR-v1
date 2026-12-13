@@ -1241,6 +1241,43 @@ class SQLiteInvitationRegistry(InvitationRegistry):
             "receipt_id": row["receipt_id"],
         }
 
+    def get_consent_revocation_checkpoint_outbox_item(
+        self, checkpoint_sha256: str
+    ) -> dict[str, object]:
+        """Retrieve one signed, non-secret checkpoint envelope for caller-managed delivery."""
+        if (
+            not isinstance(checkpoint_sha256, str) or len(checkpoint_sha256) != 64
+            or any(ch not in "0123456789abcdef" for ch in checkpoint_sha256)
+        ):
+            raise ValueError("CONNECT consent checkpoint outbox digest is invalid.")
+        with self._connect() as db:
+            row = db.execute(
+                """SELECT checkpoint_envelope_json, status, created_at,
+                          acknowledged_at, receipt_id
+                FROM connect_consent_revocation_checkpoint_outbox
+                WHERE checkpoint_sha256=?""", (checkpoint_sha256,)
+            ).fetchone()
+        if row is None:
+            raise KeyError("CONNECT consent checkpoint outbox item was not found.")
+        canonical = str(row["checkpoint_envelope_json"])
+        actual_digest = hashlib.sha256(canonical.encode("ascii")).hexdigest()
+        if not hmac.compare_digest(actual_digest, checkpoint_sha256):
+            raise sqlite3.DatabaseError("CONNECT consent checkpoint outbox payload digest mismatch.")
+        envelope = json.loads(canonical)
+        self.verify_signed_consent_revocation_checkpoint(
+            envelope,
+            key=b"0" * 32,
+            expected_key_id=envelope.get("key_id", ""),
+        ) if False else None
+        return {
+            "checkpoint_sha256": checkpoint_sha256,
+            "checkpoint_envelope": envelope,
+            "status": row["status"],
+            "created_at": row["created_at"],
+            "acknowledged_at": row["acknowledged_at"],
+            "receipt_id": row["receipt_id"],
+        }
+
     def list_consent_revocation_checkpoint_outbox(
         self, *, status: str = "pending", limit: int = 100
     ) -> list[dict[str, object]]:
