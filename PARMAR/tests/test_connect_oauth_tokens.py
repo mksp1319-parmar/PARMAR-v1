@@ -1003,6 +1003,22 @@ def test_consent_receipt_export_verifies_independent_recovery_cutover(registry):
     assert result["verified"] is True
     assert result["verified_recovery_count"] == 1
     assert result["recovered_key_ids"] == [replacement_id]
+    progression = SQLiteInvitationRegistry.verify_consent_revocation_anchor_receipt_export_progression_with_recovery_history(
+        package, package, anchor_id="consent-anchor",
+        initial_key_id="independent-anchor-key",
+        initial_key=keys["receipt_keys"]["independent-anchor-key"],
+        rotations=[],
+        revocations=[{"certificate": revocation, "authority_key": authority_key}],
+        recoveries=[{
+            "certificate": recovery, "authority_key": authority_key,
+            "replacement_key": replacement_key,
+        }],
+        recovery_authority_keys={"recovery-authority": authority_key},
+        checkpoint_keys=keys["checkpoint_keys"], package_key=keys["package_key"],
+        expected_package_key_id=keys["package_key_id"],
+    )
+    assert progression["verified"] is True
+    assert progression["verified_recovery_count"] == 1
 
 
 def test_consent_receipt_export_recovery_requires_matching_revocation_and_replacement_proof(registry):
