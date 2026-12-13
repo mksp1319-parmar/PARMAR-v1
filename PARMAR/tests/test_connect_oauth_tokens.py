@@ -2078,6 +2078,24 @@ def test_consent_delegation_verification_export_anchor_receipt_lifecycle(tmp_pat
             receipt,anchor_key=anchor_key,expected_anchor_key_id="independent-anchor-132",
             checkpoint_envelope=signed,checkpoint_key=checkpoint_key,expected_checkpoint_key_id="registry-checkpoint-132")
 
+    # A validly signed checkpoint at the same registry count but with a different
+    # head is a fork, even when the anchor signs the conflicting receipt.
+    fork_checkpoint=dict(cp)
+    fork_checkpoint["head_hash"]="f"*64
+    fork_canonical=json.dumps({k:fork_checkpoint[k] for k in ("format","export_count","head_hash")},
+                              sort_keys=True,separators=(",",":"),ensure_ascii=True,allow_nan=False).encode("ascii")
+    fork_checkpoint["checkpoint_sha256"]=hashlib.sha256(fork_canonical).hexdigest()
+    fork_signed=registry.sign_consent_recovery_authority_delegation_verification_export_registry_checkpoint(
+        fork_checkpoint,key=checkpoint_key,key_id="registry-checkpoint-132")
+    fork_receipt=registry.sign_consent_recovery_authority_delegation_verification_anchor_receipt(
+        receipt_id="anchor-receipt-132-fork",nonce="anchor-nonce-132-fork",
+        anchor_key_id="independent-anchor-132",anchor_sequence=2,
+        checkpoint_envelope=fork_signed,issued_at="2026-12-14T00:01:00+00:00",anchor_key=anchor_key)
+    with pytest.raises(ValueError,match="same-position fork"):
+        registry.record_consent_recovery_authority_delegation_verification_anchor_receipt(
+            fork_receipt,anchor_key=anchor_key,expected_anchor_key_id="independent-anchor-132",
+            checkpoint_envelope=fork_signed,checkpoint_key=checkpoint_key,
+            expected_checkpoint_key_id="registry-checkpoint-132")
 
     exported=registry.export_consent_recovery_authority_delegation_verification_anchor_receipts(
         anchor_keys={"independent-anchor-132":anchor_key},
