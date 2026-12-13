@@ -4,6 +4,7 @@
  */
 (() => {
   "use strict";
+  if (window.matchMedia?.("(max-width: 760px)").matches) return;
   const root = document.getElementById("section-home");
   const architecture = root?.querySelector(".home-reference-architecture");
   const hall = document.getElementById("parmar-home-environment");
