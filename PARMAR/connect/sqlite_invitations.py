@@ -140,6 +140,16 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                 );
                 CREATE INDEX IF NOT EXISTS idx_connect_recovery_reports_created
                     ON connect_recovery_reports(created_at, report_id);
+                CREATE TABLE IF NOT EXISTS connect_recovery_report_verifications (
+                    verification_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    report_sha256 TEXT NOT NULL,
+                    key_id TEXT NOT NULL,
+                    verified_at TEXT NOT NULL,
+                    previous_hash TEXT NOT NULL,
+                    event_hash TEXT NOT NULL UNIQUE
+                );
+                CREATE INDEX IF NOT EXISTS idx_connect_recovery_report_verifications_report
+                    ON connect_recovery_report_verifications(report_sha256, verification_id);
                 CREATE TABLE IF NOT EXISTS connect_backup_signing_keys (
                     key_id TEXT PRIMARY KEY,
                     status TEXT NOT NULL CHECK (status IN ('active', 'retired', 'revoked')),
@@ -315,6 +325,101 @@ class SQLiteInvitationRegistry(InvitationRegistry):
             "previous_hash": previous_hash, "event_hash": event_hash,
             "status": "retained",
         }
+
+    @staticmethod
+    def _recovery_report_verification_hash(
+        report_sha256: str, key_id: str, verified_at: str,
+        previous_hash: str,
+    ) -> str:
+        payload = {
+            "report_sha256": report_sha256, "key_id": key_id,
+            "verified_at": verified_at, "previous_hash": previous_hash,
+        }
+        return hashlib.sha256(
+            json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("ascii")
+        ).hexdigest()
+
+    def verify_retained_recovery_report(
+        self, report_sha256: str, key: bytes, expected_key_id: str,
+        *, now: datetime | None = None,
+    ) -> dict[str, object]:
+        """Verify a retained report with caller-supplied key and append success history."""
+        if not isinstance(report_sha256, str) or len(report_sha256) != 64 or any(
+            ch not in "0123456789abcdef" for ch in report_sha256
+        ):
+            raise ValueError("CONNECT recovery report digest is invalid.")
+        self.verify_recovery_report_registry()
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT report_sha256, key_id, envelope_json FROM connect_recovery_reports "
+                "WHERE report_sha256=?", (report_sha256,)
+            ).fetchone()
+        if row is None:
+            raise ValueError("CONNECT retained recovery report was not found.")
+        if row["key_id"] != expected_key_id:
+            raise ValueError("CONNECT retained recovery report key ID mismatch.")
+        envelope = json.loads(row["envelope_json"])
+        report = self.verify_signed_recovery_validation_report(envelope, key, expected_key_id)
+        canonical = self.serialize_recovery_validation_report(report)
+        actual_digest = hashlib.sha256(canonical).hexdigest()
+        if not hmac.compare_digest(actual_digest, report_sha256):
+            raise ValueError("CONNECT retained recovery report digest mismatch.")
+        verified_at = (now or datetime.now(timezone.utc)).astimezone(timezone.utc).isoformat()
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            head = db.execute(
+                "SELECT event_hash FROM connect_recovery_report_verifications "
+                "ORDER BY verification_id DESC LIMIT 1"
+            ).fetchone()
+            previous_hash = str(head["event_hash"]) if head else "0" * 64
+            event_hash = self._recovery_report_verification_hash(
+                report_sha256, expected_key_id, verified_at, previous_hash
+            )
+            cursor = db.execute(
+                """INSERT INTO connect_recovery_report_verifications
+                (report_sha256, key_id, verified_at, previous_hash, event_hash)
+                VALUES (?, ?, ?, ?, ?)""",
+                (report_sha256, expected_key_id, verified_at, previous_hash, event_hash),
+            )
+            verification_id = int(cursor.lastrowid)
+            db.commit()
+        return {
+            "report_sha256": report_sha256, "key_id": expected_key_id,
+            "verified_at": verified_at, "verification_id": verification_id,
+            "event_hash": event_hash, "status": "verified",
+        }
+
+    def verify_recovery_report_verification_history(self) -> bool:
+        """Verify the append-only local chain of successful report verifications."""
+        with self._connect() as db:
+            rows = db.execute(
+                "SELECT report_sha256, key_id, verified_at, previous_hash, event_hash "
+                "FROM connect_recovery_report_verifications ORDER BY verification_id"
+            ).fetchall()
+        previous_hash = "0" * 64
+        for row in rows:
+            expected = self._recovery_report_verification_hash(
+                row["report_sha256"], row["key_id"], row["verified_at"], previous_hash
+            )
+            if row["previous_hash"] != previous_hash or not hmac.compare_digest(
+                row["event_hash"], expected
+            ):
+                raise sqlite3.DatabaseError("CONNECT recovery report verification history integrity failure.")
+            previous_hash = row["event_hash"]
+        return True
+
+    def list_recovery_report_verification_events(
+        self, *, limit: int = 100,
+    ) -> list[dict[str, object]]:
+        if type(limit) is not int or not 1 <= limit <= 500:
+            raise ValueError("CONNECT recovery verification history limit must be between 1 and 500.")
+        with self._connect() as db:
+            rows = db.execute(
+                "SELECT verification_id, report_sha256, key_id, verified_at, previous_hash, event_hash "
+                "FROM connect_recovery_report_verifications ORDER BY verification_id DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+        return [dict(row) for row in rows]
 
     def verify_recovery_report_registry(self) -> bool:
         """Verify report registry ordering, canonical envelopes, and its hash chain."""
