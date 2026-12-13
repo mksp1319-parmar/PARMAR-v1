@@ -2211,3 +2211,58 @@ def test_connect_136_anchor_key_rotation_requires_dual_proof_and_ordered_trust(t
     with pytest.raises(ValueError,match="trusted initial key"):
         SQLiteInvitationRegistry.verify_consent_recovery_authority_delegation_verification_anchor_key_rotation_chain(
             [rotate],trusted_initial_key_id="anchor-key-v1",trusted_keys={})
+
+
+def test_connect_137_anchor_key_revocation_uses_independent_recovery_authority(tmp_path):
+    recovery_key=b"connect-137-independent-recovery-authority-key"
+    replacement_key=b"connect-137-new-anchor-key-material-32"
+    certificate=SQLiteInvitationRegistry.sign_consent_recovery_authority_delegation_verification_anchor_key_revocation(
+        revoked_key_id="anchor-key-compromised",replacement_key_id="anchor-key-recovered",
+        recovery_authority_key_id="offline-recovery-authority",effective_sequence=41,
+        issued_at="2026-12-14T00:00:00+00:00",reason_code="confirmed_compromise",
+        recovery_authority_key=recovery_key,replacement_key=replacement_key)
+    verified=SQLiteInvitationRegistry.verify_consent_recovery_authority_delegation_verification_anchor_key_revocation(
+        certificate,recovery_authority_key=recovery_key,replacement_key=replacement_key,
+        expected_revoked_key_id="anchor-key-compromised",
+        expected_replacement_key_id="anchor-key-recovered",
+        expected_recovery_authority_key_id="offline-recovery-authority",
+        minimum_effective_sequence=41)
+    assert verified["valid"] is True
+    assert verified["revoked_key_id"]=="anchor-key-compromised"
+    assert verified["effective_sequence"]==41
+
+    # The compromised anchor key is intentionally neither required nor accepted.
+    with pytest.raises(ValueError,match="both caller-held recovery keys"):
+        SQLiteInvitationRegistry.verify_consent_recovery_authority_delegation_verification_anchor_key_revocation(
+            certificate,recovery_authority_key=None,replacement_key=replacement_key,
+            expected_revoked_key_id="anchor-key-compromised",
+            expected_replacement_key_id="anchor-key-recovered",
+            expected_recovery_authority_key_id="offline-recovery-authority")
+
+    tampered=dict(certificate)
+    tampered["recovery_signature"]="0"*64
+    with pytest.raises(ValueError,match="authorization or replacement proof"):
+        SQLiteInvitationRegistry.verify_consent_recovery_authority_delegation_verification_anchor_key_revocation(
+            tampered,recovery_authority_key=recovery_key,replacement_key=replacement_key,
+            expected_revoked_key_id="anchor-key-compromised",
+            expected_replacement_key_id="anchor-key-recovered",
+            expected_recovery_authority_key_id="offline-recovery-authority")
+    with pytest.raises(ValueError,match="trust identity or effective sequence"):
+        SQLiteInvitationRegistry.verify_consent_recovery_authority_delegation_verification_anchor_key_revocation(
+            certificate,recovery_authority_key=recovery_key,replacement_key=replacement_key,
+            expected_revoked_key_id="anchor-key-compromised",
+            expected_replacement_key_id="anchor-key-recovered",
+            expected_recovery_authority_key_id="untrusted-recovery-authority")
+    with pytest.raises(ValueError,match="trust identity or effective sequence"):
+        SQLiteInvitationRegistry.verify_consent_recovery_authority_delegation_verification_anchor_key_revocation(
+            certificate,recovery_authority_key=recovery_key,replacement_key=replacement_key,
+            expected_revoked_key_id="anchor-key-compromised",
+            expected_replacement_key_id="anchor-key-recovered",
+            expected_recovery_authority_key_id="offline-recovery-authority",
+            minimum_effective_sequence=42)
+    with pytest.raises(ValueError,match="reason"):
+        SQLiteInvitationRegistry.sign_consent_recovery_authority_delegation_verification_anchor_key_revocation(
+            revoked_key_id="anchor-key-compromised",replacement_key_id="anchor-key-recovered",
+            recovery_authority_key_id="offline-recovery-authority",effective_sequence=41,
+            issued_at="2026-12-14T00:00:00+00:00",reason_code="unknown",
+            recovery_authority_key=recovery_key,replacement_key=replacement_key)
