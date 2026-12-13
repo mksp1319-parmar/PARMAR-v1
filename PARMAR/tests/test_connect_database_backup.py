@@ -1388,3 +1388,47 @@ def test_recovery_delivery_progression_rejects_rollback_and_same_position_fork(t
             current_signed, b"a" * 32, "delivery-anchor-v1",
             fork_signed, b"a" * 32, "delivery-anchor-v1",
         )
+
+
+
+def test_recovery_delivery_handoff_is_portable_and_signature_verified(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    trusted = registry.sign_recovery_export_delivery_checkpoint(b"a" * 32, "delivery-anchor-v1")
+    exported = registry.export_recovery_report_registry()
+    signed_export = SQLiteInvitationRegistry.sign_recovery_report_registry_export(exported, b"e" * 32, "registry-anchor-v1")
+    registry.enqueue_recovery_report_registry_export(signed_export, b"e" * 32, "registry-anchor-v1")
+    registry.deliver_recovery_report_registry_export(
+        signed_export, b"e" * 32, "registry-anchor-v1", _CheckpointSink(),
+        receipt_key=_RECEIPT_KEY, receipt_key_id="sink-key-01",
+    )
+    handoff = registry.create_recovery_delivery_handoff(
+        trusted_checkpoint=trusted, trusted_key=b"a" * 32, trusted_key_id="delivery-anchor-v1",
+        handoff_key=b"h" * 32, handoff_key_id="handoff-key-v1",
+    )
+    result = SQLiteInvitationRegistry.verify_recovery_delivery_handoff(
+        handoff, trusted_key=b"a" * 32, trusted_key_id="delivery-anchor-v1",
+        handoff_key=b"h" * 32, expected_handoff_key_id="handoff-key-v1",
+    )
+    assert result["verified"] is True
+    assert result["candidate_event_count"] == 1
+
+
+def test_recovery_delivery_handoff_rejects_wrong_key_and_tampering(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    trusted = registry.sign_recovery_export_delivery_checkpoint(b"a" * 32, "delivery-anchor-v1")
+    handoff = registry.create_recovery_delivery_handoff(
+        trusted_checkpoint=trusted, trusted_key=b"a" * 32, trusted_key_id="delivery-anchor-v1",
+        handoff_key=b"h" * 32, handoff_key_id="handoff-key-v1",
+    )
+    with pytest.raises(ValueError, match="signature verification failed"):
+        SQLiteInvitationRegistry.verify_recovery_delivery_handoff(
+            handoff, trusted_key=b"a" * 32, trusted_key_id="delivery-anchor-v1",
+            handoff_key=b"x" * 32, expected_handoff_key_id="handoff-key-v1",
+        )
+    changed = json.loads(json.dumps(handoff))
+    changed["trusted_checkpoint"]["checkpoint"]["event_count"] = 99
+    with pytest.raises(ValueError):
+        SQLiteInvitationRegistry.verify_recovery_delivery_handoff(
+            changed, trusted_key=b"a" * 32, trusted_key_id="delivery-anchor-v1",
+            handoff_key=b"h" * 32, expected_handoff_key_id="handoff-key-v1",
+        )
