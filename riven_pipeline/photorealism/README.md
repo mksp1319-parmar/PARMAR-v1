@@ -1,21 +1,21 @@
 # VOKKI Photorealistic Human Reconstruction
 
-This directory owns the reconstruction brief and candidate-generation gate for RIVEN, NYRA and ALTHEA.
+This directory owns the reconstruction briefs and candidate-generation gate for all 13 independent VOKKI characters.
 
 ## Target
 
-Three **fictional, visually distinct digital humans** at maximum photorealism. The current GLBs are a technical starting point only; this plan does not describe them as photorealistic.
+Thirteen **fictional, visually distinct digital humans** at maximum photorealism. Every character is an equal peer; there are no fixed roles, job titles, ranks, permanent coordinator or hierarchy. The current GLBs are a technical starting point only; this plan does not describe them as photorealistic.
 
 ## Source of truth
 
 - `identity_profiles.json`: approved fictional identity and appearance briefs.
 - `characters/*.json`: existing ARA3D generator parameter files. Keep their stable seeds unless a reviewed identity change is approved.
 - `validate_candidate.py`: structural candidate gate.
-- `validate_identity_profiles.py`: consistency gate ensuring all three fictional identities are present, distinct and correctly paired with generator seeds.
+- `validate_identity_profiles.py`: consistency gate ensuring all 13 fictional identities are present, distinct and correctly paired with generator seeds. The validator rejects fixed-role fields.
 
 ## Production stages
 
-1. **Identity lock** — preserve the three different face silhouettes, eye colours, hair silhouettes, skin appearance and wardrobe directions in the profile.
+1. **Identity lock** — preserve thirteen different face identities and silhouettes, eye colours, hair silhouettes, skin appearance and wardrobe directions in the profile.
 2. **Head reconstruction** — high-resolution facial anatomy, ears, eyelids, lips, teeth and tongue; neutral likeness and expression review.
 3. **Full body** — anatomically credible body, hands and feet; complete skeleton and skinning.
 4. **Appearance** — high-resolution skin maps, physically based eye/teeth/hair materials, strand-based or groomed hair, physically based wardrobe.
@@ -34,4 +34,4 @@ Three **fictional, visually distinct digital humans** at maximum photorealism. T
 
 ## Build
 
-The existing `.github/workflows/voki-photorealism-benchmark.yml` creates review candidates and uploads previews. The identity consistency check runs before candidate generation. Artifacts are review-only and do not auto-deploy or overwrite runtime GLBs.
+The `.github/workflows/voki-photorealism-benchmark.yml` is configured to create review candidates for all 13 identities and upload previews. The identity consistency check runs before candidate generation. Artifacts are review-only and do not auto-deploy or overwrite runtime GLBs.
