@@ -8175,6 +8175,32 @@ class SQLiteInvitationRegistry(InvitationRegistry):
         }
 
     @classmethod
+    def verify_consent_recovery_authority_delegation_verification_anchor_trust_decision_retention_policy_binding(
+        cls, policy_binding, *, expected_policy_id=None, expected_policy_version=None,
+        expected_ruleset_sha256=None,
+    ):
+        """Independently verify an exported retention result's immutable policy identity."""
+        if not isinstance(policy_binding, dict):
+            raise ValueError("CONNECT retention policy binding is invalid.")
+        required = {"policy_id", "policy_version", "policy_ruleset_sha256"}
+        if set(policy_binding) != required:
+            raise ValueError("CONNECT retention policy binding shape is invalid.")
+        policy = cls._anchor_trust_decision_retention_policy_descriptor(
+            policy_binding["policy_version"])
+        canonical = json.dumps(policy, sort_keys=True, separators=(",", ":"),
+                               ensure_ascii=True, allow_nan=False).encode("ascii")
+        digest = hashlib.sha256(canonical).hexdigest()
+        if (policy_binding["policy_id"] != policy["policy_id"]
+            or not hmac.compare_digest(str(policy_binding["policy_ruleset_sha256"]), digest)
+            or (expected_policy_id is not None and expected_policy_id != policy["policy_id"])
+            or (expected_policy_version is not None and expected_policy_version != policy["version"])
+            or (expected_ruleset_sha256 is not None
+                and not hmac.compare_digest(str(expected_ruleset_sha256), digest))):
+            raise ValueError("CONNECT retention policy binding does not match the trusted policy descriptor.")
+        return {"verified": True, "policy_id": policy["policy_id"],
+                "policy_version": policy["version"], "policy_ruleset_sha256": digest}
+
+    @classmethod
     def get_consent_recovery_authority_delegation_verification_anchor_trust_decision_retention_status_from_export(
         cls, package, *, actor_keys, package_key, expected_package_key_id,
         decision_id, as_of, policy_version="1.0.0",
