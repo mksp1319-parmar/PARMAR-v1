@@ -6512,7 +6512,7 @@ class SQLiteInvitationRegistry(InvitationRegistry):
         if not isinstance(events, list) or not isinstance(actor_keys, dict):
             raise ValueError("CONNECT retention history or actor key map is invalid.")
         previous_hash = "0" * 64
-        last_sequences, seen_ids = {}, set()
+        last_sequences, seen_ids, last_issued_at = {}, set(), {}
         for item in events:
             if not isinstance(item, dict) or set(item) != {"event", "previous_hash", "event_hash"}:
                 raise ValueError("CONNECT retention history entry shape is invalid.")
@@ -6737,7 +6737,7 @@ class SQLiteInvitationRegistry(InvitationRegistry):
         decision_keys, decision_history_package_key, expected_decision_history_package_key_id,
         retention_actor_keys, retention_package_key, expected_retention_package_key_id,
         as_of, trusted_initial_key_id, anchor_keys, recovery_authority_keys,
-        checkpoint_keys, receipt_package_key,
+        checkpoint_keys, receipt_package_key, retention_policy_version="1.0.0",
     ):
         """Replay a decision only after portable decision and retention ledgers cross-bind."""
         safe_id = self._backup_key_id(decision_id)
@@ -6778,11 +6778,14 @@ class SQLiteInvitationRegistry(InvitationRegistry):
             retention_history_export, actor_keys=retention_actor_keys,
             package_key=retention_package_key,
             expected_package_key_id=expected_retention_package_key_id,
-            decision_id=safe_id, as_of=as_of)
+            decision_id=safe_id, as_of=as_of, policy_version=retention_policy_version)
         return {"verified": True, "decision_id": safe_id, "replay": replay,
                 "retention": retention,
                 "decision_history_sha256": decision_history["package_sha256"],
-                "retention_history_sha256": retention_history["package_sha256"]}
+                "retention_history_sha256": retention_history["package_sha256"],
+                "retention_policy_id": retention["policy_id"],
+                "retention_policy_version": retention["policy_version"],
+                "retention_policy_ruleset_sha256": retention["policy_ruleset_sha256"]}
 
     @classmethod
     def verify_consent_recovery_authority_delegation_verification_anchor_trust_decision_history_export(
@@ -8153,11 +8156,35 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                 "issued_at": issued_at}
 
     @classmethod
+    @staticmethod
+    def _anchor_trust_decision_retention_policy_descriptor(policy_version="1.0.0"):
+        """Return the immutable, explicitly versioned retention evaluation rules."""
+        if policy_version != "1.0.0":
+            raise ValueError("CONNECT retention policy version is not supported.")
+        return {
+            "policy_id": "parmar-decision-retention",
+            "version": "1.0.0",
+            "rules": [
+                "verify_complete_signed_retention_history_before_evaluation",
+                "apply_only_directives_issued_at_or_before_as_of",
+                "preserve_signed_ledger_order",
+                "active_legal_hold_blocks_expiry_eligibility",
+                "release_requires_a_previously_active_hold",
+                "expiry_is_eligibility_only_never_destructive_purge",
+                "invalid_or_missing_evidence_fails_closed",
+            ],
+        }
+
+    @classmethod
     def get_consent_recovery_authority_delegation_verification_anchor_trust_decision_retention_status_from_export(
         cls, package, *, actor_keys, package_key, expected_package_key_id,
-        decision_id, as_of,
+        decision_id, as_of, policy_version="1.0.0",
     ):
-        """Evaluate one decision's retention status from independently verified portable evidence."""
+        """Evaluate portable retention evidence under a named, versioned policy."""
+        policy = cls._anchor_trust_decision_retention_policy_descriptor(policy_version)
+        policy_digest = hashlib.sha256(json.dumps(
+            policy, sort_keys=True, separators=(",", ":"), ensure_ascii=True,
+            allow_nan=False).encode("ascii")).hexdigest()
         safe_id = cls._backup_key_id(decision_id)
         try:
             instant = datetime.fromisoformat(as_of.replace("Z", "+00:00"))
@@ -8185,7 +8212,9 @@ class SQLiteInvitationRegistry(InvitationRegistry):
         if not selected:
             return {"verified": True, "decision_id": safe_id, "status": "unclassified",
                     "held": False, "expiry_eligible": False,
-                    "evaluated_directive_count": 0, "history_head_hash": verified["head_hash"]}
+                    "evaluated_directive_count": 0, "history_head_hash": verified["head_hash"],
+                    "policy_id": policy["policy_id"], "policy_version": policy["version"],
+                    "policy_ruleset_sha256": policy_digest}
         held, deadline = False, None
         for event in selected:
             if event["action"] == "retain":
@@ -8201,5 +8230,7 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                 "expiry_eligible": bool(expired and not held),
                 "destructive_purge_performed": False,
                 "evaluated_directive_count": len(selected),
-                "history_head_hash": verified["head_hash"]}
+                "history_head_hash": verified["head_hash"],
+                "policy_id": policy["policy_id"], "policy_version": policy["version"],
+                "policy_ruleset_sha256": policy_digest}
 
