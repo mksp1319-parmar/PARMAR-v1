@@ -129,6 +129,21 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                     claim_token TEXT NOT NULL,
                     lease_expires_at TEXT NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS connect_recovery_delivery_validation_reports (
+                    report_sha256 TEXT PRIMARY KEY,
+                    key_id TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    report_json TEXT NOT NULL,
+                    previous_hash TEXT NOT NULL,
+                    event_hash TEXT NOT NULL UNIQUE
+                );
+                CREATE TABLE IF NOT EXISTS connect_recovery_delivery_validation_checkpoints (
+                    checkpoint_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    checkpoint_json TEXT NOT NULL,
+                    checkpoint_sha256 TEXT NOT NULL UNIQUE,
+                    key_id TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                );
                 CREATE TABLE IF NOT EXISTS connect_recovery_delivery_validation_events (
                     validation_id INTEGER PRIMARY KEY AUTOINCREMENT,
                     report_sha256 TEXT NOT NULL,
@@ -1965,6 +1980,193 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                    ORDER BY validation_id DESC LIMIT ?""", (limit,)
             ).fetchall()
         return [dict(row) for row in rows]
+
+    def retain_recovery_delivery_validation_report(self, report, *, key, expected_key_id):
+        """Verify a report before atomically retaining its signed envelope and audit link."""
+        verified = self.verify_recovery_delivery_validation_report(
+            report, key=key, expected_key_id=expected_key_id
+        )
+        report_json = json.dumps(report, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False)
+        report_digest = verified["report_sha256"]
+        safe_key_id = self._backup_key_id(expected_key_id)
+        created_at = str(report["created_at"])
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            existing = db.execute(
+                "SELECT report_json FROM connect_recovery_delivery_validation_reports WHERE report_sha256=?",
+                (report_digest,),
+            ).fetchone()
+            if existing:
+                if existing["report_json"] != report_json:
+                    raise sqlite3.DatabaseError("CONNECT validation report digest collision.")
+                db.commit()
+                return {"report_sha256": report_digest, "retained": True, "idempotent": True}
+            previous = db.execute(
+                "SELECT event_hash FROM connect_recovery_delivery_validation_reports ORDER BY rowid DESC LIMIT 1"
+            ).fetchone()
+            previous_hash = str(previous["event_hash"]) if previous else "0" * 64
+            fields = {
+                "report_sha256": report_digest, "key_id": safe_key_id,
+                "created_at": created_at, "previous_hash": previous_hash,
+            }
+            event_hash = self._recovery_delivery_validation_event_hash(fields)
+            db.execute(
+                """INSERT INTO connect_recovery_delivery_validation_reports
+                   (report_sha256, key_id, created_at, report_json, previous_hash, event_hash)
+                   VALUES (?, ?, ?, ?, ?, ?)""",
+                (report_digest, safe_key_id, created_at, report_json, previous_hash, event_hash),
+            )
+            db.commit()
+        return {"report_sha256": report_digest, "retained": True, "idempotent": False}
+
+    def verify_recovery_delivery_validation_report_registry(self):
+        """Verify retained-report envelopes, canonical digests, and the local registry chain."""
+        with self._connect() as db:
+            rows = db.execute(
+                """SELECT report_sha256, key_id, created_at, report_json, previous_hash, event_hash
+                   FROM connect_recovery_delivery_validation_reports ORDER BY rowid"""
+            ).fetchall()
+        previous_hash = "0" * 64
+        seen = set()
+        for row in rows:
+            try:
+                report = json.loads(row["report_json"])
+            except (TypeError, json.JSONDecodeError) as exc:
+                raise sqlite3.DatabaseError("CONNECT retained validation report JSON is invalid.") from exc
+            if (
+                row["report_sha256"] in seen or report.get("report_sha256") != row["report_sha256"]
+                or report.get("key_id") != row["key_id"] or report.get("created_at") != row["created_at"]
+                or row["previous_hash"] != previous_hash
+            ):
+                raise sqlite3.DatabaseError("CONNECT retained validation report registry mismatch.")
+            fields = {
+                "report_sha256": row["report_sha256"], "key_id": row["key_id"],
+                "created_at": row["created_at"], "previous_hash": row["previous_hash"],
+            }
+            if not hmac.compare_digest(
+                str(row["event_hash"]), self._recovery_delivery_validation_event_hash(fields)
+            ):
+                raise sqlite3.DatabaseError("CONNECT retained validation report hash chain mismatch.")
+            seen.add(str(row["report_sha256"]))
+            previous_hash = str(row["event_hash"])
+        return True
+
+    def list_retained_recovery_delivery_validation_reports(self, *, limit=100):
+        if type(limit) is not int or not 1 <= limit <= 500:
+            raise ValueError("CONNECT retained validation report limit must be between 1 and 500.")
+        self.verify_recovery_delivery_validation_report_registry()
+        with self._connect() as db:
+            rows = db.execute(
+                """SELECT report_sha256, key_id, created_at, previous_hash, event_hash
+                   FROM connect_recovery_delivery_validation_reports
+                   ORDER BY rowid DESC LIMIT ?""", (limit,)
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def create_recovery_delivery_validation_checkpoint(self):
+        """Create a deterministic checkpoint over the retained validation-report chain."""
+        self.verify_recovery_delivery_validation_report_registry()
+        with self._connect() as db:
+            rows = db.execute(
+                "SELECT report_sha256, event_hash FROM connect_recovery_delivery_validation_reports ORDER BY rowid"
+            ).fetchall()
+        head = str(rows[-1]["event_hash"]) if rows else "0" * 64
+        checkpoint = {
+            "format": "parmar-connect-recovery-delivery-validation-checkpoint-v1",
+            "report_count": len(rows),
+            "head_hash": head,
+        }
+        checkpoint["checkpoint_sha256"] = hashlib.sha256(json.dumps(
+            checkpoint, sort_keys=True, separators=(",", ":"), ensure_ascii=True
+        ).encode("ascii")).hexdigest()
+        return checkpoint
+
+    @classmethod
+    def sign_recovery_delivery_validation_checkpoint(cls, checkpoint, *, key, key_id):
+        if not isinstance(key, bytes) or len(key) < 32:
+            raise ValueError("CONNECT validation checkpoint key must be at least 32 bytes.")
+        safe_key_id = cls._backup_key_id(key_id)
+        expected = cls._canonical_recovery_delivery_validation_checkpoint(checkpoint)
+        signature = hmac.new(key, expected, hashlib.sha256).hexdigest()
+        return {"format": "parmar-connect-signed-recovery-delivery-validation-checkpoint-v1",
+                "key_id": safe_key_id, "checkpoint": checkpoint, "signature": signature}
+
+    @staticmethod
+    def _canonical_recovery_delivery_validation_checkpoint(checkpoint):
+        required = {"format", "report_count", "head_hash", "checkpoint_sha256"}
+        if not isinstance(checkpoint, dict) or set(checkpoint) != required:
+            raise ValueError("CONNECT validation checkpoint shape is invalid.")
+        payload = {key: checkpoint[key] for key in ("format", "report_count", "head_hash")}
+        if payload["format"] != "parmar-connect-recovery-delivery-validation-checkpoint-v1":
+            raise ValueError("CONNECT validation checkpoint format is unsupported.")
+        if type(payload["report_count"]) is not int or payload["report_count"] < 0:
+            raise ValueError("CONNECT validation checkpoint count is invalid.")
+        if not isinstance(payload["head_hash"], str) or len(payload["head_hash"]) != 64:
+            raise ValueError("CONNECT validation checkpoint head is invalid.")
+        digest = hashlib.sha256(json.dumps(
+            payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True
+        ).encode("ascii")).hexdigest()
+        if not hmac.compare_digest(str(checkpoint["checkpoint_sha256"]), digest):
+            raise ValueError("CONNECT validation checkpoint digest mismatch.")
+        return json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("ascii")
+
+    @classmethod
+    def verify_signed_recovery_delivery_validation_checkpoint(cls, envelope, *, key, expected_key_id):
+        if not isinstance(envelope, dict) or set(envelope) != {"format", "key_id", "checkpoint", "signature"}:
+            raise ValueError("CONNECT signed validation checkpoint shape is invalid.")
+        if envelope["format"] != "parmar-connect-signed-recovery-delivery-validation-checkpoint-v1":
+            raise ValueError("CONNECT signed validation checkpoint format is unsupported.")
+        safe_key_id = cls._backup_key_id(expected_key_id)
+        if envelope["key_id"] != safe_key_id:
+            raise ValueError("CONNECT validation checkpoint key ID mismatch.")
+        canonical = cls._canonical_recovery_delivery_validation_checkpoint(envelope["checkpoint"])
+        if not isinstance(key, bytes) or len(key) < 32:
+            raise ValueError("CONNECT validation checkpoint key must be at least 32 bytes.")
+        expected = hmac.new(key, canonical, hashlib.sha256).hexdigest()
+        if not isinstance(envelope["signature"], str) or not hmac.compare_digest(envelope["signature"], expected):
+            raise ValueError("CONNECT validation checkpoint signature verification failed.")
+        return dict(envelope["checkpoint"])
+
+    def verify_recovery_delivery_validation_checkpoint(self, checkpoint):
+        self.verify_recovery_delivery_validation_report_registry()
+        with self._connect() as db:
+            rows = db.execute(
+                "SELECT report_sha256, event_hash FROM connect_recovery_delivery_validation_reports ORDER BY rowid"
+            ).fetchall()
+        if len(rows) != checkpoint["report_count"]:
+            raise sqlite3.DatabaseError("CONNECT validation checkpoint report count mismatch.")
+        head = str(rows[-1]["event_hash"]) if rows else "0" * 64
+        if not hmac.compare_digest(head, checkpoint["head_hash"]):
+            raise sqlite3.DatabaseError("CONNECT validation checkpoint head mismatch.")
+        return True
+
+    def verify_recovery_delivery_validation_checkpoint_progression(
+        self, trusted_envelope, *, trusted_key, trusted_key_id,
+        candidate_envelope, candidate_key, candidate_key_id,
+    ):
+        trusted = self.verify_signed_recovery_delivery_validation_checkpoint(
+            trusted_envelope, key=trusted_key, expected_key_id=trusted_key_id
+        )
+        candidate = self.verify_signed_recovery_delivery_validation_checkpoint(
+            candidate_envelope, key=candidate_key, expected_key_id=candidate_key_id
+        )
+        if candidate["report_count"] < trusted["report_count"]:
+            raise sqlite3.DatabaseError("CONNECT validation checkpoint rollback detected.")
+        if candidate["report_count"] == trusted["report_count"] and candidate["head_hash"] != trusted["head_hash"]:
+            raise sqlite3.DatabaseError("CONNECT validation checkpoint fork detected.")
+        self.verify_recovery_delivery_validation_checkpoint(candidate)
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT event_hash FROM connect_recovery_delivery_validation_reports ORDER BY rowid LIMIT 1 OFFSET ?",
+                (trusted["report_count"] - 1,),
+            ).fetchone() if trusted["report_count"] else None
+        local_trusted_head = str(row["event_hash"]) if row else "0" * 64
+        if not hmac.compare_digest(local_trusted_head, trusted["head_hash"]):
+            raise sqlite3.DatabaseError("CONNECT validation checkpoint trusted prefix mismatch.")
+        return {"trusted_report_count": trusted["report_count"],
+                "candidate_report_count": candidate["report_count"],
+                "advanced": candidate["report_count"] > trusted["report_count"],
+                "verified": True}
 
     def verify_recovery_export_delivery_progression(
         self,
