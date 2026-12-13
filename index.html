@@ -1,73 +1,298 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#090806">
-<title>PARMAR — Infinite Intelligence</title>
-<link rel="stylesheet" href="styles.css">
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>PARMAR — BLACK OPS Command Center</title>
+  <link rel="stylesheet" href="styles.css" />
 </head>
-<body>
-<main class="experience" id="experience">
-  <img class="reference" src="assets/parmar-home-reference.png" alt="PARMAR Infinite Intelligence cinematic Home environment">
-  <div class="shade"></div>
+<body class="bo-shell" data-mode="presence">
+  <!-- HARDWARE-ACCELERATED WEBGL COMMAND HALL CANVAS -->
+  <canvas id="parmar-env-canvas" aria-hidden="true"></canvas>
+  <div class="bo-vignette-overlay" aria-hidden="true"></div>
 
-  <button class="hotspot menu" data-panel="navigation" aria-label="Open navigation"></button>
-  <button class="hotspot brand" data-panel="identity" aria-label="PARMAR identity"></button>
-  <button class="hotspot top-security" data-panel="security" aria-label="Security and oversight"></button>
-  <button class="hotspot top-network" data-panel="connectivity" aria-label="Connectivity"></button>
-  <button class="hotspot top-notice" data-panel="notifications" aria-label="Notifications"></button>
-  <button class="hotspot profile" data-panel="profile" aria-label="Profile and preferences"></button>
-
-  <nav class="hotspot-rail" aria-label="Primary navigation">
-    <button class="nav-hit active" data-destination="Home" aria-label="Home"></button>
-    <button class="nav-hit" data-destination="Chats" aria-label="Chats"></button>
-    <button class="nav-hit" data-destination="VOKKI" aria-label="VOKKI"></button>
-    <button class="nav-hit" data-destination="AETHER" aria-label="AETHER"></button>
-    <button class="nav-hit" data-destination="Marketplace" aria-label="Marketplace"></button>
-    <button class="nav-hit" data-destination="Logout" aria-label="Logout"></button>
-  </nav>
-
-  <section class="command" aria-label="Universal command">
-    <div class="command-heading">
-      <span class="eyebrow">PARMAR COMMAND</span>
-      <span class="secure-dot" title="Local prototype"></span>
+  <!-- TOP COMMAND BAR (Exact Navigation Order: Home, Chats, VOKKI, AETHER, Marketplace, Logout) -->
+  <header class="bo-topbar" role="banner">
+    <div class="bo-topbar-left">
+      <button type="button" class="bo-icon-btn" id="drawer-toggle" aria-label="Open menu and customize" aria-controls="bo-drawer" aria-expanded="false">
+        <span class="bo-hamburger" aria-hidden="true"><span></span><span></span><span></span></span>
+      </button>
+      <a href="#home" class="bo-brand" data-nav="home" aria-label="PARMAR Home">
+        <span class="bo-knot-wrap">
+          <img src="parmar-emblem.png" alt="PARMAR Emblem" class="bo-emblem-img" />
+        </span>
+        <span class="bo-wordmark">PARMAR</span>
+      </a>
     </div>
-    <label class="sr-only" for="commandInput">Ask PARMAR anything</label>
-    <textarea id="commandInput" rows="1" maxlength="12000" placeholder="Ask PARMAR anything…" spellcheck="true"></textarea>
-    <div class="command-actions">
-      <span class="command-hint" id="wordCount">0 / 10,000 words</span>
-      <button class="round subtle" id="clearCommand" aria-label="Clear command" title="Clear">×</button>
-      <button class="round" id="voiceButton" aria-label="Voice availability" title="Voice status">⌁</button>
-      <button class="round send" id="sendCommand" aria-label="Submit command" title="Submit">↑</button>
+
+    <nav class="bo-main-nav" aria-label="Primary Navigation">
+      <button type="button" class="bo-nav-pill is-active" data-nav="home" aria-current="page">
+        <span class="bo-nav-ico" aria-hidden="true">⌂</span><span>Home</span>
+      </button>
+      <button type="button" class="bo-nav-pill" data-nav="chats" data-route="/chats">
+        <span class="bo-nav-ico" aria-hidden="true">▤</span><span>Chats</span>
+      </button>
+      <button type="button" class="bo-nav-pill" data-nav="vokki" data-route="/vokki">
+        <span class="bo-nav-ico" aria-hidden="true">✦</span><span>VOKKI</span>
+      </button>
+      <button type="button" class="bo-nav-pill" data-nav="aether" data-route="/aether">
+        <span class="bo-nav-ico" aria-hidden="true">🌐</span><span>AETHER</span>
+      </button>
+      <button type="button" class="bo-nav-pill" data-nav="marketplace" data-route="/marketplace">
+        <span class="bo-nav-ico" aria-hidden="true">⊞</span><span>Marketplace</span>
+      </button>
+    </nav>
+
+    <div class="bo-topbar-right">
+      <button type="button" class="bo-logout-btn" data-nav="logout" data-route="/logout">
+        <span aria-hidden="true">↪</span><span>Logout</span>
+      </button>
+      <button type="button" class="bo-profile-btn" data-panel="profile" aria-label="Operator Profile">
+        <span class="bo-avatar-ring">OP</span>
+      </button>
     </div>
-    <div class="command-feedback" id="commandFeedback" aria-live="polite"></div>
-  </section>
+  </header>
 
-  <button class="oversight hotspot-control" data-panel="oversight">
-    <span class="status-led"></span><span><b>Human Oversight</b><small>Control stays with you</small></span><span class="chevron">↗</span>
-  </button>
-  <button class="readiness hotspot-control" data-panel="readiness">
-    <span class="wave">∿</span><span><b>System status</b><small>Inspect subsystem states</small></span><span class="chevron">↗</span>
-  </button>
-
-  <div class="quick-actions">
-    <button data-destination="Chats"><span>◌</span><small>Chats</small></button>
-    <button data-destination="VOKKI"><span>♙</span><small>VOKKI</small></button>
-    <button data-destination="AETHER"><span>◎</span><small>AETHER</small></button>
-    <button data-destination="Workspace"><span>▱</span><small>Workspace</small></button>
-  </div>
-
-  <aside class="panel" id="detailPanel" aria-hidden="true">
-    <div class="panel-top"><span class="eyebrow" id="panelEyebrow">PARMAR / CONTROL</span><button id="closePanel" aria-label="Close panel">×</button></div>
-    <h2 id="panelTitle">System overview</h2>
-    <p id="panelDescription">Inspect the current state and available controls.</p>
-    <div id="panelContent" class="panel-content"></div>
+  <!-- SLIDE-OUT COMMAND DRAWER (Customize 9 areas & separate Settings route) -->
+  <aside class="bo-drawer" id="bo-drawer" aria-hidden="true" aria-label="Command Drawer">
+    <div class="bo-drawer-head">
+      <span class="bo-mono-tag">PARMAR // NAVIGATION &amp; CUSTOMIZE</span>
+      <button type="button" class="bo-close-btn" id="drawer-close" aria-label="Close drawer">✕</button>
+    </div>
+    <div class="bo-drawer-body">
+      <div class="bo-drawer-section">
+        <div class="bo-section-label">PRIMARY ROUTES</div>
+        <button type="button" class="bo-drawer-item" data-nav="home">Home</button>
+        <button type="button" class="bo-drawer-item" data-nav="chats" data-route="/chats">Chats</button>
+        <button type="button" class="bo-drawer-item" data-nav="vokki" data-route="/vokki">VOKKI</button>
+        <button type="button" class="bo-drawer-item" data-nav="aether" data-route="/aether">AETHER</button>
+        <button type="button" class="bo-drawer-item" data-nav="marketplace" data-route="/marketplace">Marketplace</button>
+        <button type="button" class="bo-drawer-item bo-danger-text" data-nav="logout" data-route="/logout">Logout</button>
+      </div>
+      <div class="bo-drawer-section">
+        <div class="bo-section-label">CUSTOMIZE (INTEGRATION ENTRYPOINTS)</div>
+        <button type="button" class="bo-drawer-item" data-panel="customize-multimodel" data-route="/customize/multi-model">Multi-Model (GEM-01–06)</button>
+        <button type="button" class="bo-drawer-item" data-panel="customize-multitool" data-route="/customize/multi-tool">Multi-Tool</button>
+        <button type="button" class="bo-drawer-item" data-panel="customize-agent" data-route="/customize/agent-integration">Agent Integration</button>
+        <button type="button" class="bo-drawer-item" data-panel="memory" data-route="/customize/memory">Memory</button>
+        <button type="button" class="bo-drawer-item" data-panel="research" data-route="/customize/research">Research</button>
+        <button type="button" class="bo-drawer-item" data-panel="files" data-route="/customize/files">Files</button>
+        <button type="button" class="bo-drawer-item" data-panel="voice" data-route="/customize/voice">Voice</button>
+        <button type="button" class="bo-drawer-item" data-panel="integrations" data-route="/customize/integrations">Integrations</button>
+        <button type="button" class="bo-drawer-item" data-panel="core-integration" data-route="/customize/core-integration">Core Integration</button>
+      </div>
+      <div class="bo-drawer-section">
+        <div class="bo-section-label">SYSTEM SETTINGS</div>
+        <button type="button" class="bo-drawer-item" data-panel="settings" data-route="/settings">Settings</button>
+      </div>
+    </div>
   </aside>
 
-  <div class="toast" id="toast" role="status" aria-live="polite"></div>
-  <div class="prototype-tag">INTERACTIVE VISUAL PROTOTYPE · LOCAL ONLY</div>
-</main>
-<script src="app.js"></script>
+  <!-- MAIN SPATIAL WORKSPACE -->
+  <main class="bo-stage" id="home" role="main">
+    <!-- CENTER HERO HEADER -->
+    <section class="bo-hero-head">
+      <div class="bo-title-rule">
+        <span class="bo-rule-line"></span>
+        <h1 class="bo-hero-title">PARMAR</h1>
+        <span class="bo-rule-line"></span>
+      </div>
+      <p class="bo-hero-subtitle">PREDICTIVE AI &ndash; RISK MEDIATION &amp; AUTONOMOUS REASONING</p>
+
+      <!-- MODE SWITCHER: Presence | Exploration | Mission -->
+      <div class="bo-mode-bar" role="tablist" aria-label="Home Operational Mode">
+        <button type="button" role="tab" aria-selected="true" class="bo-mode-btn is-active" data-set-mode="presence">Presence</button>
+        <button type="button" role="tab" aria-selected="false" class="bo-mode-btn" data-set-mode="exploration">Exploration</button>
+        <button type="button" role="tab" aria-selected="false" class="bo-mode-btn" data-set-mode="mission">Mission</button>
+      </div>
+    </section>
+
+    <!-- 3-COLUMN SPATIAL HUD LAYER -->
+    <section class="bo-hud-grid" aria-label="Command Center Telemetry and Controls">
+      <!-- LEFT COLUMN: System Status, Human Oversight, System Integrity -->
+      <div class="bo-col bo-col-left">
+        <article class="bo-card bo-chamfer-card" data-panel="readiness" tabindex="0" role="button" aria-label="Open System Status panel">
+          <header class="bo-card-head">
+            <span class="bo-status-dot is-warn" id="dot-system"></span>
+            <h2>System Status</h2>
+            <span class="bo-card-chevron" aria-hidden="true">⤢</span>
+          </header>
+          <dl class="bo-kv-list">
+            <div><dt>Core</dt><dd id="val-bridge-client">Unverified</dd></div>
+            <div><dt>Security</dt><dd id="val-policy">Unverified</dd></div>
+            <div><dt>Network</dt><dd id="val-backend-health">Unverified</dd></div>
+            <div><dt>AI Models</dt><dd id="val-modules-summary">Unverified</dd></div>
+          </dl>
+        </article>
+
+        <article class="bo-card bo-chamfer-card" data-panel="oversight" tabindex="0" role="button" aria-label="Open Human Oversight panel">
+          <header class="bo-card-head">
+            <span class="bo-head-ico" aria-hidden="true">👤</span>
+            <h2>Human Oversight</h2>
+            <span class="bo-card-chevron" aria-hidden="true">⤢</span>
+          </header>
+          <p class="bo-card-primary" id="val-oversight">Oversight Policy Active</p>
+          <p class="bo-card-sub">You are in control</p>
+          <div class="bo-seg-bar bo-seg-12" aria-hidden="true">
+            <span class="is-lit"></span><span class="is-lit"></span><span class="is-lit"></span><span class="is-lit"></span>
+            <span class="is-lit"></span><span class="is-lit"></span><span class="is-lit"></span><span></span>
+            <span></span><span></span><span></span><span></span>
+          </div>
+        </article>
+
+        <article class="bo-card bo-chamfer-card" data-panel="security" tabindex="0" role="button" aria-label="Open System Integrity panel">
+          <header class="bo-card-head">
+            <span class="bo-head-ico" aria-hidden="true">🛡</span>
+            <h2>System Integrity</h2>
+            <span class="bo-card-chevron" aria-hidden="true">⤢</span>
+          </header>
+          <p class="bo-card-primary" id="val-integrity">Enforcement Unverified</p>
+          <p class="bo-card-sub" id="val-integrity-sub">Awaiting backend attestation</p>
+          <div class="bo-seg-bar bo-seg-12" aria-hidden="true">
+            <span class="is-lit"></span><span class="is-lit"></span><span class="is-lit"></span><span class="is-lit"></span>
+            <span></span><span></span><span></span><span></span>
+            <span></span><span></span><span></span><span></span>
+          </div>
+        </article>
+      </div>
+
+      <!-- CENTER VIEWPORT WINDOW (Reveals 3D Earth Globe, Metallic Trefoil Knot & Holographic Pedestal) -->
+      <div class="bo-col bo-col-center">
+        <div class="bo-orb-stage" id="parmar-center-stage">
+          <!-- Live response / status notice strip above composer (only shown when active) -->
+          <div class="bo-output-strip" id="bo-output-strip" hidden role="status" aria-live="polite">
+            <div class="bo-output-head">
+              <span class="bo-mono-tag" id="bo-output-label">SYSTEM NOTICE</span>
+              <button type="button" class="bo-close-btn" id="bo-output-close" aria-label="Dismiss notice">✕</button>
+            </div>
+            <div class="bo-output-body" id="bo-output-body"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- RIGHT COLUMN: Intelligence Orb with Real-Time 3D Wireframe/Planetary Canvas & Orbital Rings -->
+      <div class="bo-col bo-col-right">
+        <article class="bo-card bo-chamfer-card bo-card-tall" data-panel="workspace" tabindex="0" role="button" aria-label="Open Intelligence Orb panel">
+          <header class="bo-card-head">
+            <span class="bo-head-ico" aria-hidden="true">◎</span>
+            <h2>Intelligence Orb</h2>
+            <span class="bo-card-chevron" aria-hidden="true">⤢</span>
+          </header>
+
+          <div class="bo-mini-orb-wrap">
+            <canvas id="parmar-mini-orb-canvas" width="220" height="220" aria-hidden="true"></canvas>
+          </div>
+
+          <div class="bo-scope-footer">
+            <span class="bo-waveform-ico" aria-hidden="true">⫼</span>
+            <span class="bo-card-primary" id="val-scope-status">Mode: <strong id="active-mode-label">Presence</strong></span>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <!-- UNIVERSAL COMMAND COMPOSER -->
+    <section class="bo-composer-wrap" aria-label="Universal Command Composer">
+      <div class="bo-attachments-bar" id="bo-attachments-bar" hidden aria-label="Staged local files"></div>
+
+      <form class="bo-composer" id="parmar-composer-form" data-parmar-composer-form novalidate>
+        <input type="file" id="parmar-file-input" multiple hidden aria-hidden="true" />
+        <span class="bo-prompt-glyph" aria-hidden="true">&gt;_</span>
+        <textarea
+          id="parmar-command-input"
+          data-parmar-composer-input
+          rows="1"
+          placeholder="Ask PARMAR anything..."
+          aria-label="Ask PARMAR anything"
+          aria-describedby="word-count-display composer-feedback"
+        ></textarea>
+
+        <div class="bo-composer-meta">
+          <span class="bo-word-count" id="word-count-display" aria-live="polite">0 / 10,000 words</span>
+          <button type="button" class="bo-clear-btn" id="clear-composer-btn" hidden aria-label="Clear command and staged files">Clear</button>
+        </div>
+
+        <div class="bo-composer-actions">
+          <button type="button" class="bo-circle-btn" id="btn-plus" title="Stage local files (max 10 MB per file)" aria-label="Stage local files">+</button>
+          <button type="button" class="bo-circle-btn" id="btn-mic" title="Voice dictation" aria-label="Toggle voice dictation" aria-pressed="false">🎙</button>
+          <button type="submit" class="bo-circle-btn bo-send-btn" id="btn-send" title="Send command" aria-label="Send command" disabled>↑</button>
+        </div>
+      </form>
+      <div class="bo-composer-feedback" id="composer-feedback" role="status" aria-live="polite"></div>
+    </section>
+
+    <!-- BOTTOM TACTICAL DOCK: Quick Access | System Indicators + Central Emblem | VOKKI Stage -->
+    <footer class="bo-bottom-dock" aria-label="Command Center Dock">
+      <!-- Left: Quick Access -->
+      <div class="bo-dock-panel bo-dock-left">
+        <div class="bo-dock-label"><span class="bo-green-bolt" aria-hidden="true">⚡</span> Quick Access</div>
+        <div class="bo-dock-actions">
+          <button type="button" class="bo-dock-tile" data-action="new-chat" data-route="/chats/new">
+            <span class="bo-tile-ico" aria-hidden="true">💬</span><span>New Chat</span>
+          </button>
+          <button type="button" class="bo-dock-tile" data-set-mode="exploration">
+            <span class="bo-tile-ico" aria-hidden="true">🧭</span><span>Explore</span>
+          </button>
+          <button type="button" class="bo-dock-tile" data-panel="customize-multitool" data-route="/customize/multi-tool">
+            <span class="bo-tile-ico" aria-hidden="true">🛠</span><span>Tools</span>
+          </button>
+          <button type="button" class="bo-dock-tile" data-panel="files" data-route="/customize/files">
+            <span class="bo-tile-ico" aria-hidden="true">📁</span><span>Files</span>
+          </button>
+          <button type="button" class="bo-dock-tile" data-panel="memory" data-route="/customize/memory">
+            <span class="bo-tile-ico" aria-hidden="true">▣</span><span>Memory</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Center: Angled Trapezoid Console with Security, Connectivity, Central Knot, Performance, Analytics -->
+      <div class="bo-dock-panel bo-dock-center">
+        <button type="button" class="bo-dock-tile" data-panel="security">
+          <span class="bo-tile-ico" aria-hidden="true">🛡</span><span>Security</span>
+        </button>
+        <button type="button" class="bo-dock-tile" data-panel="connectivity">
+          <span class="bo-tile-ico" aria-hidden="true">📡</span><span>Connectivity</span>
+        </button>
+        <button type="button" class="bo-center-knot-btn" data-panel="notifications" aria-label="Notifications and Audit Center">
+          <img src="parmar-emblem.png" alt="PARMAR Knot" />
+        </button>
+        <button type="button" class="bo-dock-tile" data-panel="readiness">
+          <span class="bo-tile-ico" aria-hidden="true">📊</span><span>Performance</span>
+        </button>
+        <button type="button" class="bo-dock-tile" data-panel="oversight">
+          <span class="bo-tile-ico" aria-hidden="true">📈</span><span>Analytics</span>
+        </button>
+      </div>
+
+      <!-- Right: VOKKI Stage -->
+      <div class="bo-dock-panel bo-dock-right" data-panel="vokki" data-route="/vokki" tabindex="0" role="button" aria-label="Open VOKKI Digital Human Stage Status">
+        <div class="bo-vokki-head">
+          <span><span class="bo-status-dot is-warn"></span> VOKKI Stage</span>
+          <span class="bo-vokki-badge" id="vokki-stage-state">Unverified</span>
+        </div>
+        <p class="bo-vokki-roster">Companion &bull; Guide &bull; Assistant</p>
+        <div class="bo-wave-bar" aria-hidden="true"></div>
+      </div>
+    </footer>
+  </main>
+
+  <!-- DETAIL MODAL PANEL -->
+  <div class="bo-modal-backdrop" id="bo-modal-backdrop" hidden>
+    <section class="bo-modal" role="dialog" aria-modal="true" aria-labelledby="bo-modal-title">
+      <header class="bo-modal-head">
+        <div>
+          <span class="bo-mono-tag" id="bo-modal-kicker">PARMAR // DETAIL PANEL</span>
+          <h2 id="bo-modal-title">Panel</h2>
+        </div>
+        <button type="button" class="bo-close-btn" id="bo-modal-close" aria-label="Close panel">✕</button>
+      </header>
+      <div class="bo-modal-body" id="bo-modal-body"></div>
+    </section>
+  </div>
+
+  <!-- Optional backend bridge boundary (fails gracefully if parmar-bridge.js is not present) -->
+  <script src="parmar-bridge.js" defer onerror="window.__PARMAR_BRIDGE_MISSING__ = true;"></script>
+  <script src="env-3d-scene.js" defer></script>
+  <script src="home-blackops.js" defer></script>
 </body>
 </html>
