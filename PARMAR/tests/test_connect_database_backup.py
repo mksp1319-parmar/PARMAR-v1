@@ -1271,3 +1271,55 @@ def test_ordinary_checkpoint_delivery_does_not_create_recovery_export_event(tmp_
     result = _deliver_checkpoint(registry, item["checkpoint_sha256"], _CheckpointSink())
     assert result["status"] == "acknowledged"
     assert registry.list_recovery_export_delivery_events() == []
+
+
+
+def test_recovery_export_delivery_checkpoint_round_trip_and_external_prefix(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    exported = registry.export_recovery_report_registry()
+    signed = SQLiteInvitationRegistry.sign_recovery_report_registry_export(
+        exported, b"e" * 32, "registry-anchor-v1"
+    )
+    registry.enqueue_recovery_report_registry_export(signed, b"e" * 32, "registry-anchor-v1")
+    registry.deliver_recovery_report_registry_export(
+        signed, b"e" * 32, "registry-anchor-v1", _CheckpointSink(),
+        receipt_key=_RECEIPT_KEY, receipt_key_id="sink-key-01",
+    )
+    anchor = registry.sign_recovery_export_delivery_checkpoint(b"a" * 32, "delivery-anchor-v1")
+    checkpoint = SQLiteInvitationRegistry.verify_signed_recovery_export_delivery_checkpoint(
+        registry, anchor, b"a" * 32, "delivery-anchor-v1"
+    )
+    assert checkpoint["event_count"] == 1
+    assert registry.verify_recovery_export_delivery_checkpoint(checkpoint) is True
+
+
+def test_recovery_export_delivery_checkpoint_detects_prefix_tampering(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    exported = registry.export_recovery_report_registry()
+    signed = SQLiteInvitationRegistry.sign_recovery_report_registry_export(
+        exported, b"e" * 32, "registry-anchor-v1"
+    )
+    registry.enqueue_recovery_report_registry_export(signed, b"e" * 32, "registry-anchor-v1")
+    registry.deliver_recovery_report_registry_export(
+        signed, b"e" * 32, "registry-anchor-v1", _CheckpointSink(),
+        receipt_key=_RECEIPT_KEY, receipt_key_id="sink-key-01",
+    )
+    checkpoint = registry.create_recovery_export_delivery_checkpoint()
+    with registry._connect() as db:
+        db.execute("UPDATE connect_recovery_export_delivery_events SET receipt_id='changed'")
+    with pytest.raises(sqlite3.DatabaseError, match="checkpoint chain mismatch"):
+        registry.verify_recovery_export_delivery_checkpoint(checkpoint)
+
+
+def test_signed_recovery_export_delivery_checkpoint_rejects_wrong_key_and_tampering(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    signed = registry.sign_recovery_export_delivery_checkpoint(b"a" * 32, "delivery-anchor-v1")
+    with pytest.raises(ValueError, match="signature verification failed"):
+        registry.verify_signed_recovery_export_delivery_checkpoint(
+            signed, b"x" * 32, "delivery-anchor-v1"
+        )
+    changed = dict(signed, signature="0" * 64)
+    with pytest.raises(ValueError, match="signature verification failed"):
+        registry.verify_signed_recovery_export_delivery_checkpoint(
+            changed, b"a" * 32, "delivery-anchor-v1"
+        )
