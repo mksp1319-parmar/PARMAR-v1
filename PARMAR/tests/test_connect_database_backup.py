@@ -2110,3 +2110,64 @@ def test_validation_anchor_export_key_history_rejects_discontinuous_rotation_and
     args["anchor_id"] = "different-anchor"
     with pytest.raises(ValueError, match="identity or continuity mismatch"):
         SQLiteInvitationRegistry.verify_recovery_delivery_validation_anchor_receipt_export_with_key_history(**args)
+
+
+
+def test_validation_anchor_revocation_uses_independent_recovery_authority(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    checkpoint = registry.sign_recovery_delivery_validation_checkpoint(
+        registry.create_recovery_delivery_validation_checkpoint(),
+        key=b"c" * 32, key_id="validation-checkpoint-v1"
+    )
+    anchor_key = b"a" * 32
+    receipt = _make_validation_anchor_receipt(
+        registry, checkpoint, key_id="anchor-key-v1", key=anchor_key,
+        receipt_id="revocation-r1", nonce="revocation-n1", sequence=4,
+    )
+    registry.record_recovery_delivery_validation_anchor_receipt(
+        receipt, receipt_key=anchor_key, expected_anchor_key_id="anchor-key-v1",
+        checkpoint_envelope=checkpoint, checkpoint_key=b"c" * 32,
+        expected_checkpoint_key_id="validation-checkpoint-v1",
+    )
+    package = registry.export_recovery_delivery_validation_anchor_receipts(
+        package_key=b"package-export-key-material-32-bytes", package_key_id="receipt-export-v1",
+    )
+    authority_key = b"independent-recovery-authority-key-32"
+    certificate = SQLiteInvitationRegistry.create_recovery_delivery_anchor_key_revocation(
+        anchor_id="anchor-main", revoked_key_id="anchor-key-v1",
+        effective_sequence=4, issued_at="2026-12-13T00:00:00+00:00",
+        reason_code="compromised", authority_key_id="recovery-authority-v1",
+        recovery_authority_key=authority_key,
+    )
+    with pytest.raises(ValueError, match="revoked anchor key"):
+        SQLiteInvitationRegistry.verify_recovery_delivery_validation_anchor_receipt_export_with_key_history_and_revocations(
+            package, anchor_id="anchor-main", initial_key_id="anchor-key-v1",
+            initial_key=anchor_key, rotations=[],
+            revocations=[{"certificate": certificate, "authority_key": authority_key}],
+            recovery_authority_keys={"recovery-authority-v1": authority_key},
+            checkpoint_keys={"validation-checkpoint-v1": b"c" * 32},
+            package_key=b"package-export-key-material-32-bytes",
+            expected_package_key_id="receipt-export-v1",
+        )
+
+
+def test_validation_anchor_revocation_rejects_untrusted_authority_and_tampering():
+    authority_key = b"independent-recovery-authority-key-32"
+    certificate = SQLiteInvitationRegistry.create_recovery_delivery_anchor_key_revocation(
+        anchor_id="anchor-main", revoked_key_id="anchor-key-v1",
+        effective_sequence=10, issued_at="2026-12-13T00:00:00+00:00",
+        reason_code="compromised", authority_key_id="recovery-authority-v1",
+        recovery_authority_key=authority_key,
+    )
+    with pytest.raises(ValueError, match="signature verification failed"):
+        SQLiteInvitationRegistry.verify_recovery_delivery_anchor_key_revocation(
+            certificate, recovery_authority_key=b"x" * 32,
+            expected_anchor_id="anchor-main", expected_revoked_key_id="anchor-key-v1",
+            expected_authority_key_id="recovery-authority-v1",
+        )
+    with pytest.raises(ValueError, match="identity mismatch"):
+        SQLiteInvitationRegistry.verify_recovery_delivery_anchor_key_revocation(
+            certificate, recovery_authority_key=authority_key,
+            expected_anchor_id="other-anchor", expected_revoked_key_id="anchor-key-v1",
+            expected_authority_key_id="recovery-authority-v1",
+        )
