@@ -2374,3 +2374,65 @@ def test_connect_138_retained_revocation_metadata_tampering_fails_closed(tmp_pat
         registry.verify_consent_recovery_authority_delegation_verification_anchor_key_revocation_history(
             recovery_authority_keys={"tamper-recovery-root": authority},
             replacement_keys={"tampered-anchor-new": replacement})
+
+
+def test_connect_139_anchor_receipts_obey_rotation_and_revocation_cutovers(tmp_path):
+    registry = SQLiteInvitationRegistry(str(tmp_path / "connect-139.db"))
+    anchor_key = b"connect-139-initial-anchor-key-material-0001"
+    replacement_key = b"connect-139-replacement-anchor-key-0001"
+    checkpoint_key = b"connect-139-checkpoint-key-material-000001"
+    recovery_key = b"connect-139-recovery-authority-key-000001"
+    package_key = b"connect-139-package-signing-key-material-0001"
+
+    checkpoint = registry.create_consent_recovery_authority_delegation_verification_export_registry_checkpoint()
+    signed_checkpoint = registry.sign_consent_recovery_authority_delegation_verification_export_registry_checkpoint(
+        checkpoint, key=checkpoint_key, key_id="connect-139-checkpoint")
+    receipt = registry.sign_consent_recovery_authority_delegation_verification_anchor_receipt(
+        receipt_id="connect-139-receipt-1", nonce="connect-139-nonce-1",
+        anchor_key_id="connect-139-anchor-v1", anchor_sequence=1,
+        checkpoint_envelope=signed_checkpoint, issued_at="2026-12-14T01:00:00+00:00",
+        anchor_key=anchor_key)
+    registry.record_consent_recovery_authority_delegation_verification_anchor_receipt(
+        receipt, anchor_key=anchor_key, expected_anchor_key_id="connect-139-anchor-v1",
+        checkpoint_envelope=signed_checkpoint, checkpoint_key=checkpoint_key,
+        expected_checkpoint_key_id="connect-139-checkpoint")
+    exported = registry.export_consent_recovery_authority_delegation_verification_anchor_receipts(
+        anchor_keys={"connect-139-anchor-v1": anchor_key},
+        package_key=package_key, package_key_id="connect-139-package")
+    trust = {
+        "trusted_initial_key_id": "connect-139-anchor-v1",
+        "anchor_keys": {"connect-139-anchor-v1": anchor_key,
+                        "connect-139-anchor-v2": replacement_key},
+        "rotations": [],
+        "recovery_authority_keys": {"connect-139-recovery-root": recovery_key},
+        "checkpoint_keys": {"connect-139-checkpoint": checkpoint_key},
+        "package_key": package_key,
+        "expected_package_key_id": "connect-139-package",
+    }
+    future_revocation = SQLiteInvitationRegistry.sign_consent_recovery_authority_delegation_verification_anchor_key_revocation(
+        revoked_key_id="connect-139-anchor-v1", replacement_key_id="connect-139-anchor-v2",
+        recovery_authority_key_id="connect-139-recovery-root", effective_sequence=2,
+        issued_at="2026-12-14T01:01:00+00:00", reason_code="suspected_compromise",
+        recovery_authority_key=recovery_key, replacement_key=replacement_key)
+    accepted = SQLiteInvitationRegistry.verify_consent_recovery_authority_delegation_verification_anchor_receipt_export_with_trust_history(
+        exported, revocations=[future_revocation], **trust)
+    assert accepted["trust_history_verified"] is True
+    assert accepted["revocation_count"] == 1
+
+    immediate_revocation = SQLiteInvitationRegistry.sign_consent_recovery_authority_delegation_verification_anchor_key_revocation(
+        revoked_key_id="connect-139-anchor-v1", replacement_key_id="connect-139-anchor-v2",
+        recovery_authority_key_id="connect-139-recovery-root", effective_sequence=1,
+        issued_at="2026-12-14T01:02:00+00:00", reason_code="confirmed_compromise",
+        recovery_authority_key=recovery_key, replacement_key=replacement_key)
+    with pytest.raises(ValueError, match="revoked key"):
+        SQLiteInvitationRegistry.verify_consent_recovery_authority_delegation_verification_anchor_receipt_export_with_trust_history(
+            exported, revocations=[immediate_revocation], **trust)
+
+    unknown_target = SQLiteInvitationRegistry.sign_consent_recovery_authority_delegation_verification_anchor_key_revocation(
+        revoked_key_id="not-in-trust-chain", replacement_key_id="connect-139-anchor-v2",
+        recovery_authority_key_id="connect-139-recovery-root", effective_sequence=1,
+        issued_at="2026-12-14T01:03:00+00:00", reason_code="lost_key",
+        recovery_authority_key=recovery_key, replacement_key=replacement_key)
+    with pytest.raises(ValueError, match="outside the trusted rotation history"):
+        SQLiteInvitationRegistry.verify_consent_recovery_authority_delegation_verification_anchor_receipt_export_with_trust_history(
+            exported, revocations=[unknown_target], **trust)
