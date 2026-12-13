@@ -1323,3 +1323,68 @@ def test_signed_recovery_export_delivery_checkpoint_rejects_wrong_key_and_tamper
         registry.verify_signed_recovery_export_delivery_checkpoint(
             changed, b"a" * 32, "delivery-anchor-v1"
         )
+
+
+
+def test_recovery_delivery_progression_accepts_extension_of_trusted_anchor(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    trusted = registry.sign_recovery_export_delivery_checkpoint(b"a" * 32, "delivery-anchor-v1")
+    exported = registry.export_recovery_report_registry()
+    signed_export = SQLiteInvitationRegistry.sign_recovery_report_registry_export(
+        exported, b"e" * 32, "registry-anchor-v1"
+    )
+    registry.enqueue_recovery_report_registry_export(signed_export, b"e" * 32, "registry-anchor-v1")
+    registry.deliver_recovery_report_registry_export(
+        signed_export, b"e" * 32, "registry-anchor-v1", _CheckpointSink(),
+        receipt_key=_RECEIPT_KEY, receipt_key_id="sink-key-01",
+    )
+    candidate = registry.sign_recovery_export_delivery_checkpoint(b"a" * 32, "delivery-anchor-v1")
+    result = registry.verify_recovery_export_delivery_progression(
+        trusted, b"a" * 32, "delivery-anchor-v1",
+        candidate, b"a" * 32, "delivery-anchor-v1",
+    )
+    assert result == {
+        "trusted_event_count": 0, "candidate_event_count": 1,
+        "advanced": True, "verified": True,
+    }
+
+
+def test_recovery_delivery_progression_rejects_rollback_and_same_position_fork(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    empty = registry.create_recovery_export_delivery_checkpoint()
+    empty_signed = registry.sign_recovery_export_delivery_checkpoint(b"a" * 32, "delivery-anchor-v1")
+    exported = registry.export_recovery_report_registry()
+    signed_export = SQLiteInvitationRegistry.sign_recovery_report_registry_export(
+        exported, b"e" * 32, "registry-anchor-v1"
+    )
+    registry.enqueue_recovery_report_registry_export(signed_export, b"e" * 32, "registry-anchor-v1")
+    registry.deliver_recovery_report_registry_export(
+        signed_export, b"e" * 32, "registry-anchor-v1", _CheckpointSink(),
+        receipt_key=_RECEIPT_KEY, receipt_key_id="sink-key-01",
+    )
+    current = registry.create_recovery_export_delivery_checkpoint()
+    current_signed = registry.sign_recovery_export_delivery_checkpoint(b"a" * 32, "delivery-anchor-v1")
+    with pytest.raises(sqlite3.DatabaseError, match="rollback detected"):
+        registry.verify_recovery_export_delivery_progression(
+            current_signed, b"a" * 32, "delivery-anchor-v1",
+            empty_signed, b"a" * 32, "delivery-anchor-v1",
+        )
+    fork = dict(current)
+    fork["head_hash"] = "f" * 64
+    fork["checkpoint_sha256"] = hashlib.sha256(
+        registry._canonical_recovery_export_delivery_checkpoint(fork)
+    ).hexdigest()
+    fork_signed = {
+        "format": "parmar-connect-signed-recovery-export-delivery-checkpoint-v1",
+        "key_id": "delivery-anchor-v1", "checkpoint": fork,
+        "signature": hmac.new(
+            b"a" * 32,
+            registry._canonical_signed_recovery_export_delivery_checkpoint(fork, "delivery-anchor-v1"),
+            hashlib.sha256,
+        ).hexdigest(),
+    }
+    with pytest.raises(sqlite3.DatabaseError, match="fork detected"):
+        registry.verify_recovery_export_delivery_progression(
+            current_signed, b"a" * 32, "delivery-anchor-v1",
+            fork_signed, b"a" * 32, "delivery-anchor-v1",
+        )
