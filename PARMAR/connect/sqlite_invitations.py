@@ -129,6 +129,21 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                     claim_token TEXT NOT NULL,
                     lease_expires_at TEXT NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS connect_recovery_delivery_validation_anchor_receipts (
+                    receipt_id TEXT PRIMARY KEY,
+                    nonce TEXT NOT NULL UNIQUE,
+                    anchor_key_id TEXT NOT NULL,
+                    anchor_sequence INTEGER NOT NULL CHECK (anchor_sequence > 0),
+                    checkpoint_sha256 TEXT NOT NULL,
+                    checkpoint_head_hash TEXT NOT NULL,
+                    checkpoint_report_count INTEGER NOT NULL CHECK (checkpoint_report_count >= 0),
+                    issued_at TEXT NOT NULL,
+                    previous_hash TEXT NOT NULL,
+                    event_hash TEXT NOT NULL UNIQUE,
+                    UNIQUE(anchor_key_id, anchor_sequence)
+                );
+                CREATE INDEX IF NOT EXISTS idx_connect_validation_anchor_receipts_time
+                    ON connect_recovery_delivery_validation_anchor_receipts(issued_at, receipt_id);
                 CREATE TABLE IF NOT EXISTS connect_recovery_delivery_validation_reports (
                     report_sha256 TEXT PRIMARY KEY,
                     key_id TEXT NOT NULL,
@@ -2456,4 +2471,150 @@ class SQLiteInvitationRegistry(InvitationRegistry):
     def verify_signed_recovery_export_delivery_checkpoint(self, envelope, key, expected_key_id):
         return self._verify_signed_recovery_export_delivery_checkpoint_payload(envelope, key, expected_key_id)
 
+    @staticmethod
+    def _canonical_recovery_delivery_validation_anchor_receipt_payload(receipt):
+        fields = ("receipt_id", "nonce", "anchor_key_id", "anchor_sequence",
+                  "checkpoint_sha256", "checkpoint_head_hash",
+                  "checkpoint_report_count", "issued_at")
+        if not isinstance(receipt, dict) or set(receipt) != set(fields) | {"signature"}:
+            raise ValueError("CONNECT external anchor receipt shape is invalid.")
+        payload = {field: receipt[field] for field in fields}
+        return json.dumps(payload, sort_keys=True, separators=(",", ":"),
+                          ensure_ascii=True, allow_nan=False).encode("ascii")
+
+    @classmethod
+    def sign_recovery_delivery_validation_anchor_receipt(
+        cls, receipt, *, key, key_id
+    ):
+        """Create a testable/provider-neutral receipt envelope; key custody stays external."""
+        if not isinstance(key, bytes) or len(key) < 32:
+            raise ValueError("CONNECT anchor receipt key must be at least 32 bytes.")
+        safe_key_id = cls._backup_key_id(key_id)
+        payload = dict(receipt)
+        if "signature" in payload or payload.get("anchor_key_id") != safe_key_id:
+            raise ValueError("CONNECT external anchor receipt key ID or shape is invalid.")
+        unsigned = {**payload, "signature": ""}
+        canonical = cls._canonical_recovery_delivery_validation_anchor_receipt_payload(unsigned)
+        return {**payload, "signature": hmac.new(key, canonical, hashlib.sha256).hexdigest()}
+
+    @staticmethod
+    def _recovery_delivery_validation_anchor_receipt_event_hash(fields):
+        return hashlib.sha256(json.dumps(
+            fields, sort_keys=True, separators=(",", ":"), ensure_ascii=True,
+            allow_nan=False,
+        ).encode("ascii")).hexdigest()
+
+    def record_recovery_delivery_validation_anchor_receipt(
+        self, receipt, *, receipt_key, expected_anchor_key_id,
+        checkpoint_envelope, checkpoint_key, expected_checkpoint_key_id,
+    ):
+        """Verify and append a caller-supplied independent-anchor receipt exactly once."""
+        safe_anchor_id = self._backup_key_id(expected_anchor_key_id)
+        if not isinstance(receipt_key, bytes) or len(receipt_key) < 32:
+            raise ValueError("CONNECT anchor receipt key must be at least 32 bytes.")
+        payload_bytes = self._canonical_recovery_delivery_validation_anchor_receipt_payload(receipt)
+        if receipt.get("anchor_key_id") != safe_anchor_id:
+            raise ValueError("CONNECT external anchor receipt key ID mismatch.")
+        signature = receipt.get("signature")
+        expected_signature = hmac.new(receipt_key, payload_bytes, hashlib.sha256).hexdigest()
+        if not isinstance(signature, str) or len(signature) != 64 or not hmac.compare_digest(signature, expected_signature):
+            raise ValueError("CONNECT external anchor receipt signature verification failed.")
+        checkpoint = self.verify_signed_recovery_delivery_validation_checkpoint(
+            checkpoint_envelope, key=checkpoint_key,
+            expected_key_id=expected_checkpoint_key_id,
+        )
+        checkpoint_canonical = json.dumps(
+            checkpoint_envelope, sort_keys=True, separators=(",", ":"),
+            ensure_ascii=True, allow_nan=False,
+        ).encode("ascii")
+        checkpoint_digest = hashlib.sha256(checkpoint_canonical).hexdigest()
+        expected_fields = {
+            "checkpoint_sha256": checkpoint_digest,
+            "checkpoint_head_hash": checkpoint["head_hash"],
+            "checkpoint_report_count": checkpoint["report_count"],
+        }
+        for field, expected in expected_fields.items():
+            if receipt.get(field) != expected:
+                raise ValueError("CONNECT external anchor receipt checkpoint binding mismatch.")
+        receipt_id, nonce = receipt.get("receipt_id"), receipt.get("nonce")
+        sequence, issued_at = receipt.get("anchor_sequence"), receipt.get("issued_at")
+        if (not isinstance(receipt_id, str) or not receipt_id or len(receipt_id) > 128
+            or not isinstance(nonce, str) or not nonce or len(nonce) > 256
+            or isinstance(sequence, bool) or not isinstance(sequence, int) or sequence < 1
+            or not isinstance(issued_at, str) or not issued_at or len(issued_at) > 64):
+            raise ValueError("CONNECT external anchor receipt fields are invalid.")
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            latest = db.execute(
+                "SELECT anchor_sequence FROM connect_recovery_delivery_validation_anchor_receipts "
+                "WHERE anchor_key_id=? ORDER BY anchor_sequence DESC LIMIT 1", (safe_anchor_id,)
+            ).fetchone()
+            if latest is not None and sequence <= int(latest["anchor_sequence"]):
+                raise ValueError("CONNECT external anchor receipt replay or sequence rollback detected.")
+            head = db.execute(
+                "SELECT event_hash FROM connect_recovery_delivery_validation_anchor_receipts "
+                "ORDER BY rowid DESC LIMIT 1"
+            ).fetchone()
+            previous_hash = str(head["event_hash"]) if head else "0" * 64
+            event_fields = {
+                "receipt_id": receipt_id, "nonce": nonce, "anchor_key_id": safe_anchor_id,
+                "anchor_sequence": sequence, "checkpoint_sha256": checkpoint_digest,
+                "checkpoint_head_hash": checkpoint["head_hash"],
+                "checkpoint_report_count": checkpoint["report_count"],
+                "issued_at": issued_at, "previous_hash": previous_hash,
+            }
+            event_hash = self._recovery_delivery_validation_anchor_receipt_event_hash(event_fields)
+            db.execute(
+                """INSERT INTO connect_recovery_delivery_validation_anchor_receipts
+                   (receipt_id, nonce, anchor_key_id, anchor_sequence, checkpoint_sha256,
+                    checkpoint_head_hash, checkpoint_report_count, issued_at, previous_hash, event_hash)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (receipt_id, nonce, safe_anchor_id, sequence, checkpoint_digest,
+                 checkpoint["head_hash"], checkpoint["report_count"], issued_at,
+                 previous_hash, event_hash),
+            )
+            db.commit()
+        return {**event_fields, "event_hash": event_hash, "verified": True}
+
+    def verify_recovery_delivery_validation_anchor_receipt_history(self):
+        with self._connect() as db:
+            rows = db.execute(
+                """SELECT receipt_id, nonce, anchor_key_id, anchor_sequence, checkpoint_sha256,
+                          checkpoint_head_hash, checkpoint_report_count, issued_at,
+                          previous_hash, event_hash
+                   FROM connect_recovery_delivery_validation_anchor_receipts ORDER BY rowid"""
+            ).fetchall()
+        previous_hash = "0" * 64
+        seen_ids, seen_nonces, last_sequence = set(), set(), {}
+        for row in rows:
+            item = dict(row)
+            key_id, sequence = item["anchor_key_id"], int(item["anchor_sequence"])
+            if (item["receipt_id"] in seen_ids or item["nonce"] in seen_nonces
+                or sequence <= last_sequence.get(key_id, 0)
+                or item["previous_hash"] != previous_hash):
+                raise sqlite3.DatabaseError("CONNECT external anchor receipt history integrity failure.")
+            fields = {key: item[key] for key in (
+                "receipt_id", "nonce", "anchor_key_id", "anchor_sequence",
+                "checkpoint_sha256", "checkpoint_head_hash", "checkpoint_report_count",
+                "issued_at", "previous_hash")}
+            expected = self._recovery_delivery_validation_anchor_receipt_event_hash(fields)
+            if not hmac.compare_digest(str(item["event_hash"]), expected):
+                raise sqlite3.DatabaseError("CONNECT external anchor receipt history integrity failure.")
+            seen_ids.add(item["receipt_id"]); seen_nonces.add(item["nonce"])
+            last_sequence[key_id] = sequence
+            previous_hash = item["event_hash"]
+        return {"verified": True, "receipt_count": len(rows), "head_hash": previous_hash}
+
+    def list_recovery_delivery_validation_anchor_receipts(self, *, limit=100):
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 1000:
+            raise ValueError("CONNECT anchor receipt limit must be between 1 and 1000.")
+        with self._connect() as db:
+            rows = db.execute(
+                """SELECT receipt_id, nonce, anchor_key_id, anchor_sequence, checkpoint_sha256,
+                          checkpoint_head_hash, checkpoint_report_count, issued_at,
+                          previous_hash, event_hash
+                   FROM connect_recovery_delivery_validation_anchor_receipts
+                   ORDER BY rowid DESC LIMIT ?""", (limit,)
+            ).fetchall()
+        return [dict(row) for row in rows]
 
