@@ -1462,6 +1462,48 @@ def test_https_host_composes_oauth_pkce_bearer_mcp_and_owner_revocation(
     assert token_status == 200
     access_token = json.loads(token_body)["access_token"]
 
+    # The public token endpoint must reject client/resource substitution and
+    # an authorization-code replay at the actual HTTPS host boundary.
+    wrong_client_form = urlencode({
+        "grant_type": "authorization_code",
+        "client_id": "unregistered-client",
+        "code": code,
+        "redirect_uri": redirect_uri,
+        "code_verifier": verifier,
+        "resource": resource,
+    }).encode()
+    wrong_client_raw = request(
+        "POST", "/oauth/token", wrong_client_form,
+        {"Content-Type": "application/x-www-form-urlencoded"},
+    )
+    wrong_client_status, _headers, wrong_client_body = split_response(wrong_client_raw)
+    assert wrong_client_status == 400
+    assert json.loads(wrong_client_body)["error"] == "invalid_client"
+
+    wrong_resource_form = urlencode({
+        "grant_type": "authorization_code",
+        "client_id": client_id,
+        "code": code,
+        "redirect_uri": redirect_uri,
+        "code_verifier": verifier,
+        "resource": "https://attacker.example/mcp",
+    }).encode()
+    wrong_resource_raw = request(
+        "POST", "/oauth/token", wrong_resource_form,
+        {"Content-Type": "application/x-www-form-urlencoded"},
+    )
+    wrong_resource_status, _headers, wrong_resource_body = split_response(wrong_resource_raw)
+    assert wrong_resource_status == 400
+    assert json.loads(wrong_resource_body)["error"] == "invalid_client"
+
+    replay_raw = request(
+        "POST", "/oauth/token", token_form,
+        {"Content-Type": "application/x-www-form-urlencoded"},
+    )
+    replay_status, _headers, replay_body = split_response(replay_raw)
+    assert replay_status == 400
+    assert json.loads(replay_body)["error"] == "invalid_grant"
+
     initialize = json.dumps({
         "jsonrpc": "2.0", "id": 1, "method": "initialize",
         "params": {
@@ -1496,10 +1538,32 @@ def test_https_host_composes_oauth_pkce_bearer_mcp_and_owner_revocation(
     assert call_status == 200
     assert b"error" not in call_body.lower()
 
+    missing_bearer_raw = request(
+        "POST", "/mcp", call,
+        {
+            "Content-Type": "application/json",
+            "Accept": "application/json, text/event-stream",
+            "MCP-Protocol-Version": "2025-03-26",
+        },
+    )
+    missing_bearer_status, _headers, _body = split_response(missing_bearer_raw)
+    assert missing_bearer_status == 401
+
     with registry._connect() as db:
         family_id = db.execute(
             "SELECT family_id FROM connect_oauth_families"
         ).fetchone()["family_id"]
+        # Deterministically move the persisted credential past its expiry so
+        # the HTTPS-host request exercises the real resolver's expiry check.
+        db.execute(
+            "UPDATE connect_oauth_access_tokens SET expires_at=? WHERE family_id=?",
+            ("2000-01-01T00:00:00+00:00", family_id),
+        )
+        db.commit()
+    expired_raw = request("POST", "/mcp", call, bearer_headers)
+    expired_status, _expired_headers, _expired_body = split_response(expired_raw)
+    assert expired_status == 401
+
     assert registry.revoke_oauth_token_family(
         owner_id="https-owner", family_id=family_id
     )
