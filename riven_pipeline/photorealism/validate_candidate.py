@@ -35,19 +35,22 @@ def read_glb(path: Path):
     if len(data)<20: raise ValueError("GLB is truncated")
     magic,version,total=struct.unpack_from("<III",data)
     if magic!=MAGIC or version!=2 or total!=len(data): raise ValueError("Invalid GLB 2.0 header or length")
-    off=12; doc=None
+    off=12; doc=None; binary=b""
     while off<len(data):
         if off+8>len(data): raise ValueError("Truncated GLB chunk header")
         size,kind=struct.unpack_from("<II",data,off); off+=8
         chunk=data[off:off+size]
         if len(chunk)!=size: raise ValueError("Truncated GLB chunk")
         if kind==JSON_CHUNK: doc=json.loads(chunk.decode("utf-8").rstrip(" \0\t\r\n"))
+        elif kind==0x004E4942: binary=chunk
         off+=size
     if doc is None: raise ValueError("GLB JSON chunk missing")
-    return doc,len(data)
+    return doc,len(data),binary
 
 def inspect(path: Path):
-    doc,size=read_glb(path)
+    doc,size,binary=read_glb(path)
+    from riven_pipeline.photorealism.skinning_validation import validate_skinning
+    skinning_report=validate_skinning(doc,binary)
     meshes=doc.get("meshes",[]); accessors=doc.get("accessors",[])
     names=set()
     vertices=triangles=0
@@ -123,6 +126,12 @@ def inspect(path: Path):
     elif len(sorted_extents)!=3 or sorted_extents[0]<1.2 or sorted_extents[1]<0.15 or sorted_extents[2]<0.05:
         errors.append("Mesh bounds are degenerate or too small for a full-body human candidate")
     if skinning_issues: errors.extend("Invalid vertex skinning: "+issue for issue in skinning_issues)
+    if skinning_report["status"] == "FAIL":
+        errors.extend("Invalid vertex skinning data: "+issue for issue in skinning_report["issues"])
+    elif skinning_report["status"] == "UNAVAILABLE":
+        # Synthetic metadata-only fixtures may omit binary data; real GLB candidates are
+        # expected to carry a BIN chunk and are reported as unverified here.
+        skinning_report["verification_note"] = "Vertex weights were not decoded; binary data is absent."
     if joints<40: errors.append(f"Expected humanoid rig with >=40 joints; found {joints}")
     if missing_body_regions: errors.append("Full-body rig missing semantic regions: "+", ".join(missing_body_regions))
     if missing_finger_regions: errors.append("Hand rig missing named digit chains: "+", ".join(missing_finger_regions))
@@ -133,7 +142,8 @@ def inspect(path: Path):
     if not {"idle","walk","run"}.issubset(normalized_animations): errors.append("Expected idle, walk and run animation clips")
     return {"file":str(path),"bytes":size,"mesh_count":len(meshes),"vertex_count":vertices,"triangle_count":triangles,"geometry_bounds_min":bounds_min if bounds_sources else None,
       "geometry_bounds_max":bounds_max if bounds_sources else None,"geometry_axis_extents":geometry_extents,
-      "joint_count":joints,"joint_names":joint_names,"skinning_issues":skinning_issues,"full_body_rig_regions":found_regions,
+      "joint_count":joints,"joint_names":joint_names,"skinning_issues":skinning_issues,
+      "vertex_skinning_validation":skinning_report,"full_body_rig_regions":found_regions,
       "missing_full_body_rig_regions":missing_body_regions,"finger_joint_regions":finger_regions,
       "missing_finger_joint_regions":missing_finger_regions,"embedded_image_count":images,"morph_target_count":len(names),
       "expression_shapes_found":sorted(EXPRESSIONS & names),"speech_visemes_found":sorted(VISEMES & names),
