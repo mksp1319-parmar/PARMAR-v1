@@ -479,6 +479,21 @@ class SQLiteInvitationRegistry(InvitationRegistry):
             ).fetchall()
         return tuple(self._request_from_row(row) for row in rows)
 
+    def approved_for_owner(
+        self, *, owner_id: str,
+    ) -> tuple[ConnectionRequest, ...]:
+        """List only active, owner-approved consents; revoked grants are excluded."""
+        owner = self._identity(owner_id, "owner_id")
+        with self._connect() as db:
+            rows = db.execute(
+                """SELECT r.* FROM connect_requests r
+                LEFT JOIN connect_consent_revocations cr ON cr.request_id=r.request_id
+                WHERE r.owner_id=? AND r.status='approved' AND cr.request_id IS NULL
+                ORDER BY r.decided_at, r.request_id""",
+                (owner,),
+            ).fetchall()
+        return tuple(self._request_from_row(row) for row in rows)
+
     def decide(
         self, *, owner_id: str, request_id: str, decision: str,
         approved_scopes: Iterable[str] = (), now: datetime | None = None,
