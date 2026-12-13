@@ -62,7 +62,7 @@ No client-specific landing page, browser helper, or supported AI-client flow is 
 
 The owner approval record is not itself a live credential or authenticated MCP session. The composed HTTPS-host test covers owner-approved authorization, PKCE, token exchange, bearer-authenticated read-only MCP tool calls, and owner token-family revocation. The existing lower-level test suite separately covers authorization-code single-use/replay and expiry, access-token exact-expiry rejection, refresh-token rotation/reuse (including family-wide revocation), refresh-family expiry, and consent revocation of derived credentials.
 
-The HTTPS-host composition test now exercises wrong-client and wrong-resource token requests, authorization-code replay, missing bearer credentials, expired bearer credentials, and owner-revoked bearer credentials through the host router. Scope-denial behavior remains covered at the MCP protocol-core layer by a dedicated test using a verified context without the required read scope; the host integration test does not yet mint a separate wrong-scope token family. GitHub Actions for the latest feature-branch head have not yet produced a completed result, so these additions are not CI-verified. Runtime actions remain outside this scope.
+The HTTPS-host composition test now exercises wrong-client and wrong-resource token requests, authorization-code replay, missing bearer credentials, expired bearer credentials, owner-revoked bearer credentials, refresh-token rotation, and refresh-token replay with successor-family invalidation through the host router. Scope-denial behavior remains covered at the MCP protocol-core layer by a dedicated test using a verified context without the required read scope; the host integration test does not yet mint a separate wrong-scope token family. The CONNECT protocol workflow passed on feature-branch commit `6d03321ba0943bcc94806e9d365b97651b8ad7c6`, including the HTTPS-host test suite. Visual acceptance, JavaScript, and Mobile Home workflows for that commit are still pending. Runtime actions remain outside this scope.
 
 ### 5. Per-client compatibility verification
 
@@ -70,8 +70,8 @@ No compatibility is inferred across ChatGPT, Claude, Gemini, or other products. 
 
 ## Next safe implementation order
 
-1. Extend OAuth/MCP host tests for token expiry, replay, and remaining negative conformance cases.
-2. Add client-specific compatibility evidence only after testing a named client/version against its official supported integration mechanism.
+1. Continue OAuth/MCP host conformance with a dedicated wrong-scope token-family case only if policy authorizes a least-privilege test scope; current OAuth scope policy intentionally remains `connect.tools.read` only.
+2. Identify one named client and version, verify its official supported MCP/OAuth connection mechanism, then build a reproducible compatibility test before adding any verified descriptor.
 3. Complete independent TLS/CA, OAuth, secret-handling, rate-limit, audit-retention, monitoring, and account-authorization review before any production listener or runtime activation.
 
 ## Acceptance criteria for a real client connection
