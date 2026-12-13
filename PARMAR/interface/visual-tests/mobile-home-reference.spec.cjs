@@ -24,7 +24,7 @@ async function openMobileHome(page, width, height) {
   await expect(home.locator('.home-planet-globe')).toHaveJSProperty('complete', true);
   await expect(home.locator('.home-intelligence-field')).toBeVisible();
   await expect(home.locator('.home-reference-status')).toBeVisible();
-  await expect(home.locator('.home-reference-dock')).toBeVisible();
+  await expect(home.locator('.home-reference-dock')).toBeHidden();
   await expect(home.locator('#home-chat-composer')).toBeVisible();
   return home;
 }
@@ -101,17 +101,13 @@ for (const viewport of [
     expect(layout.status.display).toBe('grid');
     expect(layout.core.bottom).toBeLessThanOrEqual(layout.status.top - 2);
     expect(layout.orb.bottom).toBeLessThanOrEqual(layout.status.top - 2);
-    expect(layout.dock.display).toBe('grid');
+    // The approved mobile experience intentionally has no fixed bottom navigation.
+    expect(layout.dock.display).toBe('none');
     expect(layout.composer.position).toBe('fixed');
-    expect(layout.dock.position).toBe('fixed');
     expect(layout.status.left).toBeGreaterThanOrEqual(0);
     expect(layout.status.right).toBeLessThanOrEqual(viewport.width);
-    expect(layout.dock.left).toBeGreaterThanOrEqual(0);
-    expect(layout.dock.right).toBeLessThanOrEqual(viewport.width);
-    expect(layout.dock.bottom).toBeLessThanOrEqual(viewport.height);
+    expect(layout.composer.bottom).toBeLessThanOrEqual(viewport.height);
     expect(layout.status.bottom).toBeLessThanOrEqual(layout.composer.top - 3);
-    expect(layout.composer.bottom).toBeLessThanOrEqual(layout.dock.top - 3);
-    expect(layout.buttons.map((button) => button.label)).toEqual(['CHATS', 'VOKKI', 'AETHER', 'SETTINGS']);
     expect(layout.controls[0].right).toBeLessThanOrEqual(layout.controls[1].left + 1);
     expect(layout.controls[1].right).toBeLessThanOrEqual(layout.controls[2].left + 1);
     expect(layout.controls[2].right).toBeLessThanOrEqual(layout.controls[3].left + 1);
@@ -143,9 +139,8 @@ test('Mobile Home composer remains reachable when the visual viewport is reduced
   console.log('MOBILE_HOME_REFERENCE_KEYBOARD_LAYOUT', JSON.stringify(layout));
   expect(await input.evaluate((element) => document.activeElement === element)).toBe(true);
   expect(layout.composer.position).toBe('fixed');
-  expect(layout.dock.position).toBe('fixed');
-  expect(layout.composer.bottom).toBeLessThanOrEqual(layout.dock.top - 3);
-  expect(layout.dock.bottom).toBeLessThanOrEqual(560);
+  expect(layout.dock.display).toBe('none');
+  expect(layout.composer.bottom).toBeLessThanOrEqual(560);
   expect(layout.controls[1].bottom).toBeLessThanOrEqual(layout.composer.bottom + 1);
   await testInfo.attach('keyboard-reduced-viewport-layout', {
     body: Buffer.from(JSON.stringify(layout, null, 2)),
