@@ -1757,3 +1757,76 @@ def test_validation_anchor_receipt_history_detects_tampering(tmp_path):
         db.execute("UPDATE connect_recovery_delivery_validation_anchor_receipts SET nonce='tampered' WHERE receipt_id='anchor-r1'")
     with pytest.raises(sqlite3.DatabaseError, match="history integrity failure"):
         registry.verify_recovery_delivery_validation_anchor_receipt_history()
+
+
+def test_validation_anchor_receipt_export_verifies_offline(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    checkpoint = registry.sign_recovery_delivery_validation_checkpoint(
+        registry.create_recovery_delivery_validation_checkpoint(),
+        key=b"c" * 32, key_id="validation-checkpoint-v1"
+    )
+    receipt = _make_validation_anchor_receipt(registry, checkpoint)
+    registry.record_recovery_delivery_validation_anchor_receipt(
+        receipt, receipt_key=b"external-anchor-receipt-key-32-bytes",
+        expected_anchor_key_id="external-anchor-v1", checkpoint_envelope=checkpoint,
+        checkpoint_key=b"c" * 32, expected_checkpoint_key_id="validation-checkpoint-v1",
+    )
+    package = registry.export_recovery_delivery_validation_anchor_receipts(
+        package_key=b"package-export-key-material-32-bytes",
+        package_key_id="receipt-export-v1",
+    )
+    result = SQLiteInvitationRegistry.verify_recovery_delivery_validation_anchor_receipt_export(
+        package, receipt_keys={"external-anchor-v1": b"external-anchor-receipt-key-32-bytes"},
+        checkpoint_keys={"validation-checkpoint-v1": b"c" * 32},
+        package_key=b"package-export-key-material-32-bytes",
+        expected_package_key_id="receipt-export-v1",
+    )
+    assert result["verified"] is True
+    assert result["receipt_count"] == 1
+
+
+def test_validation_anchor_receipt_export_rejects_missing_keys_and_tampering(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    checkpoint = registry.sign_recovery_delivery_validation_checkpoint(
+        registry.create_recovery_delivery_validation_checkpoint(),
+        key=b"c" * 32, key_id="validation-checkpoint-v1"
+    )
+    receipt = _make_validation_anchor_receipt(registry, checkpoint)
+    registry.record_recovery_delivery_validation_anchor_receipt(
+        receipt, receipt_key=b"external-anchor-receipt-key-32-bytes",
+        expected_anchor_key_id="external-anchor-v1", checkpoint_envelope=checkpoint,
+        checkpoint_key=b"c" * 32, expected_checkpoint_key_id="validation-checkpoint-v1",
+    )
+    package = registry.export_recovery_delivery_validation_anchor_receipts(
+        package_key=b"package-export-key-material-32-bytes", package_key_id="receipt-export-v1",
+    )
+    verify_args = dict(
+        checkpoint_keys={"validation-checkpoint-v1": b"c" * 32},
+        package_key=b"package-export-key-material-32-bytes",
+        expected_package_key_id="receipt-export-v1",
+    )
+    with pytest.raises(ValueError, match="missing a required verification key"):
+        SQLiteInvitationRegistry.verify_recovery_delivery_validation_anchor_receipt_export(
+            package, receipt_keys={}, **verify_args
+        )
+    tampered = json.loads(json.dumps(package))
+    tampered["receipts"][0]["receipt"]["nonce"] = "changed"
+    with pytest.raises(ValueError, match="signature or digest"):
+        SQLiteInvitationRegistry.verify_recovery_delivery_validation_anchor_receipt_export(
+            tampered, receipt_keys={"external-anchor-v1": b"external-anchor-receipt-key-32-bytes"},
+            **verify_args
+        )
+
+
+def test_validation_anchor_receipt_export_rejects_invalid_package_signature(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    package = registry.export_recovery_delivery_validation_anchor_receipts(
+        package_key=b"package-export-key-material-32-bytes", package_key_id="receipt-export-v1",
+    )
+    package["package_signature"] = "0" * 64
+    with pytest.raises(ValueError, match="signature or digest"):
+        SQLiteInvitationRegistry.verify_recovery_delivery_validation_anchor_receipt_export(
+            package, receipt_keys={}, checkpoint_keys={},
+            package_key=b"package-export-key-material-32-bytes",
+            expected_package_key_id="receipt-export-v1",
+        )
