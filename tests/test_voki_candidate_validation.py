@@ -18,7 +18,7 @@ def make_glb(path: Path, *, omit_joint=None):
     for side, suffix in (("left","_L"),("right","_R")):
         for digit in ("thumb","index","middle","ring","pinky"):
             joints.append(len(nodes))
-            nodes.append({"name": f"{side}_{digit}{suffix}"})
+            nodes.append({"name": f"mixamorig:{side.title()}Hand{digit.title()}1"})
     # Pad to the minimum humanoid joint count without inventing extra semantic regions.
     while len(nodes)<40:
         joints.append(len(nodes))
