@@ -829,3 +829,10 @@ Added a bounded portable export for the complete signed decision-retention direc
 The detached verifier checks package shape, expected package-key identity, package digest and signature, each directive signature using caller-supplied actor-key mappings, per-actor sequence monotonicity, directive uniqueness, event-chain continuity, and the final head hash. A progression verifier validates both trusted and candidate exports, rejects rollback, and requires the candidate to preserve the complete trusted event prefix before accepting append-only extension. Export limits are bounded and reject truncation.
 
 This is offline integrity evidence under caller-trusted shared HMAC keys, not asymmetric non-repudiation or immutable external storage. It does not import or restore history, alter retention directives, purge evidence, or activate runtime authorization. Expiry remains an eligibility signal only; Runtime NO-GO and human approval boundaries are unchanged.
+
+### CONNECT-145 — Detached retention-status evaluation from portable evidence
+
+Added a read-only retention-status evaluator that consumes the CONNECT-144 portable retention export directly. It first verifies the package signature, package identity, every signed directive, actor sequence, and complete event hash chain using caller-supplied trust keys; only then does it evaluate one decision's status at a timezone-qualified caller-supplied instant.
+
+The evaluator applies only directives issued at or before the requested evaluation instant, preserving the signed ledger order. It reports unclassified, retained, legal-hold, or retention-expired status and explicitly reports that no destructive purge occurred. It does not need access to the originating SQLite database and does not mutate, import, restore, delete, or activate anything. Missing/invalid trust material or malformed timestamps fail closed. Runtime NO-GO and human approval boundaries remain unchanged.
+
