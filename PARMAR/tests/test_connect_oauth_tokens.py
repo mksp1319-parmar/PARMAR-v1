@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
+from PARMAR.connect.invitations import InvitationNotFound
 from PARMAR.connect.oauth import (
     OAuthClientRegistration,
     OAuthClientRegistry,
@@ -312,7 +313,7 @@ def test_consent_revocation_invalidates_unredeemed_authorization_code(registry, 
 
 def test_consent_revocation_is_owner_scoped_and_idempotent(registry):
     approved = approved_request(registry)
-    with pytest.raises(Exception):
+    with pytest.raises(InvitationNotFound):
         registry.revoke_consent(
             owner_id="attacker", request_id=approved.request_id, now=NOW + timedelta(seconds=1)
         )
