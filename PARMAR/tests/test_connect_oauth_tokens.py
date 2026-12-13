@@ -2591,6 +2591,28 @@ def test_connect_140_signed_trust_decisions_retain_allow_and_deny_outcomes(tmp_p
     assert retention_aware_replay["retention_policy_id"] == "parmar-decision-retention"
     assert retention_aware_replay["retention_policy_version"] == "1.0.0"
     assert len(retention_aware_replay["retention_policy_ruleset_sha256"]) == 64
+    verified_replay_policy = SQLiteInvitationRegistry.verify_consent_recovery_authority_delegation_verification_anchor_trust_decision_retention_policy_binding(
+        {"policy_id": retention_aware_replay["retention_policy_id"],
+         "policy_version": retention_aware_replay["retention_policy_version"],
+         "policy_ruleset_sha256": retention_aware_replay["retention_policy_ruleset_sha256"]},
+        expected_policy_id="parmar-decision-retention",
+        expected_policy_version="1.0.0")
+    assert verified_replay_policy["verified"] is True
+    with pytest.raises(ValueError, match="policy version is not supported"):
+        registry.replay_consent_recovery_authority_delegation_verification_anchor_trust_decision_with_portable_retention_evidence(
+            "decision-allow-1", decision_history_export=trusted_package,
+            retention_history_export=retention_trusted,
+            decision_keys={"offline-decision-authority": decision_key},
+            decision_history_package_key=package_key,
+            expected_decision_history_package_key_id="decision-history-package",
+            retention_actor_keys=retention_keys, retention_package_key=package_key,
+            expected_retention_package_key_id="retention-history-package",
+            as_of="2027-01-02T00:00:00+00:00",
+            trusted_initial_key_id="connect-140-anchor",
+            anchor_keys={"connect-140-anchor": anchor_key},
+            recovery_authority_keys={},
+            checkpoint_keys={"connect-140-checkpoint": checkpoint_key},
+            receipt_package_key=package_key, retention_policy_version="99.0.0")
     altered_decision_package = dict(trusted_package)
     altered_decision_package["head_hash"] = "f" * 64
     with pytest.raises(ValueError, match="package signature or digest is invalid"):
