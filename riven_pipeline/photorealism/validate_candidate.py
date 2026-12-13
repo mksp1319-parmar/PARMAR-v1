@@ -51,14 +51,25 @@ def inspect(path: Path):
     meshes=doc.get("meshes",[]); accessors=doc.get("accessors",[])
     names=set()
     vertices=triangles=0
+    bounds_min=[float('inf')]*3; bounds_max=[float('-inf')]*3; bounds_sources=0
     for mesh in meshes:
         names.update(mesh.get("extras",{}).get("targetNames",[]))
         for prim in mesh.get("primitives",[]):
             pos=prim.get("attributes",{}).get("POSITION")
-            if pos is not None: vertices=max(vertices,accessors[pos].get("count",0))
+            if pos is not None:
+                accessor=accessors[pos]
+                vertices=max(vertices,accessor.get("count",0))
+                amin,amax=accessor.get("min"),accessor.get("max")
+                if isinstance(amin,list) and isinstance(amax,list) and len(amin)>=3 and len(amax)>=3:
+                    bounds_sources+=1
+                    for axis in range(3):
+                        bounds_min[axis]=min(bounds_min[axis],float(amin[axis]))
+                        bounds_max[axis]=max(bounds_max[axis],float(amax[axis]))
             idx=prim.get("indices")
             if idx is not None: triangles += accessors[idx].get("count",0)//3
             elif pos is not None: triangles += accessors[pos].get("count",0)//3
+    geometry_extents=[bounds_max[i]-bounds_min[i] for i in range(3)] if bounds_sources else []
+    sorted_extents=sorted(geometry_extents,reverse=True)
     skins=doc.get("skins",[])
     joints=max((len(s.get("joints",[])) for s in skins),default=0)
     nodes=doc.get("nodes",[])
@@ -95,6 +106,10 @@ def inspect(path: Path):
     missing_expressions=sorted(EXPRESSIONS-names)
     errors=[]
     if not meshes: errors.append("No mesh exported")
+    if not bounds_sources:
+        errors.append("Mesh POSITION accessors lack 3D min/max bounds; full-body geometry cannot be checked")
+    elif len(sorted_extents)!=3 or sorted_extents[0]<1.2 or sorted_extents[1]<0.15 or sorted_extents[2]<0.05:
+        errors.append("Mesh bounds are degenerate or too small for a full-body human candidate")
     if joints<40: errors.append(f"Expected humanoid rig with >=40 joints; found {joints}")
     if missing_body_regions: errors.append("Full-body rig missing semantic regions: "+", ".join(missing_body_regions))
     if missing_finger_regions: errors.append("Hand rig missing named digit chains: "+", ".join(missing_finger_regions))
@@ -103,7 +118,7 @@ def inspect(path: Path):
     if missing_visemes: errors.append("Missing speech blend shapes: "+", ".join(missing_visemes))
     if missing_expressions: errors.append("Missing core expression blend shapes: "+", ".join(missing_expressions))
     if not {"idle","walk","run"}.issubset(normalized_animations): errors.append("Expected idle, walk and run animation clips")
-    return {"file":str(path),"bytes":size,"mesh_count":len(meshes),"vertex_count":vertices,"triangle_count":triangles,
+    return {"file":str(path),"bytes":size,"mesh_count":len(meshes),"vertex_count":vertices,"triangle_count":triangles,"geometry_bounds_min":bounds_min if bounds_sources else None,\n      "geometry_bounds_max":bounds_max if bounds_sources else None,"geometry_axis_extents":geometry_extents,
       "joint_count":joints,"joint_names":joint_names,"full_body_rig_regions":found_regions,
       "missing_full_body_rig_regions":missing_body_regions,"finger_joint_regions":finger_regions,
       "missing_finger_joint_regions":missing_finger_regions,"embedded_image_count":images,"morph_target_count":len(names),
