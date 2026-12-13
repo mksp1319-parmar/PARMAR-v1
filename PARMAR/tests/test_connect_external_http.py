@@ -532,17 +532,29 @@ def test_external_redemption_rejects_untrusted_identity_and_does_not_consume_inv
 
 
 @pytest.mark.parametrize("payload", [
-    b"{\"invitation_id\":\"x\",\"invitation_id\":\"y\",\"invitation_token\":\"x\",\"requested_scopes\":[\"connect.tools.read\"]}",
-    b"{\"invitation_id\":\"x\",\"invitation_token\":\"x\",\"requested_scopes\":[\"connect.tools.read\"],\"client_id\":\"spoof\"}",
-    b"{\"invitation_id\":\"x\",\"invitation_token\":\"x\",\"requested_scopes\":[\"connect.tools.read\",\"connect.tools.read\"]}",
+    b'{"invitation_id":"x","invitation_id":"y","invitation_token":"x","requested_scopes":["connect.tools.read"]}',
+    b'{"invitation_id":"x","invitation_token":"x","requested_scopes":["connect.tools.read"],"client_id":"spoof"}',
+    b'{"invitation_id":"x","invitation_token":"x","requested_scopes":["connect.tools.read","connect.tools.read"]}',
 ])
-def test_external_redemption_rejects_duplicate_unknown_or_duplicate_scope_fields(adapter, payload):
-    response = adapter.handle(
+def test_external_redemption_rejects_duplicate_unknown_or_duplicate_scope_fields(tmp_path, payload):
+    registry = SQLiteInvitationRegistry(tmp_path / "redemption-invalid-payload.sqlite3")
+    adapter_with_redemption = ConnectExternalHTTPAdapter(
+        discovery=OAuthDiscovery(issuer=ISSUER, resource=RESOURCE, clients=CLIENTS),
+        token_handler=OAuthTokenHTTPHandler(endpoint=OAuthTokenEndpoint(
+            registry=registry, clients=CLIENTS, issuer=ISSUER, resource=RESOURCE
+        )),
+        mcp_transport=StreamableHTTPTransport(),
+        redemption_registry=registry,
+        client_identity_resolver=lambda _connection: (_ for _ in ()).throw(
+            AssertionError("identity must not be resolved for malformed payloads")
+        ),
+    )
+    response = adapter_with_redemption.handle(
         "POST", "/api/connect/redemptions", payload,
         {"Content-Type": "application/json", "Content-Length": str(len(payload))},
+        connection_context=object(),
     )
-    assert response is not None and response.status == 503
-    # Unconfigured redemption fails closed before parsing or trusting client claims.
+    assert response is not None and response.status == 400
 
 
 def test_external_redemption_rejects_wrong_content_type_when_configured(tmp_path):
