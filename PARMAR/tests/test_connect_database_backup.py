@@ -1830,3 +1830,78 @@ def test_validation_anchor_receipt_export_rejects_invalid_package_signature(tmp_
             package_key=b"package-export-key-material-32-bytes",
             expected_package_key_id="receipt-export-v1",
         )
+
+
+def test_validation_anchor_receipt_export_progression_accepts_exact_extension(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    checkpoint = registry.sign_recovery_delivery_validation_checkpoint(
+        registry.create_recovery_delivery_validation_checkpoint(),
+        key=b"c" * 32, key_id="validation-checkpoint-v1"
+    )
+    first = _make_validation_anchor_receipt(registry, checkpoint)
+    common = dict(
+        receipt_key=b"external-anchor-receipt-key-32-bytes",
+        expected_anchor_key_id="external-anchor-v1", checkpoint_envelope=checkpoint,
+        checkpoint_key=b"c" * 32, expected_checkpoint_key_id="validation-checkpoint-v1",
+    )
+    registry.record_recovery_delivery_validation_anchor_receipt(first, **common)
+    package_args = dict(package_key=b"package-export-key-material-32-bytes",
+                        package_key_id="receipt-export-v1")
+    trusted = registry.export_recovery_delivery_validation_anchor_receipts(**package_args)
+    second = _make_validation_anchor_receipt(
+        registry, checkpoint, sequence=2, receipt_id="anchor-r2", nonce="nonce-r2"
+    )
+    registry.record_recovery_delivery_validation_anchor_receipt(second, **common)
+    candidate = registry.export_recovery_delivery_validation_anchor_receipts(**package_args)
+    result = SQLiteInvitationRegistry.verify_recovery_delivery_validation_anchor_receipt_export_progression(
+        trusted, candidate,
+        receipt_keys={"external-anchor-v1": b"external-anchor-receipt-key-32-bytes"},
+        checkpoint_keys={"validation-checkpoint-v1": b"c" * 32},
+        package_key=package_args["package_key"], expected_package_key_id="receipt-export-v1",
+    )
+    assert result["verified"] is True
+    assert result["advanced"] is True
+    assert result["trusted_receipt_count"] == 1
+    assert result["candidate_receipt_count"] == 2
+
+
+def test_validation_anchor_receipt_export_progression_rejects_rollback_and_fork(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    checkpoint = registry.sign_recovery_delivery_validation_checkpoint(
+        registry.create_recovery_delivery_validation_checkpoint(),
+        key=b"c" * 32, key_id="validation-checkpoint-v1"
+    )
+    common = dict(
+        receipt_key=b"external-anchor-receipt-key-32-bytes",
+        expected_anchor_key_id="external-anchor-v1", checkpoint_envelope=checkpoint,
+        checkpoint_key=b"c" * 32, expected_checkpoint_key_id="validation-checkpoint-v1",
+    )
+    registry.record_recovery_delivery_validation_anchor_receipt(
+        _make_validation_anchor_receipt(registry, checkpoint), **common
+    )
+    args = dict(package_key=b"package-export-key-material-32-bytes", package_key_id="receipt-export-v1")
+    trusted = registry.export_recovery_delivery_validation_anchor_receipts(**args)
+    registry.record_recovery_delivery_validation_anchor_receipt(
+        _make_validation_anchor_receipt(registry, checkpoint, sequence=2, receipt_id="anchor-r2", nonce="nonce-r2"),
+        **common
+    )
+    candidate = registry.export_recovery_delivery_validation_anchor_receipts(**args)
+    verify = dict(
+        receipt_keys={"external-anchor-v1": b"external-anchor-receipt-key-32-bytes"},
+        checkpoint_keys={"validation-checkpoint-v1": b"c" * 32},
+        package_key=args["package_key"], expected_package_key_id="receipt-export-v1",
+    )
+    with pytest.raises(ValueError, match="rollback"):
+        SQLiteInvitationRegistry.verify_recovery_delivery_validation_anchor_receipt_export_progression(
+            candidate, trusted, **verify
+        )
+    fork = json.loads(json.dumps(candidate))
+    fork["receipts"][0]["event"]["nonce"] = "forked"
+    payload = {key: fork[key] for key in ("format", "receipts")}
+    canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False).encode("ascii")
+    fork["package_sha256"] = hashlib.sha256(canonical).hexdigest()
+    fork["package_signature"] = hmac.new(args["package_key"], canonical, hashlib.sha256).hexdigest()
+    with pytest.raises(ValueError, match="chain mismatch|trusted-prefix"):
+        SQLiteInvitationRegistry.verify_recovery_delivery_validation_anchor_receipt_export_progression(
+            trusted, fork, **verify
+        )
