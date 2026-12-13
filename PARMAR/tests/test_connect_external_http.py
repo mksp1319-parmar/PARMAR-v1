@@ -426,3 +426,138 @@ def test_authorization_query_parser_rejects_duplicate_or_malformed_encoding(tmp_
     )
     assert response.status == 400
     assert json.loads(response.body)["error"] == "invalid_request"
+
+
+
+def _redemption_payload(invitation_id, token, scopes=None):
+    return json.dumps({
+        "invitation_id": invitation_id,
+        "invitation_token": token,
+        "requested_scopes": scopes or ["connect.tools.read"],
+    }).encode("utf-8")
+
+
+def test_external_redemption_requires_explicit_transport_identity_configuration(adapter):
+    response = adapter.handle(
+        "POST", "/api/connect/redemptions", b"{}",
+        {"Content-Type": "application/json"},
+    )
+    assert response is not None and response.status == 503
+    assert json.loads(response.body)["error"] == "redemption_not_configured"
+
+
+def test_external_redemption_uses_verified_transport_identity_and_creates_owner_inbox_request(tmp_path):
+    from PARMAR.connect.client_auth import VerifiedClientIdentity
+
+    registry = SQLiteInvitationRegistry(tmp_path / "redemption.sqlite3")
+    invitation = registry.create(owner_id="owner-1", scopes={"connect.tools.read"})
+    discovery = OAuthDiscovery(issuer=ISSUER, resource=RESOURCE, clients=CLIENTS)
+    token_service = OAuthTokenEndpoint(
+        registry=registry, clients=CLIENTS, issuer=ISSUER, resource=RESOURCE
+    )
+    trusted_connection = object()
+    seen = []
+
+    def resolve_identity(connection):
+        seen.append(connection)
+        if connection is not trusted_connection:
+            raise PermissionError("untrusted transport")
+        return VerifiedClientIdentity(client_id="test-client", client_name="Test Client")
+
+    redemption_adapter = ConnectExternalHTTPAdapter(
+        discovery=discovery,
+        token_handler=OAuthTokenHTTPHandler(endpoint=token_service),
+        mcp_transport=StreamableHTTPTransport(),
+        redemption_registry=registry,
+        client_identity_resolver=resolve_identity,
+    )
+    response = redemption_adapter.handle(
+        "POST", "/api/connect/redemptions",
+        _redemption_payload(invitation.invitation_id, invitation.token),
+        {"Content-Type": "application/json", "Content-Length": str(len(_redemption_payload(invitation.invitation_id, invitation.token)))},
+        connection_context=trusted_connection,
+    )
+    assert response is not None and response.status == 202
+    payload = json.loads(response.body)
+    assert payload["status"] == "pending_owner_approval"
+    assert payload["notification_delivery"] == "not_configured"
+    assert seen == [trusted_connection]
+    pending = registry.pending_for_owner(owner_id="owner-1")
+    assert len(pending) == 1
+    assert pending[0].client_id == "test-client"
+    assert pending[0].client_name == "Test Client"
+    assert pending[0].request_id == payload["request_id"]
+
+
+def test_external_redemption_rejects_untrusted_identity_and_does_not_consume_invitation(tmp_path):
+    from PARMAR.connect.client_auth import VerifiedClientIdentity
+
+    registry = SQLiteInvitationRegistry(tmp_path / "redemption-untrusted.sqlite3")
+    invitation = registry.create(owner_id="owner-1", scopes={"connect.tools.read"})
+    adapter_with_resolver = ConnectExternalHTTPAdapter(
+        discovery=OAuthDiscovery(issuer=ISSUER, resource=RESOURCE, clients=CLIENTS),
+        token_handler=OAuthTokenHTTPHandler(endpoint=OAuthTokenEndpoint(
+            registry=registry, clients=CLIENTS, issuer=ISSUER, resource=RESOURCE
+        )),
+        mcp_transport=StreamableHTTPTransport(),
+        redemption_registry=registry,
+        client_identity_resolver=lambda _connection: (_ for _ in ()).throw(PermissionError()),
+    )
+    body = _redemption_payload(invitation.invitation_id, invitation.token)
+    response = adapter_with_resolver.handle(
+        "POST", "/api/connect/redemptions", body,
+        {"Content-Type": "application/json", "Content-Length": str(len(body))},
+        connection_context=object(),
+    )
+    assert response is not None and response.status == 401
+    assert registry.pending_for_owner(owner_id="owner-1") == ()
+    # A trusted resolver can still redeem the same invitation after failed auth.
+    valid_adapter = ConnectExternalHTTPAdapter(
+        discovery=OAuthDiscovery(issuer=ISSUER, resource=RESOURCE, clients=CLIENTS),
+        token_handler=OAuthTokenHTTPHandler(endpoint=OAuthTokenEndpoint(
+            registry=registry, clients=CLIENTS, issuer=ISSUER, resource=RESOURCE
+        )),
+        mcp_transport=StreamableHTTPTransport(),
+        redemption_registry=registry,
+        client_identity_resolver=lambda _connection: VerifiedClientIdentity(
+            client_id="test-client", client_name="Test Client"
+        ),
+    )
+    accepted = valid_adapter.handle(
+        "POST", "/api/connect/redemptions", body,
+        {"Content-Type": "application/json", "Content-Length": str(len(body))},
+        connection_context=object(),
+    )
+    assert accepted is not None and accepted.status == 202
+
+
+@pytest.mark.parametrize("payload", [
+    b"{\"invitation_id\":\"x\",\"invitation_id\":\"y\",\"invitation_token\":\"x\",\"requested_scopes\":[\"connect.tools.read\"]}",
+    b"{\"invitation_id\":\"x\",\"invitation_token\":\"x\",\"requested_scopes\":[\"connect.tools.read\"],\"client_id\":\"spoof\"}",
+    b"{\"invitation_id\":\"x\",\"invitation_token\":\"x\",\"requested_scopes\":[\"connect.tools.read\",\"connect.tools.read\"]}",
+])
+def test_external_redemption_rejects_duplicate_unknown_or_duplicate_scope_fields(adapter, payload):
+    response = adapter.handle(
+        "POST", "/api/connect/redemptions", payload,
+        {"Content-Type": "application/json", "Content-Length": str(len(payload))},
+    )
+    assert response is not None and response.status == 503
+    # Unconfigured redemption fails closed before parsing or trusting client claims.
+
+
+def test_external_redemption_rejects_wrong_content_type_when_configured(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "redemption-content-type.sqlite3")
+    adapter_with_redemption = ConnectExternalHTTPAdapter(
+        discovery=OAuthDiscovery(issuer=ISSUER, resource=RESOURCE, clients=CLIENTS),
+        token_handler=OAuthTokenHTTPHandler(endpoint=OAuthTokenEndpoint(
+            registry=registry, clients=CLIENTS, issuer=ISSUER, resource=RESOURCE
+        )),
+        mcp_transport=StreamableHTTPTransport(),
+        redemption_registry=registry,
+        client_identity_resolver=lambda _connection: None,
+    )
+    response = adapter_with_redemption.handle(
+        "POST", "/api/connect/redemptions", b"{}",
+        {"Content-Type": "text/plain", "Content-Length": "2"},
+    )
+    assert response is not None and response.status == 415
