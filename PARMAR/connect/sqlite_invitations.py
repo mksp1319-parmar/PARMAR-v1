@@ -6736,7 +6736,7 @@ class SQLiteInvitationRegistry(InvitationRegistry):
             expected_package_key_id=expected_decision_history_package_key_id)
         decision_records = decision_history_export["records"]
         selected = [item for item in decision_records
-                    if item["decision"]["get"]("decision_id") == safe_id]
+                    if item["decision"].get("decision_id") == safe_id]
         if len(selected) != 1:
             raise ValueError("CONNECT retention-aware replay requires exactly one signed decision record.")
         known_decisions = {item["decision"]["get"]("decision_id") for item in decision_records}
@@ -6744,7 +6744,7 @@ class SQLiteInvitationRegistry(InvitationRegistry):
             retention_history_export, actor_keys=retention_actor_keys,
             package_key=retention_package_key,
             expected_package_key_id=expected_retention_package_key_id)
-        if any(item["event"]["get"]("decision_id") not in known_decisions
+        if any(item["event"].get("decision_id") not in known_decisions
                for item in retention_history_export["events"]):
             raise ValueError("CONNECT retention evidence references a decision absent from signed decision history.")
         with self._connect() as db:
