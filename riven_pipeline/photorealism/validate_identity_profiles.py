@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
-"""Validate VOKKI fictional identity briefs against the existing generator configs."""
+"""Validate all 13 independent, role-free VOKKI fictional identity briefs."""
 from __future__ import annotations
 import argparse, json
 from pathlib import Path
 
-EXPECTED = {"RIVEN", "NYRA", "ALTHEA"}
+EXPECTED = {
+    "RIVEN", "NYRA", "ALTHEA", "JAVIAN", "NIKUSH", "AVIKA", "SPARK",
+    "ARVIAN", "ELARA", "PRAM", "SIENA", "NEXRA", "KIARA",
+}
 DISTINCT_FIELDS = ("eyes", "hair")
 
 def validate(root: Path) -> dict:
-    profile_path = root / "identity_profiles.json"
-    profiles = json.loads(profile_path.read_text(encoding="utf-8"))
+    profiles = json.loads((root / "identity_profiles.json").read_text(encoding="utf-8"))
     characters = profiles.get("characters", {})
     errors = []
     if set(characters) != EXPECTED:
@@ -18,6 +20,9 @@ def validate(root: Path) -> dict:
     results = []
     for name in sorted(EXPECTED & set(characters)):
         spec = characters[name]
+        forbidden = {"role", "designation", "rank", "authority", "permanent_role"} & set(spec)
+        if forbidden:
+            errors.append(f"{name}: fixed-role fields are forbidden: {sorted(forbidden)}")
         config_path = root / "characters" / f"{name.lower()}.json"
         if not config_path.is_file():
             errors.append(f"{name}: generator config missing: {config_path}")
@@ -35,17 +40,30 @@ def validate(root: Path) -> dict:
                 errors.append(f"{name}: {field} duplicates {seen[field][value]}")
             else:
                 seen[field][value] = name
-        for field in ("face_design", "skin", "body", "wardrobe", "signature"):
+        required = ("face_design", "eyes", "hair", "skin", "body", "wardrobe", "signature")
+        for field in required:
             if not str(spec.get(field, "")).strip():
                 errors.append(f"{name}: missing identity brief field '{field}'")
-        results.append({"character": name, "seed": spec.get("seed"),
-                        "generator_config": str(config_path),
-                        "identity_brief_complete": all(str(spec.get(k, "")).strip()
-                            for k in ("face_design", "eyes", "hair", "skin", "body", "wardrobe", "signature"))})
-    return {"status": "PASS" if not errors else "FAIL",
-            "quality_target": profiles.get("quality_target"),
-            "character_count": len(results), "characters": results, "errors": errors,
-            "note": "Identity brief validation only; it does not validate rendered visual realism."}
+        if config.get("rig") != "game" or not config.get("animations"):
+            errors.append(f"{name}: humanoid rig and animation generation must be enabled")
+        if not config.get("faceShapes") or not config.get("speechShapes") or not config.get("faceBones"):
+            errors.append(f"{name}: facial and speech deformation features must be enabled")
+        results.append({
+            "character": name,
+            "seed": spec.get("seed"),
+            "generator_config": str(config_path),
+            "identity_brief_complete": all(str(spec.get(k, "")).strip() for k in required),
+            "fixed_role": False,
+        })
+    return {
+        "status": "PASS" if not errors else "FAIL",
+        "quality_target": profiles.get("quality_target"),
+        "character_count": len(results),
+        "expected_character_count": len(EXPECTED),
+        "characters": results,
+        "errors": errors,
+        "note": "Identity/config consistency only; it does not validate rendered realism, full-body geometry, rig deformation or live runtime behavior.",
+    }
 
 def main():
     parser = argparse.ArgumentParser()
