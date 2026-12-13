@@ -1792,3 +1792,68 @@ def test_consent_delegation_evidence_progression_rejects_rollback_and_accepts_re
     assert result["valid"] is True
     with pytest.raises(ValueError, match="rollback or fork"):
         SQLiteInvitationRegistry.verify_consent_recovery_authority_delegation_evidence_progression(new, old, **kwargs)
+
+
+def test_consent_delegation_checkpoint_binds_verified_evidence_and_external_key():
+    root, delegate, package_key, checkpoint_key = b"U"*32, b"V"*32, b"W"*32, b"X"*32
+    cert = SQLiteInvitationRegistry.create_consent_recovery_authority_delegation(
+        issuer_authority_id="root-checkpoint", issuer_key_id="root-checkpoint-v1",
+        delegate_authority_id="delegate-checkpoint", delegate_key_id="delegate-checkpoint-v1",
+        authority_ids=["authority-checkpoint"], min_sequence=1, max_sequence=18,
+        can_delegate=False, issued_at="2026-12-13T04:00:00+00:00",
+        issuer_key=root, delegate_key=delegate,
+    )
+    package = SQLiteInvitationRegistry.create_consent_recovery_authority_delegation_evidence_export(
+        delegations=[{"certificate": cert, "issuer_key": root, "delegate_key": delegate}],
+        package_key_id="checkpoint-package-v1", package_key=package_key)
+    trust = dict(trusted_roots={"root-checkpoint": root},
+                 authority_keys={"root-checkpoint-v1": root, "delegate-checkpoint-v1": delegate},
+                 package_key=package_key, expected_package_key_id="checkpoint-package-v1")
+    checkpoint = SQLiteInvitationRegistry.create_consent_recovery_authority_delegation_checkpoint(
+        package, **trust, checkpoint_key_id="external-anchor-v1", checkpoint_key=checkpoint_key)
+    verified = SQLiteInvitationRegistry.verify_consent_recovery_authority_delegation_checkpoint(
+        package, checkpoint, **trust, checkpoint_key=checkpoint_key,
+        expected_checkpoint_key_id="external-anchor-v1")
+    assert verified["valid"] is True
+    tampered = dict(checkpoint)
+    tampered["revocation_count"] = 1
+    with pytest.raises(ValueError, match="binding or signature"):
+        SQLiteInvitationRegistry.verify_consent_recovery_authority_delegation_checkpoint(
+            package, tampered, **trust, checkpoint_key=checkpoint_key,
+            expected_checkpoint_key_id="external-anchor-v1")
+
+
+def test_consent_delegation_checkpoint_progression_rejects_rollback_and_accepts_append():
+    root, delegate, package_key, checkpoint_key = b"Y"*32, b"Z"*32, b"a"*32, b"b"*32
+    cert = SQLiteInvitationRegistry.create_consent_recovery_authority_delegation(
+        issuer_authority_id="root-cp-progress", issuer_key_id="root-cp-progress-v1",
+        delegate_authority_id="delegate-cp-progress", delegate_key_id="delegate-cp-progress-v1",
+        authority_ids=["authority-cp-progress"], min_sequence=1, max_sequence=20,
+        can_delegate=False, issued_at="2026-12-13T04:01:00+00:00",
+        issuer_key=root, delegate_key=delegate)
+    entry={"certificate":cert,"issuer_key":root,"delegate_key":delegate}
+    revoke=SQLiteInvitationRegistry.create_consent_recovery_authority_delegation_revocation(
+        issuer_authority_id="root-cp-progress", issuer_key_id="root-cp-progress-v1",
+        delegate_authority_id="delegate-cp-progress", delegate_key_id="delegate-cp-progress-v1",
+        effective_sequence=10, issued_at="2026-12-13T04:02:00+00:00",
+        reason_code="key_compromise", issuer_key=root)
+    old=SQLiteInvitationRegistry.create_consent_recovery_authority_delegation_evidence_export(
+        delegations=[entry],package_key_id="cp-progress-v1",package_key=package_key)
+    new=SQLiteInvitationRegistry.create_consent_recovery_authority_delegation_evidence_export(
+        delegations=[entry],revocations=[{"certificate":revoke,"issuer_key":root}],
+        package_key_id="cp-progress-v1",package_key=package_key)
+    trust=dict(trusted_roots={"root-cp-progress":root},
+               authority_keys={"root-cp-progress-v1":root,"delegate-cp-progress-v1":delegate},
+               package_key=package_key,expected_package_key_id="cp-progress-v1")
+    def cp(pkg):
+        return SQLiteInvitationRegistry.create_consent_recovery_authority_delegation_checkpoint(
+            pkg,**trust,checkpoint_key_id="independent-cp-v1",checkpoint_key=checkpoint_key)
+    old_cp,new_cp=cp(old),cp(new)
+    result=SQLiteInvitationRegistry.verify_consent_recovery_authority_delegation_checkpoint_progression(
+        old,new,old_cp,new_cp,**trust,checkpoint_key=checkpoint_key,
+        expected_checkpoint_key_id="independent-cp-v1")
+    assert result["valid"] is True and result["advanced"] is True
+    with pytest.raises(ValueError,match="rollback or fork|rollback"):
+        SQLiteInvitationRegistry.verify_consent_recovery_authority_delegation_checkpoint_progression(
+            new,old,new_cp,old_cp,**trust,checkpoint_key=checkpoint_key,
+            expected_checkpoint_key_id="independent-cp-v1")
