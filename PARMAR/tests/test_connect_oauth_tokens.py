@@ -827,3 +827,20 @@ def test_consent_anchor_receipt_export_progression_requires_exact_prefix(registr
             candidate, trusted, receipt_keys=keys["receipt_keys"], checkpoint_keys=keys["checkpoint_keys"],
             package_key=keys["package_key"], expected_package_key_id=keys["package_key_id"],
         )
+
+
+def test_consent_anchor_receipt_export_supports_empty_history_and_fails_closed_on_missing_key(registry):
+    package_key = b"p" * 32
+    package = registry.export_consent_revocation_anchor_receipts(
+        receipt_keys={}, checkpoint_keys={}, package_key=package_key,
+        package_key_id="empty-export-key",
+    )
+    assert SQLiteInvitationRegistry.verify_consent_revocation_anchor_receipt_export(
+        package, receipt_keys={}, checkpoint_keys={}, package_key=package_key,
+        expected_package_key_id="empty-export-key",
+    )["receipt_count"] == 0
+    with pytest.raises(ValueError):
+        SQLiteInvitationRegistry.verify_consent_revocation_anchor_receipt_export(
+            package, receipt_keys={}, checkpoint_keys={}, package_key=package_key,
+            expected_package_key_id="different-export-key",
+        )
