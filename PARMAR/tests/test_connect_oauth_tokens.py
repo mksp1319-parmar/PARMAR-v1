@@ -1217,3 +1217,46 @@ def test_consent_receipt_recovery_accepts_sequential_rotation_then_recovery(regi
     assert result["verified"] is True
     assert result["verified_rotation_count"] == 1
     assert result["verified_recovery_count"] == 1
+
+
+def test_consent_receipt_recovery_rejects_conflicting_same_sequence_cutovers(registry):
+    keys = _consent_receipt_export_fixture(registry, suffix="same-cutover")
+    package = registry.export_consent_revocation_anchor_receipts(
+        receipt_keys=keys["receipt_keys"], checkpoint_keys=keys["checkpoint_keys"],
+        package_key=keys["package_key"], package_key_id=keys["package_key_id"],
+    )
+    first_key = keys["receipt_keys"]["independent-anchor-key"]
+    intermediate_key = b"m" * 32
+    replacement_key = b"n" * 32
+    authority = b"o" * 32
+    rotation = SQLiteInvitationRegistry.create_recovery_delivery_anchor_key_rotation(
+        anchor_id="consent-anchor", old_key_id="independent-anchor-key",
+        new_key_id="intermediate-key", effective_sequence=2,
+        issued_at="2026-12-13T00:05:00+00:00",
+        old_key=first_key, new_key=intermediate_key,
+    )
+    revocation = SQLiteInvitationRegistry.create_recovery_delivery_anchor_key_revocation(
+        anchor_id="consent-anchor", revoked_key_id="independent-anchor-key",
+        effective_sequence=2, issued_at="2026-12-13T00:05:00+00:00",
+        reason_code="compromised", authority_key_id="authority-1",
+        recovery_authority_key=authority,
+    )
+    recovery = SQLiteInvitationRegistry.create_recovery_delivery_anchor_key_recovery(
+        anchor_id="consent-anchor", revoked_key_id="independent-anchor-key",
+        replacement_key_id="recovered-key", effective_sequence=2,
+        issued_at="2026-12-13T00:05:00+00:00", reason_code="compromised",
+        authority_key_id="authority-1", recovery_authority_key=authority,
+        replacement_key=replacement_key,
+    )
+    with pytest.raises(ValueError, match="increase strictly"):
+        SQLiteInvitationRegistry.verify_consent_revocation_anchor_receipt_export_with_recovery_history(
+            package, anchor_id="consent-anchor", initial_key_id="independent-anchor-key",
+            initial_key=first_key,
+            rotations=[{"rotation": rotation, "old_key": first_key, "new_key": intermediate_key}],
+            revocations=[{"certificate": revocation, "authority_key": authority}],
+            recoveries=[{"certificate": recovery, "authority_key": authority,
+                         "replacement_key": replacement_key}],
+            recovery_authority_keys={"authority-1": authority},
+            checkpoint_keys=keys["checkpoint_keys"], package_key=keys["package_key"],
+            expected_package_key_id=keys["package_key_id"],
+        )
