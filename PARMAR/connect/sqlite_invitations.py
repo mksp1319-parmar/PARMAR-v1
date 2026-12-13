@@ -293,6 +293,11 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                 CREATE INDEX IF NOT EXISTS idx_connect_oauth_refresh_digest
                     ON connect_oauth_refresh_tokens(token_digest, status);
             """)
+            receipt_columns = {row["name"] for row in db.execute("PRAGMA table_info(connect_recovery_delivery_validation_anchor_receipts)").fetchall()}
+            if "receipt_json" not in receipt_columns:
+                db.execute("ALTER TABLE connect_recovery_delivery_validation_anchor_receipts ADD COLUMN receipt_json TEXT")
+            if "checkpoint_envelope_json" not in receipt_columns:
+                db.execute("ALTER TABLE connect_recovery_delivery_validation_anchor_receipts ADD COLUMN checkpoint_envelope_json TEXT")
 
     @staticmethod
     def _append_backup_key_event(
@@ -2567,11 +2572,14 @@ class SQLiteInvitationRegistry(InvitationRegistry):
             db.execute(
                 """INSERT INTO connect_recovery_delivery_validation_anchor_receipts
                    (receipt_id, nonce, anchor_key_id, anchor_sequence, checkpoint_sha256,
-                    checkpoint_head_hash, checkpoint_report_count, issued_at, previous_hash, event_hash)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    checkpoint_head_hash, checkpoint_report_count, issued_at, previous_hash,
+                    event_hash, receipt_json, checkpoint_envelope_json)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (receipt_id, nonce, safe_anchor_id, sequence, checkpoint_digest,
                  checkpoint["head_hash"], checkpoint["report_count"], issued_at,
-                 previous_hash, event_hash),
+                 previous_hash, event_hash,
+                 json.dumps(receipt, sort_keys=True, separators=(",", ":"), ensure_ascii=True),
+                 json.dumps(checkpoint_envelope, sort_keys=True, separators=(",", ":"), ensure_ascii=True)),
             )
             db.commit()
         return {**event_fields, "event_hash": event_hash, "verified": True}
