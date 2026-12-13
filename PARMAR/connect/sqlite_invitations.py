@@ -2728,3 +2728,33 @@ class SQLiteInvitationRegistry(InvitationRegistry):
         return {"verified": True, "receipt_count": len(package["receipts"]),
                 "head_hash": previous_hash, "package_sha256": digest}
 
+    @classmethod
+    def verify_recovery_delivery_validation_anchor_receipt_export_progression(
+        cls, trusted_package, candidate_package, *, receipt_keys, checkpoint_keys,
+        package_key, expected_package_key_id,
+    ):
+        """Verify that a candidate portable receipt export extends an exact trusted prefix."""
+        trusted = cls.verify_recovery_delivery_validation_anchor_receipt_export(
+            trusted_package, receipt_keys=receipt_keys, checkpoint_keys=checkpoint_keys,
+            package_key=package_key, expected_package_key_id=expected_package_key_id,
+        )
+        candidate = cls.verify_recovery_delivery_validation_anchor_receipt_export(
+            candidate_package, receipt_keys=receipt_keys, checkpoint_keys=checkpoint_keys,
+            package_key=package_key, expected_package_key_id=expected_package_key_id,
+        )
+        trusted_entries = trusted_package["receipts"]
+        candidate_entries = candidate_package["receipts"]
+        if len(candidate_entries) < len(trusted_entries):
+            raise ValueError("CONNECT portable anchor receipt export rollback detected.")
+        for index, trusted_entry in enumerate(trusted_entries):
+            if candidate_entries[index]["event"] != trusted_entry["event"]:
+                raise ValueError("CONNECT portable anchor receipt export trusted-prefix mismatch or fork detected.")
+        return {
+            "verified": True,
+            "trusted_receipt_count": trusted["receipt_count"],
+            "candidate_receipt_count": candidate["receipt_count"],
+            "advanced": candidate["receipt_count"] > trusted["receipt_count"],
+            "trusted_prefix_head_hash": trusted["head_hash"],
+            "candidate_head_hash": candidate["head_hash"],
+            "candidate_package_sha256": candidate["package_sha256"],
+        }
