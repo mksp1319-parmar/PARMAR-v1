@@ -244,6 +244,43 @@ def test_consent_revocation_route_is_owner_scoped(registry):
     assert len(registry.approved_for_owner(owner_id="owner-1")) == 1
 
 
+def test_owner_can_read_own_consent_revocation_audit(registry):
+    created = registry.create(owner_id="owner-1", scopes={"connect.tools.read"})
+    pending = registry.submit_request(
+        invitation_token=created.token,
+        client_id="verified-client-1",
+        client_name="Compatible AI Client",
+        requested_scopes={"connect.tools.read"},
+    )
+    approved = registry.decide(
+        owner_id="owner-1", request_id=pending.request_id,
+        decision="accept", approved_scopes={"connect.tools.read"},
+    )
+    registry.revoke_consent(
+        owner_id="owner-1", request_id=approved.request_id,
+        reason_code="owner_withdrawn",
+    )
+    request = FakeRequest()
+    assert handle_connect_get(
+        request, path="/api/connect/consent-revocations",
+        context=context(), registry=registry,
+    )
+    assert request.status == 200
+    events = decode(request)["revocations"]
+    assert len(events) == 1
+    assert events[0]["owner_id"] == "owner-1"
+    assert events[0]["request_id"] == approved.request_id
+    assert events[0]["reason_code"] == "owner_withdrawn"
+
+    foreign = FakeRequest()
+    handle_connect_get(
+        foreign, path="/api/connect/consent-revocations",
+        context=context("owner-2"), registry=registry,
+    )
+    assert foreign.status == 200
+    assert decode(foreign)["revocations"] == []
+
+
 def test_unmatched_route_is_not_claimed(registry):
     assert not handle_connect_get(
         FakeRequest(),
