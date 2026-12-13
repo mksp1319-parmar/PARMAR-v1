@@ -1,11 +1,12 @@
-import bpy, sys, json
+import bpy, sys, json, re
 from mathutils import Vector
 from pathlib import Path
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 def arg(k, default=None): return argv[argv.index(k)+1] if k in argv else default
 src, outdir = Path(arg("--input")), Path(arg("--outdir", "dist"))
 name = arg("--name", "Character").upper()
-if name not in {"NYRA", "ALTHEA"}: raise SystemExit("Use --name NYRA or ALTHEA")
+if not re.fullmatch(r"[A-Z][A-Z0-9_-]{0,31}", name):
+    raise SystemExit(f"Invalid character name: {name!r}")
 outdir.mkdir(parents=True, exist_ok=True)
 if not src.exists(): raise SystemExit(f"Missing GLB: {src}")
 bpy.ops.preferences.addon_enable(module="io_scene_gltf2")
@@ -14,11 +15,11 @@ bpy.ops.import_scene.gltf(filepath=str(src))
 scene=bpy.context.scene
 objects=[o for o in scene.objects if o.type=="MESH"]
 if not objects: raise SystemExit("Imported GLB contains no mesh objects")
+armatures=[o for o in scene.objects if o.type=="ARMATURE"]
+if not armatures: raise SystemExit("Imported GLB contains no humanoid armature")
 engine_ids={item.identifier for item in bpy.types.RenderSettings.bl_rna.properties["engine"].enum_items}; scene.render.engine="BLENDER_EEVEE_NEXT" if "BLENDER_EEVEE_NEXT" in engine_ids else "BLENDER_EEVEE"
 scene.render.resolution_x=1200; scene.render.resolution_y=1600; scene.render.resolution_percentage=100
 scene.render.image_settings.color_mode="RGBA"
-# Use a modern display transform and restrained studio lighting so the
-# preview remains useful for judging skin, hair, and fabric instead of clipping.
 available_transforms={item.name for item in scene.view_settings.bl_rna.properties["view_transform"].enum_items}
 scene.view_settings.view_transform="AgX" if "AgX" in available_transforms else "Standard"
 scene.view_settings.look="Medium High Contrast"
@@ -36,19 +37,13 @@ scene.world.color=(0.025,0.025,0.03)
 scene.render.filepath=str(outdir/f"{name}_preview_blender.png")
 bpy.ops.render.render(write_still=True)
 
-# Render every authored speech-viseme as a close-up acceptance artifact.
 viseme_names=["viseme_CH","viseme_DD","viseme_E","viseme_FF","viseme_I","viseme_O","viseme_PP","viseme_RR","viseme_SS","viseme_TH","viseme_U","viseme_aa","viseme_kk","viseme_nn"]
-# glTF import names meshes after their source nodes; do not assume a mesh is named "Body".
-# Select the mesh that actually owns the complete canonical viseme set.
 body_candidates=[o for o in objects if o.data.shape_keys is not None]
 body=next((o for o in body_candidates if set(viseme_names).issubset({k.name for k in o.data.shape_keys.key_blocks})),None)
 if body is None:
     found={o.name:[k.name for k in o.data.shape_keys.key_blocks] for o in body_candidates}
     raise SystemExit(f"No imported mesh contains all canonical speech-viseme shape keys: {found}")
 key_blocks=body.data.shape_keys.key_blocks
-missing_visemes=[viseme for viseme in viseme_names if viseme not in key_blocks]
-if missing_visemes:
-    raise SystemExit(f"Missing imported speech-viseme shape keys: {missing_visemes}")
 viseme_dir=outdir/"visemes"
 viseme_dir.mkdir(parents=True,exist_ok=True)
 original_resolution=(scene.render.resolution_x,scene.render.resolution_y)
@@ -75,6 +70,6 @@ cam.location=original_location
 cam.rotation_euler=original_rotation
 scene.render.filepath=str(outdir/f"{name}_preview_blender.png")
 bpy.ops.wm.save_as_mainfile(filepath=str(outdir/f"{name}.blend"))
-report={"character":name,"blend_file":str(outdir/f"{name}.blend"),"render_file":str(outdir/f"{name}_preview_blender.png"),"mesh_objects":len(objects),"armatures":sum(o.type=="ARMATURE" for o in scene.objects),"morph_meshes":sum(bool(getattr(o.data,"shape_keys",None)) for o in objects),"actions":len(bpy.data.actions),"speech_viseme_shape_count":len(viseme_names),"viseme_preview_count":len(list(viseme_dir.glob("*.png"))),"blender_version":bpy.app.version_string}
-(outdir/f"{name}_blender_report.json").write_text(json.dumps(report,indent=2)+"\n")
+report={"character":name,"blend_file":str(outdir/f"{name}.blend"),"render_file":str(outdir/f"{name}_preview_blender.png"),"mesh_objects":len(objects),"armatures":len(armatures),"armature_bones":sum(len(o.data.bones) for o in armatures),"morph_meshes":sum(bool(getattr(o.data,"shape_keys",None)) for o in objects),"actions":len(bpy.data.actions),"speech_viseme_shape_count":len(viseme_names),"viseme_preview_count":len(list(viseme_dir.glob("*.png"))),"blender_version":bpy.app.version_string}
+(outdir/f"{name}_blender_report.json").write_text(json.dumps(report,indent=2)+"\\n")
 print(json.dumps(report,indent=2))
