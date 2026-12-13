@@ -322,3 +322,45 @@ body[data-active-section="home"] .topbar {
     gap: 5px;
   }
 }
+
+
+/* Desktop-only Obsidian Glass palette correction.
+   Mobile Home remains on its previously approved visual palette. */
+@media (min-width: 761px) {
+  #section-home.home-5000 {
+    --home-copper:#b97845; --home-champagne:#d9d0c2;
+    --home-silver:#e8e5df; --home-muted:#aaa39a;
+    --home-line:rgba(185,120,69,.22);
+  }
+  #section-home.home-5000 .home-infinite,
+  #section-home.home-5000 .home-infinite::before {
+    background-image:radial-gradient(ellipse at 50% 44%,rgba(185,120,69,.075),transparent 36%),linear-gradient(90deg,transparent 49.95%,rgba(185,120,69,.028) 50%,transparent 50.05%);
+  }
+  #section-home.home-5000 .home-reference-kicker,
+  #section-home.home-5000 .home-reference-subtitle,
+  #section-home.home-5000 .home-intelligence-caption span,
+  #section-home.home-5000 .home-reference-dock button,
+  #section-home.home-5000 .home-command-surface textarea {color:var(--home-champagne)!important}
+  #section-home.home-5000 .home-reference-rule {background:linear-gradient(90deg,transparent,#b97845,#d9d0c2,transparent)!important}
+  #section-home.home-5000 .home-architecture-arch {border-color:rgba(185,120,69,.17)!important;box-shadow:0 0 0 24px rgba(185,120,69,.014),0 0 0 58px rgba(185,120,69,.008)!important}
+  #section-home.home-5000 .home-architecture-horizon {box-shadow:0 0 34px rgba(185,120,69,.22)!important}
+  #section-home.home-5000 .home-architecture-floor {border-color:rgba(185,120,69,.2)!important;background:repeating-radial-gradient(ellipse at center,transparent 0 28px,rgba(185,120,69,.05) 29px 30px,transparent 31px 58px)!important}
+  #section-home.home-5000 .home-core-halo,#section-home.home-5000 .home-orb-shell {box-shadow:0 0 90px rgba(185,120,69,.16),inset 0 0 44px rgba(217,208,194,.07)!important}
+  #section-home.home-5000 .home-knot-object img {filter:drop-shadow(0 0 22px rgba(217,208,194,.2)) drop-shadow(0 0 12px rgba(185,120,69,.12))!important}
+  #section-home.home-5000 .home-orb-ring {border-color:rgba(217,208,194,.34)!important}
+  #section-home.home-5000 .home-orb-core {background:radial-gradient(circle,rgba(217,208,194,.92),rgba(185,120,69,.3) 42%,transparent 72%)!important}
+  #section-home.home-5000 .home-reference-status-item,#section-home.home-5000 .home-system-status,#section-home.home-5000 .home-explore-link,#section-home.home-5000 .home-mission-state,#section-home.home-5000 .home-mission-continuity,#section-home.home-5000 .home-human-alert {border-color:rgba(185,120,69,.28)!important;background:linear-gradient(145deg,rgba(24,20,17,.94),rgba(6,7,8,.97))!important}
+  #section-home.home-5000 .home-reference-status-item:hover,#section-home.home-5000 .home-reference-status-item:focus-visible,#section-home.home-5000 .home-reference-dock button:hover,#section-home.home-5000 .home-reference-dock button:focus-visible,#section-home.home-5000 .home-explore-link:hover,#section-home.home-5000 .home-explore-link:focus-visible {border-color:rgba(217,160,111,.56)!important;background-color:rgba(185,120,69,.10)!important}
+  #section-home.home-5000 .home-status-emblem,#section-home.home-5000 .home-mode-heading>span,#section-home.home-5000 .home-mission-state>span {color:#d9a06f!important;background-color:rgba(185,120,69,.12)!important}
+  #section-home.home-5000 .home-reference-dock {border-color:rgba(185,120,69,.28)!important;background:linear-gradient(180deg,rgba(24,20,17,.96),rgba(5,7,8,.98))!important}
+  #section-home.home-5000 .home-command-surface {border-color:rgba(185,120,69,.36)!important;background:linear-gradient(145deg,rgba(24,20,17,.97),rgba(5,7,8,.985))!important;box-shadow:0 18px 56px rgba(0,0,0,.48),0 0 32px rgba(185,120,69,.07),inset 0 1px rgba(255,255,255,.04)!important}
+  #section-home.home-5000 .home-command-surface:focus-within {border-color:rgba(217,160,111,.62)!important;box-shadow:0 18px 56px rgba(0,0,0,.48),0 0 0 3px rgba(185,120,69,.1)!important}
+  #section-home.home-5000 .home-command-plus,#section-home.home-5000 .home-command-voice,#section-home.home-5000 .home-command-send {border-color:rgba(185,120,69,.3)!important;color:#e8e5df!important;background:linear-gradient(145deg,rgba(48,34,25,.94),rgba(10,10,10,.98))!important}
+  #section-home.home-5000 .home-command-send {color:#17100b!important;background:linear-gradient(145deg,#e0b58e,#a9693d)!important}
+  #section-home.home-5000 .home-mode-switcher button[aria-pressed="true"] {color:#f0dfcf!important;background:rgba(185,120,69,.17)!important}
+  #section-home.home-5000 .home-command-footer,body[data-active-section="home"] .topbar {border-color:rgba(185,120,69,.18)!important}
+  #section-home.home-5000 :focus-visible {outline-color:#d9a06f!important}
+  #section-home.home-5000 .home-system-status h2 {color:#e8d6c5!important}
+  #section-home.home-5000 .home-system-status-indicator {background:#d9a06f!important;box-shadow:0 0 12px rgba(217,160,111,.7)!important}
+  #section-home.home-5000 .home-system-status dd {color:#d9a06f!important}
+}

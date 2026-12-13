@@ -36,23 +36,23 @@
     sky.addColorStop(0, "rgba(5,8,9,.10)"); sky.addColorStop(.5, "rgba(7,12,13,.24)"); sky.addColorStop(1, "rgba(3,5,6,.68)");
     c.fillStyle = sky; c.fillRect(0, 0, w, h);
     const glow = c.createRadialGradient(w * .5, horizon * .75, 2, w * .5, horizon, w * .55);
-    glow.addColorStop(0, "rgba(173,196,184,.15)"); glow.addColorStop(.45, "rgba(87,125,112,.055)"); glow.addColorStop(1, "rgba(4,7,8,0)");
+    glow.addColorStop(0, "rgba(185,120,69,.17)"); glow.addColorStop(.45, "rgba(185,120,69,.065)"); glow.addColorStop(1, "rgba(4,7,8,0)");
     c.fillStyle = glow; c.fillRect(0, 0, w, h);
     c.save(); c.lineWidth = 1;
     for (let i = -7; i <= 7; i++) {
       const x = w * .5 + i * w * .105;
-      c.strokeStyle = i % 2 ? "rgba(176,194,185,.11)" : "rgba(205,174,137,.15)";
+      c.strokeStyle = i % 2 ? "rgba(217,208,194,.10)" : "rgba(185,120,69,.20)";
       c.beginPath(); c.moveTo(w * .5 + i * w * .018, -h * .08); c.lineTo(x, horizon + h * .13); c.stroke();
     }
     for (let j = 0; j < 8; j++) {
       const y = -h * .04 + j * h * .073, spread = w * (.18 + j * .12);
-      c.strokeStyle = "rgba(176,194,185," + (.12 - j * .009) + ")";
+      c.strokeStyle = "rgba(217,208,194," + (.12 - j * .009) + ")";
       c.beginPath(); c.moveTo(w * .5 - spread, y); c.lineTo(w * .5 + spread, y); c.stroke();
     }
     for (const side of [-1, 1]) for (let i = 0; i < 4; i++) {
       const x = w * (.5 + side * (.25 + i * .075)), top = h * (.08 + i * .025), base = horizon + h * (.18 + i * .018);
       c.fillStyle = "rgba(8,13,14,.48)"; c.fillRect(x - w * .009, top, w * .018, base - top);
-      c.strokeStyle = "rgba(172,193,183,.22)"; c.strokeRect(x - w * .009, top, w * .018, base - top);
+      c.strokeStyle = "rgba(185,120,69,.24)"; c.strokeRect(x - w * .009, top, w * .018, base - top);
       c.beginPath(); c.moveTo(x - w * .035, top); c.lineTo(x + w * .035, top); c.stroke();
     }
     // Layered ceiling trusses and diagonal braces create a deeper command-hall silhouette.
@@ -82,7 +82,7 @@
         c.strokeStyle = "rgba(3,6,7,.86)";
         c.beginPath(); c.moveTo(inner, y); c.lineTo(outer, y + h * .11); c.stroke();
         c.lineWidth = 1;
-        c.strokeStyle = "rgba(167,192,181,.19)";
+        c.strokeStyle = "rgba(217,208,194,.18)";
         c.beginPath(); c.moveTo(inner, y); c.lineTo(outer, y + h * .11); c.stroke();
       }
       // Recessed tower faces and narrow illuminated window bands.
@@ -93,9 +93,9 @@
         const towerW = w * (.018 + i * .002);
         c.fillStyle = "rgba(5,9,10,.58)";
         c.fillRect(x - towerW / 2, top, towerW, bottom - top);
-        c.strokeStyle = "rgba(157,184,173,.18)";
+        c.strokeStyle = "rgba(185,120,69,.22)";
         c.strokeRect(x - towerW / 2, top, towerW, bottom - top);
-        c.fillStyle = "rgba(156,198,176,.12)";
+        c.fillStyle = "rgba(185,120,69,.16)";
         for (let row = 0; row < 5; row++) {
           c.fillRect(x - towerW * .28, top + h * (.025 + row * .032), towerW * .56, Math.max(1, h * .003));
         }
@@ -107,19 +107,19 @@
     c.fillStyle = floor; c.beginPath(); c.moveTo(0, horizon); c.lineTo(w, horizon); c.lineTo(w, h); c.lineTo(0, h); c.closePath(); c.fill();
     c.save(); c.beginPath(); c.rect(0, horizon, w, h - horizon); c.clip();
     for (let i = -10; i <= 10; i++) {
-      c.strokeStyle = "rgba(166,190,179,.13)"; c.beginPath(); c.moveTo(w * .5 + i * 2, horizon); c.lineTo(w * .5 + i * w * .105, h); c.stroke();
+      c.strokeStyle = "rgba(217,208,194,.12)"; c.beginPath(); c.moveTo(w * .5 + i * 2, horizon); c.lineTo(w * .5 + i * w * .105, h); c.stroke();
     }
     for (let k = 1; k <= 13; k++) {
       const p = k / 13, y = horizon + (h - horizon) * p * p;
-      c.strokeStyle = "rgba(166,190,179," + (.04 + p * .055) + ")";
+      c.strokeStyle = "rgba(217,208,194," + (.04 + p * .055) + ")";
       c.beginPath(); c.moveTo(0, y); c.lineTo(w, y); c.stroke();
     }
     // Soft elongated floor reflections anchor the distant architecture to the polished deck.
     for (let side = -1; side <= 1; side += 2) {
       const reflection = c.createLinearGradient(w * (.5 + side * .12), horizon, w * (.5 + side * .12), h);
-      reflection.addColorStop(0, "rgba(169,202,184,.12)");
-      reflection.addColorStop(.35, "rgba(147,181,164,.045)");
-      reflection.addColorStop(1, "rgba(147,181,164,0)");
+      reflection.addColorStop(0, "rgba(185,120,69,.16)");
+      reflection.addColorStop(.35, "rgba(185,120,69,.055)");
+      reflection.addColorStop(1, "rgba(185,120,69,0)");
       c.fillStyle = reflection;
       c.beginPath();
       c.moveTo(w * (.5 + side * .105), horizon);
@@ -131,7 +131,7 @@
     }
     c.restore();
     for (const star of stars) {
-      c.fillStyle = "rgba(210,220,214," + star.a + ")";
+      c.fillStyle = "rgba(232,229,223," + star.a + ")";
       c.beginPath(); c.arc(star.x * w, star.y * h, star.r, 0, Math.PI * 2); c.fill();
     }
     const vignette = c.createRadialGradient(w * .5, h * .42, h * .12, w * .5, h * .45, w * .72);
@@ -142,25 +142,25 @@
     const c = orbCtx, w = orb.width, h = orb.height, cx = w / 2, cy = h / 2, r = Math.min(w, h) * .32;
     c.clearRect(0, 0, w, h);
     const aura = c.createRadialGradient(cx, cy, r * .7, cx, cy, r * 1.5);
-    aura.addColorStop(0, "rgba(158,193,177,.18)"); aura.addColorStop(1, "rgba(158,193,177,0)");
+    aura.addColorStop(0, "rgba(185,120,69,.19)"); aura.addColorStop(1, "rgba(158,193,177,0)");
     c.fillStyle = aura; c.fillRect(0, 0, w, h);
-    c.save(); c.translate(cx, cy); c.rotate(-.38); c.strokeStyle = "rgba(190,211,201,.42)"; c.lineWidth = 1.2;
+    c.save(); c.translate(cx, cy); c.rotate(-.38); c.strokeStyle = "rgba(217,208,194,.42)"; c.lineWidth = 1.2;
     c.beginPath(); c.ellipse(0, 0, r * 1.42, r * .38, 0, Math.PI, Math.PI * 2); c.stroke(); c.restore();
     const sphere = c.createRadialGradient(cx - r * .35, cy - r * .4, 2, cx, cy, r);
-    sphere.addColorStop(0, "#52615b"); sphere.addColorStop(.48, "#1b2422"); sphere.addColorStop(1, "#070a0b");
+    sphere.addColorStop(0, "#675044"); sphere.addColorStop(.48, "#211b17"); sphere.addColorStop(1, "#070a0b");
     c.fillStyle = sphere; c.beginPath(); c.arc(cx, cy, r, 0, Math.PI * 2); c.fill();
     c.save(); c.beginPath(); c.arc(cx, cy, r, 0, Math.PI * 2); c.clip();
     for (const p of land) {
       const lon = p.lon + angle, x = Math.cos(p.lat) * Math.sin(lon), z = Math.cos(p.lat) * Math.cos(lon);
       if (z <= 0) continue;
-      c.fillStyle = p.land ? "rgba(207,220,212," + (.22 + z * .58) + ")" : "rgba(125,157,143," + (.08 + z * .22) + ")";
+      c.fillStyle = p.land ? "rgba(232,229,223," + (.22 + z * .58) + ")" : "rgba(185,120,69," + (.08 + z * .22) + ")";
       c.fillRect(cx + x * r * .94, cy - Math.sin(p.lat) * r * .94, p.size, p.size);
     }
-    c.restore(); c.strokeStyle = "rgba(205,220,211,.42)"; c.lineWidth = 1;
+    c.restore(); c.strokeStyle = "rgba(217,208,194,.44)"; c.lineWidth = 1;
     c.beginPath(); c.arc(cx, cy, r, 0, Math.PI * 2); c.stroke();
-    c.save(); c.translate(cx, cy); c.rotate(-.38); c.strokeStyle = "rgba(205,220,211,.68)"; c.lineWidth = 1.3;
+    c.save(); c.translate(cx, cy); c.rotate(-.38); c.strokeStyle = "rgba(217,208,194,.72)"; c.lineWidth = 1.3;
     c.beginPath(); c.ellipse(0, 0, r * 1.42, r * .38, 0, 0, Math.PI); c.stroke();
-    c.fillStyle = "#a6c9b2"; c.beginPath(); c.arc(Math.cos(angle * 2) * r * 1.42, Math.sin(angle * 2) * r * .38, 2.5, 0, Math.PI * 2); c.fill(); c.restore();
+    c.fillStyle = "#d9a06f"; c.beginPath(); c.arc(Math.cos(angle * 2) * r * 1.42, Math.sin(angle * 2) * r * .38, 2.5, 0, Math.PI * 2); c.fill(); c.restore();
   }
   const systemStatusSources = {
     runtime: document.getElementById("home-readiness-state"),
