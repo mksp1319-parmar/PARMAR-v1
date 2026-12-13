@@ -2894,6 +2894,340 @@ class SQLiteInvitationRegistry(InvitationRegistry):
         return {**result, "verified_revocation_count": len(verified_revocations),
                 "revoked_key_ids": [item["revoked_key_id"] for item in verified_revocations]}
 
+
+
+    @staticmethod
+    def _canonical_recovery_delivery_anchor_key_recovery_payload(certificate):
+        fields = (
+            "anchor_id", "revoked_key_id", "replacement_key_id",
+            "effective_sequence", "issued_at", "reason_code", "authority_key_id",
+        )
+        if not isinstance(certificate, dict) or set(certificate) != set(fields) | {
+            "authority_signature", "replacement_signature"
+        }:
+            raise ValueError("CONNECT anchor key-recovery certificate shape is invalid.")
+        payload = {field: certificate[field] for field in fields}
+        return json.dumps(
+            payload, sort_keys=True, separators=(",", ":"),
+            ensure_ascii=True, allow_nan=False,
+        ).encode("ascii")
+
+    @classmethod
+    def create_recovery_delivery_anchor_key_recovery(
+        cls, *, anchor_id, revoked_key_id, replacement_key_id,
+        effective_sequence, issued_at, reason_code, authority_key_id,
+        recovery_authority_key, replacement_key,
+    ):
+        """Create independent-authority recovery proof plus replacement-key possession proof."""
+        safe_anchor = cls._backup_key_id(anchor_id)
+        safe_revoked = cls._backup_key_id(revoked_key_id)
+        safe_replacement = cls._backup_key_id(replacement_key_id)
+        safe_authority = cls._backup_key_id(authority_key_id)
+        safe_reason = cls._backup_key_id(reason_code)
+        if safe_revoked == safe_replacement:
+            raise ValueError("CONNECT recovery replacement key must differ from the revoked key.")
+        if (isinstance(effective_sequence, bool) or not isinstance(effective_sequence, int)
+            or effective_sequence < 1):
+            raise ValueError("CONNECT anchor recovery effective sequence is invalid.")
+        if not isinstance(issued_at, str) or not issued_at or len(issued_at) > 64:
+            raise ValueError("CONNECT anchor recovery timestamp is invalid.")
+        if any(not isinstance(key, bytes) or len(key) < 32
+               for key in (recovery_authority_key, replacement_key)):
+            raise ValueError("CONNECT recovery authority and replacement keys must each contain at least 32 bytes.")
+        payload = {
+            "anchor_id": safe_anchor,
+            "revoked_key_id": safe_revoked,
+            "replacement_key_id": safe_replacement,
+            "effective_sequence": effective_sequence,
+            "issued_at": issued_at,
+            "reason_code": safe_reason,
+            "authority_key_id": safe_authority,
+        }
+        canonical = cls._canonical_recovery_delivery_anchor_key_recovery_payload({
+            **payload, "authority_signature": "", "replacement_signature": "",
+        })
+        return {
+            **payload,
+            "authority_signature": hmac.new(
+                recovery_authority_key, canonical, hashlib.sha256
+            ).hexdigest(),
+            "replacement_signature": hmac.new(
+                replacement_key, canonical, hashlib.sha256
+            ).hexdigest(),
+        }
+
+    @classmethod
+    def verify_recovery_delivery_anchor_key_recovery(
+        cls, certificate, *, recovery_authority_key, replacement_key,
+        expected_anchor_id, expected_revoked_key_id,
+        expected_replacement_key_id, expected_authority_key_id,
+    ):
+        """Verify independently authorized recovery and replacement-key possession."""
+        canonical = cls._canonical_recovery_delivery_anchor_key_recovery_payload(certificate)
+        expected = {
+            "anchor_id": cls._backup_key_id(expected_anchor_id),
+            "revoked_key_id": cls._backup_key_id(expected_revoked_key_id),
+            "replacement_key_id": cls._backup_key_id(expected_replacement_key_id),
+            "authority_key_id": cls._backup_key_id(expected_authority_key_id),
+        }
+        if any(certificate.get(field) != value for field, value in expected.items()):
+            raise ValueError("CONNECT anchor key-recovery identity mismatch.")
+        if expected["revoked_key_id"] == expected["replacement_key_id"]:
+            raise ValueError("CONNECT recovery replacement key must differ from the revoked key.")
+        if any(not isinstance(key, bytes) or len(key) < 32
+               for key in (recovery_authority_key, replacement_key)):
+            raise ValueError("CONNECT recovery authority and replacement keys must each contain at least 32 bytes.")
+        authority_signature = hmac.new(
+            recovery_authority_key, canonical, hashlib.sha256
+        ).hexdigest()
+        replacement_signature = hmac.new(
+            replacement_key, canonical, hashlib.sha256
+        ).hexdigest()
+        if not hmac.compare_digest(
+            str(certificate.get("authority_signature", "")), authority_signature
+        ):
+            raise ValueError("CONNECT anchor recovery authority signature verification failed.")
+        if not hmac.compare_digest(
+            str(certificate.get("replacement_signature", "")), replacement_signature
+        ):
+            raise ValueError("CONNECT anchor recovery replacement proof-of-possession verification failed.")
+        sequence = certificate.get("effective_sequence")
+        if isinstance(sequence, bool) or not isinstance(sequence, int) or sequence < 1:
+            raise ValueError("CONNECT anchor recovery effective sequence is invalid.")
+        issued_at = certificate.get("issued_at")
+        if not isinstance(issued_at, str) or not issued_at or len(issued_at) > 64:
+            raise ValueError("CONNECT anchor recovery timestamp is invalid.")
+        reason = cls._backup_key_id(certificate.get("reason_code"))
+        return {
+            "verified": True, **expected,
+            "effective_sequence": sequence, "issued_at": issued_at,
+            "reason_code": reason,
+        }
+
+    @classmethod
+    def verify_recovery_delivery_validation_anchor_receipt_export_with_recovery_history(
+        cls, package, *, anchor_id, initial_key_id, initial_key,
+        rotations, revocations, recoveries, recovery_authority_keys,
+        checkpoint_keys, package_key, expected_package_key_id,
+    ):
+        """Verify normal rotations and independently authorized compromise recoveries.
+
+        Each recovery must pair with a same-anchor, same-key, same-sequence
+        revocation certificate. The recovery authority authorizes the new key;
+        the replacement key separately proves possession. Effective sequence
+        is inclusive and marks the first receipt that must use the replacement.
+        """
+        safe_anchor = cls._backup_key_id(anchor_id)
+        active_id = cls._backup_key_id(initial_key_id)
+        if not isinstance(initial_key, bytes) or len(initial_key) < 32:
+            raise ValueError("CONNECT initial trusted anchor key must contain at least 32 bytes.")
+        if not all(isinstance(value, list) for value in (rotations, revocations, recoveries)):
+            raise ValueError("CONNECT recovery key-history inputs must be lists.")
+        if not isinstance(recovery_authority_keys, dict):
+            raise ValueError("CONNECT recovery-authority trust mapping is invalid.")
+
+        trusted_keys = {active_id: initial_key}
+        seen_ids = {active_id}
+        events = []
+        verified_revocations = {}
+        verified_recoveries = []
+        last_effective_sequence = 0
+
+        for item in revocations:
+            if not isinstance(item, dict) or set(item) != {"certificate", "authority_key"}:
+                raise ValueError("CONNECT recovery revocation entry shape is invalid.")
+            certificate = item["certificate"]
+            if not isinstance(certificate, dict):
+                raise ValueError("CONNECT recovery revocation certificate is invalid.")
+            authority_id = cls._backup_key_id(certificate.get("authority_key_id"))
+            authority_key = item["authority_key"]
+            trusted_authority_key = recovery_authority_keys.get(authority_id)
+            if (not isinstance(trusted_authority_key, bytes)
+                or not isinstance(authority_key, bytes)
+                or not hmac.compare_digest(authority_key, trusted_authority_key)):
+                raise ValueError("CONNECT recovery authority is not independently trusted.")
+            revoked_id = cls._backup_key_id(certificate.get("revoked_key_id"))
+            if revoked_id in verified_revocations:
+                raise ValueError("CONNECT duplicate or replayed recovery revocation detected.")
+            verified = cls.verify_recovery_delivery_anchor_key_revocation(
+                certificate, recovery_authority_key=authority_key,
+                expected_anchor_id=safe_anchor, expected_revoked_key_id=revoked_id,
+                expected_authority_key_id=authority_id,
+            )
+            verified_revocations[revoked_id] = {
+                "certificate": certificate, "authority_key": authority_key,
+                "verified": verified,
+            }
+
+        recovery_revoked_ids = set()
+        for item in recoveries:
+            if not isinstance(item, dict) or set(item) != {
+                "certificate", "authority_key", "replacement_key"
+            }:
+                raise ValueError("CONNECT recovery certificate entry shape is invalid.")
+            certificate = item["certificate"]
+            if not isinstance(certificate, dict):
+                raise ValueError("CONNECT recovery certificate is invalid.")
+            authority_id = cls._backup_key_id(certificate.get("authority_key_id"))
+            authority_key = item["authority_key"]
+            trusted_authority_key = recovery_authority_keys.get(authority_id)
+            if (not isinstance(trusted_authority_key, bytes)
+                or not isinstance(authority_key, bytes)
+                or not hmac.compare_digest(authority_key, trusted_authority_key)):
+                raise ValueError("CONNECT recovery authority is not independently trusted.")
+            revoked_id = cls._backup_key_id(certificate.get("revoked_key_id"))
+            replacement_id = cls._backup_key_id(certificate.get("replacement_key_id"))
+            if revoked_id in recovery_revoked_ids:
+                raise ValueError("CONNECT duplicate or replayed recovery certificate detected.")
+            revocation = verified_revocations.get(revoked_id)
+            if revocation is None:
+                raise ValueError("CONNECT recovery certificate has no matching trusted revocation.")
+            revocation_payload = revocation["verified"]
+            if (revocation_payload["effective_sequence"] != certificate.get("effective_sequence")
+                or revocation_payload["authority_key_id"] != authority_id
+                or revocation_payload["anchor_id"] != safe_anchor):
+                raise ValueError("CONNECT recovery and revocation cutover certificates conflict.")
+            if not hmac.compare_digest(revocation["authority_key"], authority_key):
+                raise ValueError("CONNECT recovery and revocation authority custody mismatch.")
+            replacement_key = item["replacement_key"]
+            verified = cls.verify_recovery_delivery_anchor_key_recovery(
+                certificate, recovery_authority_key=authority_key,
+                replacement_key=replacement_key, expected_anchor_id=safe_anchor,
+                expected_revoked_key_id=revoked_id,
+                expected_replacement_key_id=replacement_id,
+                expected_authority_key_id=authority_id,
+            )
+            recovery_revoked_ids.add(revoked_id)
+            events.append((verified["effective_sequence"], "recovery", {
+                "certificate": certificate, "authority_key": authority_key,
+                "replacement_key": replacement_key, "verified": verified,
+            }))
+
+        if recovery_revoked_ids != set(verified_revocations):
+            raise ValueError("CONNECT every recovery revocation must have exactly one replacement authorization.")
+
+        for item in rotations:
+            if not isinstance(item, dict) or set(item) != {"rotation", "old_key", "new_key"}:
+                raise ValueError("CONNECT anchor key-history entry shape is invalid.")
+            rotation = item["rotation"]
+            if not isinstance(rotation, dict):
+                raise ValueError("CONNECT anchor key-history certificate is invalid.")
+            sequence = rotation.get("effective_sequence")
+            if isinstance(sequence, bool) or not isinstance(sequence, int) or sequence < 1:
+                raise ValueError("CONNECT anchor key-history cutover sequence is invalid.")
+            events.append((sequence, "rotation", item))
+
+        events.sort(key=lambda event: event[0])
+        for sequence, event_type, item in events:
+            if sequence <= last_effective_sequence:
+                raise ValueError("CONNECT recovery key-history cutover sequences must increase strictly.")
+            if event_type == "rotation":
+                rotation = item["rotation"]
+                old_id = cls._backup_key_id(rotation.get("old_key_id"))
+                new_id = cls._backup_key_id(rotation.get("new_key_id"))
+                if rotation.get("anchor_id") != safe_anchor or old_id != active_id:
+                    raise ValueError("CONNECT anchor key-history identity or continuity mismatch.")
+                if new_id in seen_ids:
+                    raise ValueError("CONNECT anchor key history contains a duplicate key ID or cycle.")
+                old_key, new_key = item["old_key"], item["new_key"]
+                if not isinstance(old_key, bytes) or not hmac.compare_digest(old_key, trusted_keys[active_id]):
+                    raise ValueError("CONNECT anchor key history does not continue the active trusted key.")
+                cls.verify_recovery_delivery_anchor_key_rotation(
+                    rotation, old_key=old_key, new_key=new_key,
+                    expected_anchor_id=safe_anchor, expected_old_key_id=active_id,
+                    expected_new_key_id=new_id,
+                )
+            else:
+                certificate = item["certificate"]
+                revoked_id = item["verified"]["revoked_key_id"]
+                replacement_id = item["verified"]["replacement_key_id"]
+                if revoked_id != active_id:
+                    raise ValueError("CONNECT recovery must revoke the currently active anchor key.")
+                if replacement_id in seen_ids:
+                    raise ValueError("CONNECT recovery replacement key ID is duplicate or replayed.")
+                new_key = item["replacement_key"]
+                trusted_keys[replacement_id] = new_key
+                seen_ids.add(replacement_id)
+                active_id = replacement_id
+                last_effective_sequence = sequence
+                verified_recoveries.append({
+                    "revoked_key_id": revoked_id,
+                    "replacement_key_id": replacement_id,
+                    "effective_sequence": sequence,
+                    "authority_key_id": item["verified"]["authority_key_id"],
+                })
+                continue
+            trusted_keys[new_id] = new_key
+            seen_ids.add(new_id)
+            active_id = new_id
+            last_effective_sequence = sequence
+
+        if not isinstance(package, dict) or not isinstance(package.get("receipts"), list):
+            raise ValueError("CONNECT anchor receipt export contents are invalid.")
+        for entry in package["receipts"]:
+            if not isinstance(entry, dict) or not isinstance(entry.get("receipt"), dict):
+                raise ValueError("CONNECT anchor receipt export entry is invalid.")
+            receipt = entry["receipt"]
+            if cls._backup_key_id(receipt.get("anchor_key_id")) != safe_anchor:
+                raise ValueError("CONNECT receipt belongs to a different anchor identity.")
+            sequence = receipt.get("anchor_sequence")
+            if isinstance(sequence, bool) or not isinstance(sequence, int) or sequence < 1:
+                raise ValueError("CONNECT receipt anchor sequence is invalid.")
+            expected_id = cls._backup_key_id(initial_key_id)
+            for effective, event_type, event in events:
+                if sequence < effective:
+                    break
+                expected_id = (
+                    event["verified"]["replacement_key_id"]
+                    if event_type == "recovery"
+                    else cls._backup_key_id(event["rotation"].get("new_key_id"))
+                )
+            if receipt.get("anchor_key_id") != expected_id:
+                raise ValueError("CONNECT receipt key ID violates the verified recovery cutover.")
+        result = cls.verify_recovery_delivery_validation_anchor_receipt_export(
+            package, receipt_keys=trusted_keys, checkpoint_keys=checkpoint_keys,
+            package_key=package_key, expected_package_key_id=expected_package_key_id,
+        )
+        return {
+            **result, "anchor_id": safe_anchor,
+            "verified_key_ids": list(trusted_keys),
+            "verified_rotation_count": sum(1 for _, kind, _ in events if kind == "rotation"),
+            "verified_revocation_count": len(verified_revocations),
+            "verified_recovery_count": len(verified_recoveries),
+            "recovered_key_ids": [item["replacement_key_id"] for item in verified_recoveries],
+            "verified_recoveries": verified_recoveries,
+        }
+
+    @classmethod
+    def verify_recovery_delivery_validation_anchor_receipt_export_progression_with_recovery_history(
+        cls, trusted_package, candidate_package, **trust,
+    ):
+        """Verify trusted and candidate exports under identical recovery key history."""
+        trusted = cls.verify_recovery_delivery_validation_anchor_receipt_export_with_recovery_history(
+            trusted_package, **trust
+        )
+        candidate = cls.verify_recovery_delivery_validation_anchor_receipt_export_with_recovery_history(
+            candidate_package, **trust
+        )
+        trusted_entries = trusted_package["receipts"]
+        candidate_entries = candidate_package["receipts"]
+        if len(candidate_entries) < len(trusted_entries):
+            raise ValueError("CONNECT portable anchor receipt export rollback detected.")
+        for index, trusted_entry in enumerate(trusted_entries):
+            if candidate_entries[index]["event"] != trusted_entry["event"]:
+                raise ValueError("CONNECT portable anchor receipt export trusted-prefix mismatch or fork detected.")
+        return {
+            "verified": True,
+            "trusted_receipt_count": trusted["receipt_count"],
+            "candidate_receipt_count": candidate["receipt_count"],
+            "advanced": candidate["receipt_count"] > trusted["receipt_count"],
+            "trusted_prefix_head_hash": trusted["head_hash"],
+            "candidate_head_hash": candidate["head_hash"],
+            "candidate_package_sha256": candidate["package_sha256"],
+            "verified_recovery_count": candidate["verified_recovery_count"],
+            "recovered_key_ids": candidate["recovered_key_ids"],
+        }
+
     @staticmethod
     def _canonical_recovery_delivery_anchor_key_rotation_payload(rotation):
         fields = ("anchor_id", "old_key_id", "new_key_id", "effective_sequence", "issued_at")
