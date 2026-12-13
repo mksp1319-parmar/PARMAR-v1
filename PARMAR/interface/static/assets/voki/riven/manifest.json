@@ -5,8 +5,8 @@
   "name": "RIVEN",
   "format": "glTF 2.0 binary",
   "asset": "/static/assets/voki/riven/RIVEN.glb",
-  "source": "CharacterCreator generated CC0 output assets",
-  "integration": "PARMAR VOKKI desktop Three.js runtime",
+  "source": "Pinned CharacterCreator generated CC0 output assets",
+  "integration": "PARMAR VOKKI manifest-driven desktop Three.js runtime",
   "mobile": "Existing mobile VOKKI presentation remains unchanged",
   "animations": {
     "idle": "idle_breathe",
@@ -24,10 +24,16 @@
     "blinkLeft": "blink_left",
     "blinkRight": "blink_right"
   },
-  "visemes": {},
+  "visemes": {
+    "sil": "viseme_sil", "PP": "viseme_PP", "FF": "viseme_FF",
+    "TH": "viseme_TH", "DD": "viseme_DD", "kk": "viseme_kk",
+    "CH": "viseme_CH", "SS": "viseme_SS", "nn": "viseme_nn",
+    "RR": "viseme_RR", "aa": "viseme_aa", "E": "viseme_E",
+    "I": "viseme_I", "O": "viseme_O", "U": "viseme_U"
+  },
   "verification": {
-    "glbStructure": "Validated by riven_pipeline/validate_riven_glb.py",
-    "browserRendering": "Not verified by the structural build workflow",
-    "speechVisemes": "Not present in the existing GLB"
+    "glbStructure": "PASS only after humanoid, animation and 15 speech-viseme validation",
+    "browserRendering": "Pending merged-runtime browser acceptance",
+    "speechVisemes": "15 procedural Body-mesh morph targets authored; rendered quality and phoneme timing require separate acceptance"
   }
 }
