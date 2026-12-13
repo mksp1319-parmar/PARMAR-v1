@@ -76,3 +76,8 @@ The recovery validation report now includes a schema inventory sourced from the 
 ## CONNECT-92 recovery report retention registry
 
 The SQLite recovery-report registry retains only reports that pass caller-key HMAC verification. Each retained entry stores the signed envelope, its canonical report digest, key ID, timestamp, previous record hash, and record hash. Re-inserting the same report digest is idempotent. Registry verification checks ordered hash-chain continuity, canonical report digest, envelope shape, key-ID consistency, and signature encoding; it does not re-verify HMAC without the caller-supplied key. Listing returns metadata only and omits report bodies. This local chain is tamper-evident, not immutable: protect the database and periodically anchor its head independently. No retention expiry, automatic deletion, network delivery, or restore is performed.
+
+
+## CONNECT-93 caller-key verification history
+
+A retained report can be re-verified only when the caller supplies the corresponding HMAC key and expected key ID. Successful verifications append a separate SQLite history record containing the report digest, key ID, timestamp, previous hash, and event hash; failed verification attempts are not recorded. The history has its own integrity verifier and bounded metadata listing. Keys are never persisted. The local chain is tamper-evident, not immutable or externally timestamped; independent anchoring remains necessary.
