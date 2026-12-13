@@ -231,3 +231,94 @@ body[data-active-section="home"] .topbar {
   #section-home.home-5000 #parmar-home-environment,
   #section-home.home-5000 #parmar-home-intelligence-orb { display: none !important; }
 }
+
+
+/* Reference alignment pass: left status stack and right intelligence orb.
+   Desktop-only; mobile Home remains on its approved layout. */
+@media (min-width: 761px) {
+  #section-home.home-5000 .home-reference-status {
+    top: clamp(86px, 10.5%, 132px);
+    bottom: auto;
+    left: clamp(20px, 2.5vw, 42px);
+    width: min(290px, 23vw);
+    gap: 8px;
+  }
+  #section-home.home-5000 .home-intelligence-field {
+    top: clamp(96px, 12%, 148px);
+    right: clamp(20px, 2.5vw, 42px);
+    left: auto;
+    width: clamp(190px, 17vw, 270px);
+    gap: 12px;
+  }
+  #section-home.home-5000 .home-orb-shell {
+    width: clamp(136px, 11vw, 184px);
+  }
+  #section-home.home-5000 .home-system-status {
+    padding: 12px 13px 10px;
+    border: 1px solid rgba(126, 190, 153, .34);
+    border-radius: 12px;
+    color: var(--home-silver);
+    background: linear-gradient(150deg, rgba(12, 20, 17, .94), rgba(4, 8, 7, .96));
+    box-shadow: inset 0 1px rgba(255,255,255,.045), 0 14px 34px rgba(0,0,0,.34);
+    backdrop-filter: blur(14px);
+  }
+  #section-home.home-5000 .home-system-status h2 {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    margin: 0 0 8px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid rgba(126, 190, 153, .18);
+    color: #dcebe1;
+    font-size: 12px;
+    font-weight: 650;
+    letter-spacing: .035em;
+  }
+  #section-home.home-5000 .home-system-status-indicator {
+    width: 8px;
+    height: 8px;
+    flex: 0 0 8px;
+    border-radius: 50%;
+    background: #69d49a;
+    box-shadow: 0 0 12px rgba(105,212,154,.7);
+  }
+  #section-home.home-5000 .home-system-status dl {
+    display: grid;
+    gap: 7px;
+    margin: 0;
+  }
+  #section-home.home-5000 .home-system-status dl > div {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 10px;
+    font-size: 11px;
+  }
+  #section-home.home-5000 .home-system-status dt {
+    color: rgba(211,224,216,.76);
+  }
+  #section-home.home-5000 .home-system-status dd {
+    margin: 0;
+    color: #8bd6a9;
+    text-align: right;
+    overflow-wrap: anywhere;
+  }
+}
+@media (min-width: 761px) and (max-width: 1180px) {
+  #section-home.home-5000 .home-reference-status {
+    width: 210px;
+  }
+  #section-home.home-5000 .home-intelligence-field {
+    right: 14px;
+    width: 158px;
+  }
+  #section-home.home-5000 .home-orb-shell {
+    width: 112px;
+  }
+  #section-home.home-5000 .home-system-status {
+    padding: 9px 10px 8px;
+  }
+  #section-home.home-5000 .home-system-status dl {
+    gap: 5px;
+  }
+}
