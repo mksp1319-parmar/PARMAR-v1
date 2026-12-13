@@ -976,6 +976,167 @@ class SQLiteInvitationRegistry(InvitationRegistry):
             for row in rows
         ]
 
+    @staticmethod
+    def _canonical_consent_revocation_checkpoint_payload(checkpoint: dict[str, object]) -> bytes:
+        return json.dumps(
+            checkpoint, sort_keys=True, separators=(",", ":"),
+            ensure_ascii=True, allow_nan=False,
+        ).encode("ascii")
+
+    def create_consent_revocation_checkpoint(self) -> dict[str, object]:
+        """Create a deterministic checkpoint for independent custody of the revocation chain."""
+        self.verify_consent_revocation_history()
+        with self._connect() as db:
+            row = db.execute(
+                """SELECT COUNT(*) AS event_count, COALESCE(MAX(event_id), 0) AS head_event_id
+                FROM connect_consent_revocation_events"""
+            ).fetchone()
+            head = db.execute(
+                "SELECT event_hash FROM connect_consent_revocation_events ORDER BY event_id DESC LIMIT 1"
+            ).fetchone()
+        checkpoint = {
+            "format": "parmar-connect-consent-revocation-checkpoint-v1",
+            "event_count": int(row["event_count"]),
+            "head_event_id": int(row["head_event_id"]),
+            "head_hash": str(head["event_hash"]) if head else "0" * 64,
+        }
+        checkpoint["checkpoint_sha256"] = hashlib.sha256(
+            self._canonical_consent_revocation_checkpoint_payload(checkpoint)
+        ).hexdigest()
+        return checkpoint
+
+    @classmethod
+    def verify_consent_revocation_checkpoint_shape(cls, checkpoint: dict[str, object]) -> bool:
+        required = {"format", "event_count", "head_event_id", "head_hash", "checkpoint_sha256"}
+        if not isinstance(checkpoint, dict) or set(checkpoint) != required:
+            raise ValueError("CONNECT consent revocation checkpoint shape is invalid.")
+        count, head_id = checkpoint["event_count"], checkpoint["head_event_id"]
+        head_hash, digest = checkpoint["head_hash"], checkpoint["checkpoint_sha256"]
+        if (
+            checkpoint["format"] != "parmar-connect-consent-revocation-checkpoint-v1"
+            or type(count) is not int or count < 0
+            or type(head_id) is not int or head_id < 0
+            or not isinstance(head_hash, str) or len(head_hash) != 64
+            or any(ch not in "0123456789abcdef" for ch in head_hash)
+            or not isinstance(digest, str) or len(digest) != 64
+            or any(ch not in "0123456789abcdef" for ch in digest)
+            or (count == 0 and (head_id != 0 or head_hash != "0" * 64))
+            or (count > 0 and head_id == 0)
+        ):
+            raise ValueError("CONNECT consent revocation checkpoint fields are invalid.")
+        payload = {key: checkpoint[key] for key in required if key != "checkpoint_sha256"}
+        expected = hashlib.sha256(
+            cls._canonical_consent_revocation_checkpoint_payload(payload)
+        ).hexdigest()
+        if not hmac.compare_digest(digest, expected):
+            raise ValueError("CONNECT consent revocation checkpoint digest mismatch.")
+        return True
+
+    def verify_consent_revocation_checkpoint(self, checkpoint: dict[str, object]) -> bool:
+        """Verify a checkpoint's event prefix against this local append-only history."""
+        self.verify_consent_revocation_checkpoint_shape(checkpoint)
+        self.verify_consent_revocation_history()
+        count = int(checkpoint["event_count"])
+        with self._connect() as db:
+            rows = db.execute(
+                """SELECT event_id, event_hash FROM connect_consent_revocation_events
+                ORDER BY event_id LIMIT ?""", (count,)
+            ).fetchall()
+        if len(rows) != count:
+            raise sqlite3.DatabaseError("CONNECT consent revocation checkpoint prefix is missing.")
+        if count == 0:
+            return True
+        if (
+            int(rows[-1]["event_id"]) != checkpoint["head_event_id"]
+            or not hmac.compare_digest(str(rows[-1]["event_hash"]), str(checkpoint["head_hash"]))
+        ):
+            raise sqlite3.DatabaseError("CONNECT consent revocation checkpoint head mismatch.")
+        return True
+
+    @staticmethod
+    def _canonical_signed_consent_revocation_checkpoint(
+        checkpoint: dict[str, object], key_id: str
+    ) -> bytes:
+        return json.dumps(
+            {
+                "format": "parmar-connect-signed-consent-revocation-checkpoint-v1",
+                "key_id": key_id, "checkpoint": checkpoint,
+            },
+            sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False,
+        ).encode("ascii")
+
+    def sign_consent_revocation_checkpoint(
+        self, *, key: bytes, key_id: str
+    ) -> dict[str, object]:
+        """Sign a checkpoint with caller-held key material; no key is persisted."""
+        if not isinstance(key, bytes) or len(key) < 32:
+            raise ValueError("CONNECT consent checkpoint signing key must be at least 32 bytes.")
+        safe_key_id = self._backup_key_id(key_id)
+        checkpoint = self.create_consent_revocation_checkpoint()
+        signature = hmac.new(
+            key, self._canonical_signed_consent_revocation_checkpoint(checkpoint, safe_key_id),
+            hashlib.sha256,
+        ).hexdigest()
+        return {
+            "format": "parmar-connect-signed-consent-revocation-checkpoint-v1",
+            "key_id": safe_key_id, "checkpoint": checkpoint, "signature": signature,
+        }
+
+    @classmethod
+    def verify_signed_consent_revocation_checkpoint(
+        cls, envelope: dict[str, object], *, key: bytes, expected_key_id: str
+    ) -> dict[str, object]:
+        if not isinstance(key, bytes) or len(key) < 32:
+            raise ValueError("CONNECT consent checkpoint verification key must be at least 32 bytes.")
+        safe_key_id = cls._backup_key_id(expected_key_id)
+        if not isinstance(envelope, dict) or set(envelope) != {"format", "key_id", "checkpoint", "signature"}:
+            raise ValueError("CONNECT signed consent checkpoint shape is invalid.")
+        if envelope["format"] != "parmar-connect-signed-consent-revocation-checkpoint-v1":
+            raise ValueError("CONNECT signed consent checkpoint format is unsupported.")
+        if not isinstance(envelope["key_id"], str) or not hmac.compare_digest(envelope["key_id"], safe_key_id):
+            raise ValueError("CONNECT consent checkpoint key ID mismatch.")
+        checkpoint = envelope["checkpoint"]
+        cls.verify_consent_revocation_checkpoint_shape(checkpoint)
+        signature = envelope["signature"]
+        if not isinstance(signature, str) or len(signature) != 64 or any(ch not in "0123456789abcdef" for ch in signature):
+            raise ValueError("CONNECT consent checkpoint signature is invalid.")
+        expected = hmac.new(
+            key, cls._canonical_signed_consent_revocation_checkpoint(checkpoint, safe_key_id),
+            hashlib.sha256,
+        ).hexdigest()
+        if not hmac.compare_digest(signature, expected):
+            raise ValueError("CONNECT consent checkpoint signature verification failed.")
+        return dict(checkpoint)
+
+    def verify_consent_revocation_checkpoint_progression(
+        self, *, trusted_envelope: dict[str, object], trusted_key: bytes,
+        trusted_key_id: str, candidate_envelope: dict[str, object],
+        candidate_key: bytes, candidate_key_id: str,
+    ) -> dict[str, object]:
+        """Reject rollback/forks and verify the independently trusted prefix locally."""
+        trusted = self.verify_signed_consent_revocation_checkpoint(
+            trusted_envelope, key=trusted_key, expected_key_id=trusted_key_id
+        )
+        candidate = self.verify_signed_consent_revocation_checkpoint(
+            candidate_envelope, key=candidate_key, expected_key_id=candidate_key_id
+        )
+        trusted_count = int(trusted["event_count"])
+        candidate_count = int(candidate["event_count"])
+        if candidate_count < trusted_count:
+            raise sqlite3.DatabaseError("CONNECT consent revocation checkpoint rollback detected.")
+        if candidate_count == trusted_count and not hmac.compare_digest(
+            str(candidate["head_hash"]), str(trusted["head_hash"])
+        ):
+            raise sqlite3.DatabaseError("CONNECT consent revocation checkpoint fork detected.")
+        self.verify_consent_revocation_checkpoint(trusted)
+        self.verify_consent_revocation_checkpoint(candidate)
+        return {
+            "trusted_event_count": trusted_count,
+            "candidate_event_count": candidate_count,
+            "advanced": candidate_count > trusted_count,
+            "verified": True,
+        }
+
     def revoke_consent(
         self, *, owner_id: str, request_id: str,
         reason_code: str = "owner_revoked", now: datetime | None = None,
