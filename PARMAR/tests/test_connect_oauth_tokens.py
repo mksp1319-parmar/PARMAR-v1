@@ -531,6 +531,11 @@ def test_consent_checkpoint_outbox_is_durable_and_idempotent(registry):
     assert first["checkpoint_sha256"] == second["checkpoint_sha256"]
     assert first["status"] == second["status"] == "pending"
     assert len(registry.list_consent_revocation_checkpoint_outbox()) == 1
+    item = registry.get_consent_revocation_checkpoint_outbox_item(first["checkpoint_sha256"])
+    assert item["checkpoint_sha256"] == first["checkpoint_sha256"]
+    assert item["checkpoint_envelope"]["key_id"] == "consent-checkpoint"
+    with pytest.raises(KeyError, match="not found"):
+        registry.get_consent_revocation_checkpoint_outbox_item("f" * 64)
 
 
 def test_consent_anchor_receipt_is_verified_and_acknowledged_atomically(registry):
