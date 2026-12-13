@@ -96,7 +96,7 @@ class CandidateValidationTests(unittest.TestCase):
             targets=sorted(VISEMES | EXPRESSIONS)
             doc={"asset":{"version":"2.0"},"nodes":nodes,"skins":[{"joints":joints}],
                  "meshes":[{"extras":{"targetNames":targets},"primitives":[{"attributes":{"POSITION":0},"indices":1}]}],
-                 "accessors":[{"count":80001},{"count":240000}],
+                 "accessors":[{"count":80001,"min":[-0.3,-0.2,0.0],"max":[0.3,0.2,1.8]},{"count":240000}],
                  "images":[{"uri":"skin.png"},{"uri":"hair.png"},{"uri":"fabric.png"}],
                  "animations":[{"name":"idle"},{"name":"walk"},{"name":"run"}]}
             payload=json.dumps(doc,separators=(",",":")).encode()
