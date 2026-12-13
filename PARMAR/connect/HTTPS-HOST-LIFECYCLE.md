@@ -81,3 +81,8 @@ The SQLite recovery-report registry retains only reports that pass caller-key HM
 ## CONNECT-93 caller-key verification history
 
 A retained report can be re-verified only when the caller supplies the corresponding HMAC key and expected key ID. Successful verifications append a separate SQLite history record containing the report digest, key ID, timestamp, previous hash, and event hash; failed verification attempts are not recorded. The history has its own integrity verifier and bounded metadata listing. Keys are never persisted. The local chain is tamper-evident, not immutable or externally timestamped; independent anchoring remains necessary.
+
+
+## CONNECT-94 detached recovery registry export
+
+The recovery-report registry supports a deterministic, read-only JSON export containing retained signed envelopes and successful verification-history metadata. The export includes a SHA-256 digest over its canonical payload; its verifier independently checks the outer digest, report digest bindings, report hash chain, verification references, and verification hash chain without accessing or modifying SQLite. Export verification checks signature encoding and signed-envelope structure but cannot authenticate HMAC signatures without caller-held keys; use the key-aware retained-report verifier for that. The export is not a database restore image and does not import or overwrite records. Keep exported files private and anchor their digest independently for stronger tamper evidence.
