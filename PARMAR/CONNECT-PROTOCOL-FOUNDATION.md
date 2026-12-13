@@ -700,3 +700,10 @@ A trusted-versus-candidate progression verifier validates both independently sig
 Added a private SQLite registry for independently signed CONNECT-127 delegation checkpoints. Retention verifies the full portable evidence package and checkpoint signatures before writing; the checkpoint digest is the idempotency key, and conflicting content for an existing digest fails closed. Each retained record binds package digest, checkpoint key ID, timestamp, previous event hash, and a deterministic SHA-256 audit event hash.
 
 Added read-only registry integrity verification and bounded metadata listing. Verification checks envelope metadata, signature encoding, unique checkpoint digests, and the complete local append-only hash chain. HMAC authenticity still requires caller-held checkpoint keys; the local chain is tamper-evident, not immutable or independently anchored. No raw keys, network delivery, background worker, import/restore, listener, or runtime activation is introduced. Runtime NO-GO and human approval boundaries remain unchanged.
+
+
+## CONNECT-129 — Delegation checkpoint verification history
+
+Added an append-only SQLite history for successful cryptographic verification of retained delegation checkpoints. A verification event is recorded only after the portable evidence package, checkpoint signature, key IDs, and retained registry binding all validate. Events bind checkpoint/package digests, reviewer key ID, timestamp, previous hash, and event hash in one transaction.
+
+Added full-chain and retained-checkpoint reference verification, bounded metadata listing, deterministic verification-history checkpoints, and caller-key HMAC signing/verification. Failed verification does not create a success event. The audit chain is local and tamper-evident, not immutable; external custody is still required. No keys are persisted, and no network, worker, listener, import/restore, or runtime activation is introduced. Runtime NO-GO remains in force.
