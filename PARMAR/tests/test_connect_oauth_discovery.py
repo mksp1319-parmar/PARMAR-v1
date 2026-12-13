@@ -32,6 +32,8 @@ def test_authorization_server_metadata_is_standards_shaped_and_truthful():
     assert "revocation_endpoint" not in metadata
     assert "jwks_uri" not in metadata
     assert "registration_endpoint" not in metadata
+    assert "client_id_metadata_document_supported" not in metadata
+    assert "authorization_response_iss_parameter_supported" not in metadata
 
 
 def test_protected_resource_metadata_is_resource_and_issuer_bound():
