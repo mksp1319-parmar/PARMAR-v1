@@ -47,6 +47,31 @@ class SkinningValidationTests(unittest.TestCase):
         self.assertEqual(report["status"], "FAIL")
         self.assertIn("left_upper_arm", report["issues"][0])
 
+
+    def test_body_region_coverage_can_be_distributed_across_primitives(self):
+        doc, binary = fixture()
+        doc["nodes"].append({"name": "LeftUpperArm"})
+        doc["skins"][0]["joints"].append(1)
+        doc["meshes"][0]["primitives"].append({"attributes": {
+            "POSITION": 3, "JOINTS_0": 4, "WEIGHTS_0": 5
+        }})
+        binary += struct.pack("<3f", 1.0, 0.0, 0.0)
+        binary += struct.pack("<4B", 1, 0, 0, 0)
+        binary += struct.pack("<4f", 1.0, 0.0, 0.0, 0.0)
+        doc["bufferViews"].extend([
+            {"buffer": 0, "byteOffset": 32, "byteLength": 12},
+            {"buffer": 0, "byteOffset": 44, "byteLength": 4},
+            {"buffer": 0, "byteOffset": 48, "byteLength": 16},
+        ])
+        doc["accessors"].extend([
+            {"bufferView": 3, "componentType": 5126, "count": 1, "type": "VEC3"},
+            {"bufferView": 4, "componentType": 5121, "count": 1, "type": "VEC4"},
+            {"bufferView": 5, "componentType": 5126, "count": 1, "type": "VEC4"},
+        ])
+        report = validate_skinning(doc, binary)
+        self.assertEqual(report["status"], "PASS", report["issues"])
+        self.assertEqual(len(report["primitives"]), 2)
+
     def test_invalid_joint_slot_fails(self):
         doc, binary = fixture(joints=(1, 0, 0, 0))
         report = validate_skinning(doc, binary)

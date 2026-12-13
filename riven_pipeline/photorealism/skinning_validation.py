@@ -130,9 +130,6 @@ def validate_skinning(doc, binary, epsilon=1e-6, sum_tolerance=0.05):
                             for name in joint_names
                         )
                     }
-                    unweighted_regions = sorted(named_regions - set(region_vertices))
-                    if unweighted_regions:
-                        raise ValueError("named body joints have no weighted vertices: " + ", ".join(unweighted_regions))
                     if zero_weight_vertices:
                         raise ValueError(f"{zero_weight_vertices} vertices have no effective skin weights")
                     reports.append({
