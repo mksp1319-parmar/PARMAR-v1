@@ -8,6 +8,9 @@
     revoke: byId('connect-revoke-invitation'), feedback: byId('connect-invite-feedback'),
     refresh: byId('connect-refresh-requests'), inbox: byId('connect-inbox-state'),
     list: byId('connect-request-list'),
+    consentRefresh: byId('connect-refresh-consents'),
+    consentState: byId('connect-consent-state'),
+    consentList: byId('connect-consent-list'),
   };
   if (!ui.create || !ui.inbox || !ui.list) return;
   let csrfToken = null, invitationId = null, busy = false;
@@ -66,6 +69,7 @@
     busy = value;
     ui.create.disabled = value || Boolean(invitationId);
     ui.refresh.disabled = value;
+    if (ui.consentRefresh) ui.consentRefresh.disabled = value;
     ui.copy.disabled = value;
     ui.revoke.disabled = value;
   }
@@ -153,6 +157,93 @@
     }
   }
 
+  function renderConsents(records) {
+    if (!ui.consentList || !ui.consentState) return;
+    ui.consentList.replaceChildren();
+    ui.consentState.replaceChildren();
+    const mark = document.createElement('span');
+    mark.className = 'connect-inbox-mark';
+    mark.setAttribute('aria-hidden', 'true');
+    mark.textContent = records.length ? '✓' : '—';
+    const heading = document.createElement('strong');
+    heading.textContent = records.length
+      ? records.length + ' active approved connection' + (records.length === 1 ? '' : 's')
+      : 'No active approved connections';
+    const detail = document.createElement('p');
+    detail.textContent = records.length
+      ? 'Revoking a consent immediately invalidates its authorization codes and access/refresh tokens.'
+      : 'Approved clients will appear here. Revoked consents are excluded.';
+    ui.consentState.append(mark, heading, detail);
+    for (const record of records) {
+      const card = document.createElement('article');
+      card.className = 'connect-request-card';
+      const top = document.createElement('div');
+      top.className = 'connect-request-top';
+      const identity = document.createElement('div');
+      const name = document.createElement('strong');
+      name.textContent = typeof record.client?.name === 'string' ? record.client.name : 'Unidentified client';
+      const clientId = document.createElement('small');
+      clientId.textContent = typeof record.client?.id === 'string' ? record.client.id : 'Client identity unavailable';
+      identity.append(name, document.createElement('br'), clientId);
+      const state = document.createElement('small');
+      state.textContent = 'APPROVED';
+      top.append(identity, state);
+      const scopeGroup = document.createElement('div');
+      scopeGroup.className = 'connect-request-scopes';
+      const scopes = Array.isArray(record.approved_scopes)
+        ? record.approved_scopes.filter((scope) => typeof scope === 'string') : [];
+      for (const scope of scopes) {
+        const chip = document.createElement('span');
+        chip.textContent = scope;
+        scopeGroup.append(chip);
+      }
+      const actions = document.createElement('div');
+      actions.className = 'connect-request-actions';
+      const revoke = document.createElement('button');
+      revoke.type = 'button';
+      revoke.textContent = 'Revoke access';
+      revoke.addEventListener('click', () => { void revokeConsent(record); });
+      actions.append(revoke);
+      card.append(top, scopeGroup, actions);
+      ui.consentList.append(card);
+    }
+  }
+
+  async function refreshConsents() {
+    if (!ui.consentList || busy) return;
+    setBusy(true);
+    ui.consentState.textContent = 'Loading approved connections…';
+    try {
+      const data = await api('/api/connect/consents');
+      renderConsents(Array.isArray(data.consents) ? data.consents : []);
+    } catch (error) {
+      csrfToken = null;
+      ui.consentState.textContent = error.message || 'Approved connections are unavailable.';
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function revokeConsent(record) {
+    if (busy || !record || typeof record.request_id !== 'string') return;
+    if (!window.confirm('Revoke this client’s PARMAR access now? Its existing tokens will stop working.')) return;
+    setBusy(true);
+    try {
+      await api('/api/connect/consents/' + encodeURIComponent(record.request_id) + '/revoke', {
+        method: 'POST',
+        body: JSON.stringify({ reason_code: 'owner_revoked' }),
+      });
+      feedback('Consent revoked. Existing authorization codes and tokens are invalidated.', 'success');
+      const data = await api('/api/connect/consents');
+      renderConsents(Array.isArray(data.consents) ? data.consents : []);
+    } catch (error) {
+      csrfToken = null;
+      ui.consentState.textContent = error.message || 'Consent could not be revoked.';
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function createInvitation() {
     if (busy) return;
     if (invitationId) {
@@ -229,6 +320,7 @@
 
   ui.create.addEventListener('click', () => { void createInvitation(); });
   ui.refresh.addEventListener('click', () => { void refreshRequests(); });
+  if (ui.consentRefresh) ui.consentRefresh.addEventListener('click', () => { void refreshConsents(); });
   ui.revoke.addEventListener('click', () => { void revokeInvitation(); });
   ui.copy.addEventListener('click', async () => {
     if (!ui.url.value) return;
@@ -241,4 +333,5 @@
     }
   });
   void refreshRequests();
+  void refreshConsents();
 })();
