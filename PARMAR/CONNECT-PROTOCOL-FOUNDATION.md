@@ -845,3 +845,10 @@ Added a read-only replay operation that composes the signed portable decision-hi
 Before replay, the operation compares the local retained decision and evidence snapshot byte-canonically (canonical JSON) with the selected signed portable record. It then replays the trust decision using fresh caller-held trust keys and evaluates retention status at the caller-supplied timezone-qualified instant from the portable retention package. The result reports replay outcome and retention status separately; legal hold or expiry does not silently rewrite the historical decision or grant runtime authority.
 
 This operation is an audit/replay composition only. It does not purge, restore, import, mutate retention history, or activate runtime authorization. HMAC trust remains shared-secret evidence, not asymmetric non-repudiation. Runtime NO-GO and human approval boundaries remain unchanged.
+
+### CONNECT-146 — Retention directive temporal consistency
+
+Hardened the retention ledger so directives for the same decision cannot be appended with an issued-at timestamp earlier than that decision's previous directive. The append path checks this before inserting, and the detached history verifier independently enforces the same per-decision non-decreasing timestamp rule in addition to actor sequence and hash-chain checks.
+
+This closes a temporal backdating gap in CONNECT-145's as-of evaluator: a later appended directive can no longer claim an earlier issue time and silently rewrite a previously evaluated historical state. The as-of evaluator continues to include only directives issued at or before the requested instant. This is timestamp consistency under caller-trusted signed directives, not trusted time-stamping or proof of wall-clock truth. Runtime NO-GO, no-purge behavior, and human approval boundaries remain unchanged.
+
