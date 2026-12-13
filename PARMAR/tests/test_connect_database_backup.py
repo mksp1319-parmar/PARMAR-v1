@@ -1132,3 +1132,72 @@ def test_signed_recovery_registry_export_rechecks_report_chain_after_outer_rehas
         SQLiteInvitationRegistry.verify_signed_recovery_report_registry_export(
             changed, b"e" * 32, "registry-anchor-v1"
         )
+
+
+
+def test_recovery_registry_export_outbox_enqueue_is_idempotent_and_network_free(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    exported = registry.export_recovery_report_registry()
+    signed = SQLiteInvitationRegistry.sign_recovery_report_registry_export(
+        exported, b"e" * 32, "registry-anchor-v1"
+    )
+    first = registry.enqueue_recovery_report_registry_export(
+        signed, b"e" * 32, "registry-anchor-v1"
+    )
+    second = registry.enqueue_recovery_report_registry_export(
+        signed, b"e" * 32, "registry-anchor-v1"
+    )
+    assert first == second
+    assert first["status"] == "pending"
+    assert first["attempts"] == 0
+    assert registry.list_backup_key_audit_checkpoint_outbox()[0]["checkpoint_sha256"] == exported["export_sha256"]
+
+
+def test_recovery_registry_export_outbox_rejects_invalid_signature_before_enqueue(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    signed = SQLiteInvitationRegistry.sign_recovery_report_registry_export(
+        registry.export_recovery_report_registry(), b"e" * 32, "registry-anchor-v1"
+    )
+    signed["signature"] = "0" * 64
+    with pytest.raises(ValueError, match="signature verification failed"):
+        registry.enqueue_recovery_report_registry_export(
+            signed, b"e" * 32, "registry-anchor-v1"
+        )
+    assert registry.list_backup_key_audit_checkpoint_outbox() == []
+
+
+def test_recovery_registry_export_delivery_uses_authenticated_receipt_and_lease(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    exported = registry.export_recovery_report_registry()
+    signed = SQLiteInvitationRegistry.sign_recovery_report_registry_export(
+        exported, b"e" * 32, "registry-anchor-v1"
+    )
+    registry.enqueue_recovery_report_registry_export(
+        signed, b"e" * 32, "registry-anchor-v1"
+    )
+    sink = _CheckpointSink()
+    result = registry.deliver_recovery_report_registry_export(
+        signed, b"e" * 32, "registry-anchor-v1", sink,
+        receipt_key=_RECEIPT_KEY, receipt_key_id="sink-key-01",
+    )
+    assert result["status"] == "acknowledged"
+    assert result["checkpoint_sha256"] == exported["export_sha256"]
+    assert sink.calls == [(signed, exported["export_sha256"])]
+    assert registry.list_backup_key_audit_checkpoint_outbox()[0]["status"] == "acknowledged"
+
+
+def test_recovery_registry_export_delivery_rejects_unmatched_outbox_payload(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    exported = registry.export_recovery_report_registry()
+    signed = SQLiteInvitationRegistry.sign_recovery_report_registry_export(
+        exported, b"e" * 32, "registry-anchor-v1"
+    )
+    registry.enqueue_recovery_report_registry_export(
+        signed, b"e" * 32, "registry-anchor-v1"
+    )
+    altered = dict(signed, signature="f" * 64)
+    with pytest.raises(ValueError, match="signature verification failed"):
+        registry.deliver_recovery_report_registry_export(
+            altered, b"e" * 32, "registry-anchor-v1", _CheckpointSink(),
+            receipt_key=_RECEIPT_KEY, receipt_key_id="sink-key-01",
+        )
