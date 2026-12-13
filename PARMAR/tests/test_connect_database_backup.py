@@ -2357,6 +2357,14 @@ def test_anchor_recovery_rejects_untrusted_authority_and_wrong_replacement_proof
         SQLiteInvitationRegistry.verify_recovery_delivery_validation_anchor_receipt_export_with_recovery_history(
             package, **bad
         )
+    wrong_key = dict(args)
+    wrong_key["recoveries"] = [{
+        **args["recoveries"][0], "replacement_key": b"x" * 32,
+    }]
+    with pytest.raises(ValueError, match="proof-of-possession"):
+        SQLiteInvitationRegistry.verify_recovery_delivery_validation_anchor_receipt_export_with_recovery_history(
+            package, **wrong_key
+        )
 
 
 def test_anchor_recovery_rejects_identity_mismatch_and_revocation_cutover_conflict(tmp_path):
