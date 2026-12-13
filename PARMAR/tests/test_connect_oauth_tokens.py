@@ -2534,17 +2534,23 @@ def test_connect_140_signed_trust_decisions_retain_allow_and_deny_outcomes(tmp_p
         retention_until="2027-01-01T00:00:00+00:00", reason_code="standard_audit_retention",
         actor_key_id="retention-authority", actor_sequence=1,
         issued_at="2026-12-14T02:04:00+00:00", actor_key=retention_key)
+    with pytest.raises(ValueError, match="cannot be shortened"):
+        registry.record_consent_recovery_authority_delegation_verification_anchor_trust_decision_retention_event(
+            event_id="retention-shorten-rejected", decision_id="decision-allow-1", action="retain",
+            retention_until="2026-12-20T00:00:00+00:00", reason_code="invalid_shortening",
+            actor_key_id="retention-authority", actor_sequence=2,
+            issued_at="2026-12-14T02:04:30+00:00", actor_key=retention_key)
     registry.record_consent_recovery_authority_delegation_verification_anchor_trust_decision_retention_event(
         event_id="retention-hold-1", decision_id="decision-allow-1", action="hold",
         retention_until=None, reason_code="legal_review", actor_key_id="retention-authority",
-        actor_sequence=2, issued_at="2026-12-14T02:05:00+00:00", actor_key=retention_key)
+        actor_sequence=3, issued_at="2026-12-14T02:05:00+00:00", actor_key=retention_key)
     held_status = registry.get_consent_recovery_authority_delegation_verification_anchor_trust_decision_retention_status(
         "decision-allow-1", actor_keys=retention_keys, as_of="2028-01-01T00:00:00+00:00")
     assert held_status["status"] == "legal_hold" and held_status["expiry_eligible"] is False
     registry.record_consent_recovery_authority_delegation_verification_anchor_trust_decision_retention_event(
         event_id="retention-release-1", decision_id="decision-allow-1", action="release",
         retention_until=None, reason_code="review_completed", actor_key_id="retention-authority",
-        actor_sequence=3, issued_at="2028-01-02T00:00:00+00:00", actor_key=retention_key)
+        actor_sequence=4, issued_at="2028-01-02T00:00:00+00:00", actor_key=retention_key)
     expired_status = registry.get_consent_recovery_authority_delegation_verification_anchor_trust_decision_retention_status(
         "decision-allow-1", actor_keys=retention_keys, as_of="2028-01-03T00:00:00+00:00")
     assert expired_status["expiry_eligible"] is True
