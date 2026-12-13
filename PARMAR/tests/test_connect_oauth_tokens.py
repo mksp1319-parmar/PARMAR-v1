@@ -2164,3 +2164,50 @@ def test_consent_delegation_verification_anchor_rejects_untrusted_checkpoint_bin
             receipt,anchor_key=anchor_key,expected_anchor_key_id="anchor-binding",
             checkpoint_envelope=tampered,checkpoint_key=checkpoint_key,
             expected_checkpoint_key_id="checkpoint-binding")
+
+
+def test_connect_136_anchor_key_rotation_requires_dual_proof_and_ordered_trust(tmp_path):
+    old_key=b"connect-136-old-anchor-key-material-32"
+    new_key=b"connect-136-new-anchor-key-material-32"
+    third_key=b"connect-136-third-anchor-key-material"
+    rotate=SQLiteInvitationRegistry.sign_consent_recovery_authority_delegation_verification_anchor_key_rotation(
+        old_key_id="anchor-key-v1",new_key_id="anchor-key-v2",activation_sequence=12,
+        issued_at="2026-12-14T00:00:00+00:00",old_key=old_key,new_key=new_key)
+    verified=SQLiteInvitationRegistry.verify_consent_recovery_authority_delegation_verification_anchor_key_rotation(
+        rotate,old_key=old_key,new_key=new_key,expected_old_key_id="anchor-key-v1",
+        expected_new_key_id="anchor-key-v2",expected_activation_sequence=12)
+    assert verified["valid"] is True
+
+    tampered=dict(rotate)
+    tampered["old_key_signature"]="0"*64
+    with pytest.raises(ValueError,match="authorization or proof"):
+        SQLiteInvitationRegistry.verify_consent_recovery_authority_delegation_verification_anchor_key_rotation(
+            tampered,old_key=old_key,new_key=new_key,expected_old_key_id="anchor-key-v1",
+            expected_new_key_id="anchor-key-v2")
+    with pytest.raises(ValueError,match="both caller-held keys"):
+        SQLiteInvitationRegistry.verify_consent_recovery_authority_delegation_verification_anchor_key_rotation(
+            rotate,old_key=old_key,new_key=None,expected_old_key_id="anchor-key-v1",
+            expected_new_key_id="anchor-key-v2")
+    with pytest.raises(ValueError,match="cutover is invalid"):
+        SQLiteInvitationRegistry.verify_consent_recovery_authority_delegation_verification_anchor_key_rotation(
+            rotate,old_key=old_key,new_key=new_key,expected_old_key_id="anchor-key-v1",
+            expected_new_key_id="anchor-key-v2",expected_activation_sequence=13)
+
+    second=SQLiteInvitationRegistry.sign_consent_recovery_authority_delegation_verification_anchor_key_rotation(
+        old_key_id="anchor-key-v2",new_key_id="anchor-key-v3",activation_sequence=25,
+        issued_at="2026-12-14T00:05:00+00:00",old_key=new_key,new_key=third_key)
+    trust={"anchor-key-v1":old_key,"anchor-key-v2":new_key,"anchor-key-v3":third_key}
+    chain=SQLiteInvitationRegistry.verify_consent_recovery_authority_delegation_verification_anchor_key_rotation_chain(
+        [rotate,second],trusted_initial_key_id="anchor-key-v1",trusted_keys=trust)
+    assert chain["active_key_id"]=="anchor-key-v3"
+    assert chain["rotation_count"]==2
+
+    with pytest.raises(ValueError,match="fork, reused key, or non-increasing"):
+        SQLiteInvitationRegistry.verify_consent_recovery_authority_delegation_verification_anchor_key_rotation_chain(
+            [second],trusted_initial_key_id="anchor-key-v1",trusted_keys=trust)
+    with pytest.raises(ValueError,match="fork, reused key, or non-increasing"):
+        SQLiteInvitationRegistry.verify_consent_recovery_authority_delegation_verification_anchor_key_rotation_chain(
+            [rotate,rotate],trusted_initial_key_id="anchor-key-v1",trusted_keys=trust)
+    with pytest.raises(ValueError,match="trusted initial key"):
+        SQLiteInvitationRegistry.verify_consent_recovery_authority_delegation_verification_anchor_key_rotation_chain(
+            [rotate],trusted_initial_key_id="anchor-key-v1",trusted_keys={})
