@@ -6203,15 +6203,8 @@ class SQLiteInvitationRegistry(InvitationRegistry):
         safe_decision_key_id = self._backup_key_id(decision_key_id)
         if type(decision_sequence) is not int or decision_sequence < 1 or not isinstance(issued_at, str) or not issued_at:
             raise ValueError("CONNECT anchor trust decision sequence or timestamp is invalid.")
-        receipt_digest = hashlib.sha256(self._canonical_anchor_trust_decision_payload({
-            "format":"parmar-connect-anchor-trust-decision-v1", "decision_id":"placeholder",
-            "policy_id":"placeholder", "decision_key_id":"placeholder", "decision_sequence":1,
-            "issued_at":"placeholder", "outcome":"deny", "reason_code":"placeholder",
-            "receipt_export_sha256":"0"*64, "rotation_evidence_sha256":"0"*64,
-            "revocation_evidence_sha256":"0"*64, "receipt_count":0, "rotation_count":0,
-            "revocation_count":0, "signature":"0"*64
-        }) and json.dumps(export, sort_keys=True, separators=(",", ":"),
-                          ensure_ascii=True, allow_nan=False).encode("ascii")).hexdigest()
+        receipt_digest = hashlib.sha256(json.dumps(export, sort_keys=True, separators=(",", ":"),
+                                                     ensure_ascii=True, allow_nan=False).encode("ascii")).hexdigest()
         rotation_digest = hashlib.sha256(json.dumps(rotations, sort_keys=True, separators=(",", ":"),
                                                      ensure_ascii=True, allow_nan=False).encode("ascii")).hexdigest()
         revocation_digest = hashlib.sha256(json.dumps(revocations, sort_keys=True, separators=(",", ":"),
