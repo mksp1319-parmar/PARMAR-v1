@@ -2632,3 +2632,14 @@ body[data-active-section="home"] .topbar .global-search {
     width: 62vw;
   }
 }
+
+/* H-13 — restore horizontal centering of the desktop Knot stage.
+   The previous reference pass replaced translateX(-50%) with a vertical-only
+   transform, shifting the entire stage into the command surface's hitbox.
+   Preserve each desktop breakpoint's left/width values while centering the
+   stage on that anchor. Mobile rules remain unchanged. */
+@media (min-width: 761px) {
+  #section-home.home-5000 .home-core-stage {
+    transform: translateX(-50%) translateY(2.5%);
+  }
+}
