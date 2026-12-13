@@ -325,6 +325,47 @@ def test_consent_revocation_is_owner_scoped_and_idempotent(registry):
     ) is False
 
 
+def test_consent_revocation_appends_verifiable_audit_event(registry):
+    approved = approved_request(registry)
+    assert registry.revoke_consent(
+        owner_id="owner-1", request_id=approved.request_id,
+        reason_code="owner_withdrawn", now=NOW + timedelta(seconds=1),
+    ) is True
+    assert registry.verify_consent_revocation_history() is True
+    events = registry.list_consent_revocation_events(limit=10)
+    assert len(events) == 1
+    event = events[0]
+    assert event["request_id"] == approved.request_id
+    assert event["owner_id"] == "owner-1"
+    assert event["client_id"] == CLIENT.client_id
+    assert event["revoked_scopes"] == ["connect.tools.read"]
+    assert event["reason_code"] == "owner_withdrawn"
+    assert event["previous_hash"] == "0" * 64
+    assert len(event["event_hash"]) == 64
+
+
+def test_consent_revocation_audit_chain_detects_tampering(registry):
+    approved = approved_request(registry)
+    registry.revoke_consent(
+        owner_id="owner-1", request_id=approved.request_id,
+        now=NOW + timedelta(seconds=1),
+    )
+    with registry._connect() as db:
+        db.execute(
+            "UPDATE connect_consent_revocation_events SET reason_code='altered' WHERE request_id=?",
+            (approved.request_id,),
+        )
+    with pytest.raises(Exception, match="integrity failure"):
+        registry.verify_consent_revocation_history()
+
+
+def test_consent_revocation_audit_list_is_bounded(registry):
+    with pytest.raises(ValueError, match="between 1 and 500"):
+        registry.list_consent_revocation_events(limit=0)
+    with pytest.raises(ValueError, match="between 1 and 500"):
+        registry.list_consent_revocation_events(limit=501)
+
+
 def test_malformed_unicode_secrets_fail_closed_without_encoding_errors(registry, endpoint):
     bad_code = endpoint.handle(code_form("秘密"), now=NOW)
     assert bad_code.status_code == 400
