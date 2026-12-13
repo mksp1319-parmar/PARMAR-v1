@@ -118,7 +118,7 @@ test('desktop speech presentation falls back to look when talk animation is unav
   assert.deepEqual(calls, ['talk', 'look', { clear: 80 }]);
 });
 
-test('non-English speech keeps talk animation but does not guess English phonemes', () => {
+test('unsupported non-English speech keeps talk animation but clears guessed phonemes', () => {
   const root = { dataset: {}, querySelector: () => null, setAttribute: () => {} };
   const presentation = new VOKKIAvatarPresentation({ root });
   const calls = [];
@@ -127,6 +127,6 @@ test('non-English speech keeps talk animation but does not guess English phoneme
     setPhoneme(phoneme) { calls.push(phoneme); return true; },
     clearViseme(durationMs) { calls.push({ clear: durationMs }); },
   };
-  assert.equal(presentation.setSpeechState('SPEAKING', 0, 'नमस्ते', 'hi-IN'), true);
+  assert.equal(presentation.setSpeechState('SPEAKING', 0, 'bonjour', 'fr-FR'), true);
   assert.deepEqual(calls, ['talk', { clear: 80 }]);
 });
