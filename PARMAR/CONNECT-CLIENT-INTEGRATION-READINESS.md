@@ -22,6 +22,7 @@ The accurate state is **opt-in external redemption capability with host wiring a
 - The response creates a pending owner-inbox request. It explicitly reports `notification_delivery: not_configured`; no push notification is claimed.
 - HTTPS host passes its TLS socket as a separate connection context. It does not pass owner browser-session context to redemption.
 - Regression tests cover successful adapter redemption, owner inbox visibility, missing configuration, untrusted identity, malformed/duplicate JSON fields, wrong content type, replay, scope escalation, issuer path prefixes, and HTTPS-host socket forwarding.
+- Added a real TLS client-certificate integration test using a generated test CA: the server requires a client certificate, verifies the chain, resolves the registered certificate fingerprint, extracts the token from the invitation URL fragment, redeems it, verifies owner approval, and rejects replay. This is test coverage only; no production CA or listener is configured.
 
 ## Verified implementation map
 
@@ -43,7 +44,7 @@ The accurate state is **opt-in external redemption capability with host wiring a
 
 ### 1. Production transport identity and trust provisioning
 
-The HTTPS-host regression test proves the direct TLS socket is forwarded to the injected resolver. It uses a test resolver and does **not** prove a live client-certificate handshake or production mTLS deployment. The production `MutualTLSClientIdentityResolver` requires a direct server-side TLS socket, TLS 1.2/1.3, `CERT_REQUIRED`, a verified peer certificate, and a registered certificate fingerprint.
+The HTTPS-host integration test now exercises a real TLS client-certificate handshake against a generated test CA and the production `MutualTLSClientIdentityResolver`. It proves the test certificate chain and registered fingerprint are checked in the test environment. It does **not** establish a production client CA, certificate issuance/rotation/revocation operations, vendor identity, or deployed mTLS configuration. The resolver requires a direct server-side TLS socket, TLS 1.2/1.3, `CERT_REQUIRED`, a verified peer certificate, and a registered certificate fingerprint.
 
 Still required: deliberate client CA trust configuration, certificate issuance/rotation/revocation operations, fingerprint registration, secure deployment configuration, and a real certificate-authenticated integration test. No forwarded-header identity mode may be added as a fallback.
 
@@ -67,11 +68,10 @@ No compatibility is inferred across ChatGPT, Claude, Gemini, or other products. 
 
 ## Next safe implementation order
 
-1. Add/verify a real test-certificate mTLS handshake using a dedicated test CA, including rejection of absent, untrusted, and unregistered certificates.
-2. Add a local end-to-end test that creates a share link, extracts its fragment, redeems it over the HTTPS host, observes the owner inbox request, approves/rejects it, and proves replay fails.
-3. Compose OAuth authorization + PKCE + token endpoint + MCP read-only calls through the same HTTPS host and test expiry/revocation.
-4. Add client-specific compatibility evidence only after testing a named client/version against its official supported integration mechanism.
-5. Complete independent TLS/CA, OAuth, secret-handling, rate-limit, audit-retention, monitoring, and account-authorization review before any production listener or runtime activation.
+1. Extend the mTLS integration test to explicitly reject absent, untrusted, and unregistered client certificates.
+2. Compose OAuth authorization + PKCE + token endpoint + MCP read-only calls through the same HTTPS host and test expiry/revocation.
+3. Add client-specific compatibility evidence only after testing a named client/version against its official supported integration mechanism.
+4. Complete independent TLS/CA, OAuth, secret-handling, rate-limit, audit-retention, monitoring, and account-authorization review before any production listener or runtime activation.
 
 ## Acceptance criteria for a real client connection
 
