@@ -820,3 +820,12 @@ Added a separate append-only retention-directive ledger for signed trust decisio
 Supported actions are `retain`, `hold`, and `release`. Retention deadlines cannot be shortened by a later directive. A legal hold cannot be duplicated, and a release requires an active hold. The offline history verifier checks directive signatures, actor identity/sequence, unique IDs, and the complete append-only event chain. The status evaluator distinguishes unclassified, retained, legal-hold, and retention-expired records, and reports expiry eligibility without deleting anything.
 
 This milestone deliberately introduces no purge, compaction, automatic deletion, or evidence mutation. Expiry eligibility is a governance signal only; any future destruction process would require a separately approved policy, authorization boundary, and independently auditable workflow. The controls do not activate runtime authorization or change the existing Runtime NO-GO boundary.
+
+
+### CONNECT-144 — Portable Retention Evidence Export & Independent Verification
+
+Added a bounded portable export for the complete signed decision-retention directive ledger. Export verifies the retained directive signatures and local append-only hash chain before packaging the event envelopes, previous-hash links, ordered count, and ledger head. The package is authenticated with a caller-held HMAC package key and explicit package key ID. Neither actor keys nor package keys are serialized.
+
+The detached verifier checks package shape, expected package-key identity, package digest and signature, each directive signature using caller-supplied actor-key mappings, per-actor sequence monotonicity, directive uniqueness, event-chain continuity, and the final head hash. A progression verifier validates both trusted and candidate exports, rejects rollback, and requires the candidate to preserve the complete trusted event prefix before accepting append-only extension. Export limits are bounded and reject truncation.
+
+This is offline integrity evidence under caller-trusted shared HMAC keys, not asymmetric non-repudiation or immutable external storage. It does not import or restore history, alter retention directives, purge evidence, or activate runtime authorization. Expiry remains an eligibility signal only; Runtime NO-GO and human approval boundaries are unchanged.
