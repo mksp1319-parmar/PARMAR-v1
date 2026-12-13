@@ -714,3 +714,10 @@ Added full-chain and retained-checkpoint reference verification, bounded metadat
 Added a read-only portable export containing retained signed delegation checkpoint envelopes and the append-only successful-verification event chain. The export is canonicalized, SHA-256 digested, and HMAC-signed with a caller-held export key. Detached verification checks the export signature, every retained checkpoint signature using caller-supplied checkpoint-key mappings, checkpoint/package bindings, event hashes, and the complete event chain. Trusted-versus-candidate progression rejects rollback and any changed trusted event prefix.
 
 Important boundary: the portable package proves integrity and continuity of recorded verification events and retained checkpoint signatures; it does not independently replay the original delegation evidence verification because original evidence packages and their trust mappings are not stored in this registry. HMAC remains shared-secret authentication, not asymmetric non-repudiation. No keys are exported, and no network, worker, import/restore, listener, or runtime activation is added. Runtime NO-GO remains.
+
+
+## CONNECT-131 — Verification export retention registry and independent checkpoint
+
+Added a dedicated SQLite registry for portable verification-history exports. Each retained export is re-verified against caller-held package and checkpoint keys before insertion; the canonical signed envelope is retained with a digest-keyed idempotency key and append-only local hash-chain event. Added full registry integrity checks and bounded metadata listing.
+
+Added deterministic export-registry checkpoints and caller-held HMAC signing/verification, plus trusted-versus-candidate monotonic checkpoint comparison that rejects count rollback and same-position forks. HMAC remains shared-secret authentication; local hash chains are tamper-evident, not immutable. No secret keys are stored, and no network delivery, worker, import/restore, listener, or runtime activation is introduced. Runtime NO-GO remains.
