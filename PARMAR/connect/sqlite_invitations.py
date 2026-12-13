@@ -458,6 +458,111 @@ class SQLiteInvitationRegistry(InvitationRegistry):
             previous_hash = row["event_hash"]
         return True
 
+    def export_recovery_report_registry(self) -> dict[str, object]:
+        """Create a deterministic, read-only export with independently verifiable hashes."""
+        self.verify_recovery_report_registry()
+        self.verify_recovery_report_verification_history()
+        with self._connect() as db:
+            reports = db.execute(
+                "SELECT report_id, report_sha256, key_id, created_at, envelope_json, "
+                "previous_hash, event_hash FROM connect_recovery_reports ORDER BY rowid"
+            ).fetchall()
+            verifications = db.execute(
+                "SELECT verification_id, report_sha256, key_id, verified_at, previous_hash, event_hash "
+                "FROM connect_recovery_report_verifications ORDER BY verification_id"
+            ).fetchall()
+        payload: dict[str, object] = {
+            "format": "parmar-connect-recovery-report-registry-export-v1",
+            "reports": [
+                {
+                    "report_id": row["report_id"], "report_sha256": row["report_sha256"],
+                    "key_id": row["key_id"], "created_at": row["created_at"],
+                    "envelope": json.loads(row["envelope_json"]),
+                    "previous_hash": row["previous_hash"], "event_hash": row["event_hash"],
+                } for row in reports
+            ],
+            "verifications": [dict(row) for row in verifications],
+        }
+        canonical = json.dumps(
+            payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False
+        ).encode("ascii")
+        return {**payload, "export_sha256": hashlib.sha256(canonical).hexdigest()}
+
+    @staticmethod
+    def verify_recovery_report_registry_export(export: dict[str, object]) -> bool:
+        """Verify a detached export without writing to or restoring any database."""
+        if not isinstance(export, dict) or set(export) != {
+            "format", "reports", "verifications", "export_sha256"
+        } or export.get("format") != "parmar-connect-recovery-report-registry-export-v1":
+            raise ValueError("CONNECT recovery registry export envelope is invalid.")
+        reports = export.get("reports")
+        verifications = export.get("verifications")
+        if not isinstance(reports, list) or not isinstance(verifications, list):
+            raise ValueError("CONNECT recovery registry export collections are invalid.")
+        payload = {key: export[key] for key in ("format", "reports", "verifications")}
+        canonical = json.dumps(
+            payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False
+        ).encode("ascii")
+        digest = hashlib.sha256(canonical).hexdigest()
+        if not isinstance(export.get("export_sha256"), str) or not hmac.compare_digest(
+            digest, export["export_sha256"]
+        ):
+            raise ValueError("CONNECT recovery registry export digest mismatch.")
+        previous = "0" * 64
+        seen: set[str] = set()
+        report_digests: set[str] = set()
+        for record in reports:
+            if not isinstance(record, dict) or set(record) != {
+                "report_id", "report_sha256", "key_id", "created_at",
+                "envelope", "previous_hash", "event_hash"
+            }:
+                raise ValueError("CONNECT recovery registry report record is invalid.")
+            if record["previous_hash"] != previous:
+                raise ValueError("CONNECT recovery registry report chain mismatch.")
+            envelope = record["envelope"]
+            if not isinstance(envelope, dict) or envelope.get("format") != "parmar-connect-signed-recovery-report-v1":
+                raise ValueError("CONNECT recovery registry report envelope is invalid.")
+            if envelope.get("key_id") != record["key_id"]:
+                raise ValueError("CONNECT recovery registry report key ID mismatch.")
+            report_bytes = SQLiteInvitationRegistry.serialize_recovery_validation_report(envelope.get("report"))
+            report_digest = hashlib.sha256(report_bytes).hexdigest()
+            if report_digest != record["report_sha256"] or envelope.get("report_sha256") != report_digest:
+                raise ValueError("CONNECT recovery registry report digest mismatch.")
+            signature = envelope.get("signature")
+            if not isinstance(signature, str) or len(signature) != 64 or any(
+                char not in "0123456789abcdef" for char in signature
+            ):
+                raise ValueError("CONNECT recovery registry report signature encoding is invalid.")
+            if report_digest in report_digests:
+                raise ValueError("CONNECT recovery registry contains duplicate reports.")
+            expected = SQLiteInvitationRegistry._recovery_report_record_hash(
+                record["report_id"], report_digest, record["key_id"], record["created_at"], previous
+            )
+            if not isinstance(record["event_hash"], str) or not hmac.compare_digest(
+                expected, record["event_hash"]
+            ):
+                raise ValueError("CONNECT recovery registry report event hash mismatch.")
+            report_digests.add(report_digest)
+            previous = record["event_hash"]
+        previous = "0" * 64
+        for record in verifications:
+            if not isinstance(record, dict) or set(record) != {
+                "verification_id", "report_sha256", "key_id", "verified_at",
+                "previous_hash", "event_hash"
+            }:
+                raise ValueError("CONNECT recovery registry verification record is invalid.")
+            if record["report_sha256"] not in report_digests or record["previous_hash"] != previous:
+                raise ValueError("CONNECT recovery registry verification chain/reference mismatch.")
+            expected = SQLiteInvitationRegistry._recovery_report_verification_hash(
+                record["report_sha256"], record["key_id"], record["verified_at"], previous
+            )
+            if not isinstance(record["event_hash"], str) or not hmac.compare_digest(
+                expected, record["event_hash"]
+            ):
+                raise ValueError("CONNECT recovery registry verification event hash mismatch.")
+            previous = record["event_hash"]
+        return True
+
     def list_retained_recovery_reports(self, *, limit: int = 100) -> list[dict[str, object]]:
         if type(limit) is not int or not 1 <= limit <= 500:
             raise ValueError("CONNECT recovery report limit must be between 1 and 500.")
