@@ -129,6 +129,18 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                     claim_token TEXT NOT NULL,
                     lease_expires_at TEXT NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS connect_recovery_export_delivery_events (
+                    delivery_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    export_sha256 TEXT NOT NULL UNIQUE,
+                    envelope_sha256 TEXT NOT NULL,
+                    receipt_id TEXT NOT NULL,
+                    receipt_key_id TEXT NOT NULL,
+                    acknowledged_at TEXT NOT NULL,
+                    previous_hash TEXT NOT NULL,
+                    event_hash TEXT NOT NULL UNIQUE
+                );
+                CREATE INDEX IF NOT EXISTS idx_connect_recovery_export_delivery_events_time
+                    ON connect_recovery_export_delivery_events(acknowledged_at, delivery_id);
                 CREATE TABLE IF NOT EXISTS connect_recovery_reports (
                     report_id TEXT PRIMARY KEY,
                     report_sha256 TEXT NOT NULL UNIQUE,
@@ -1295,7 +1307,8 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                 "CONNECT recovery export outbox payload does not match the supplied signed export."
             )
         return self.deliver_backup_key_audit_checkpoint(
-            digest, transport, receipt_key=receipt_key, receipt_key_id=receipt_key_id
+            digest, transport, receipt_key=receipt_key, receipt_key_id=receipt_key_id,
+            _recovery_export=True,
         )
 
     @staticmethod
@@ -1305,9 +1318,11 @@ class SQLiteInvitationRegistry(InvitationRegistry):
 
     def deliver_backup_key_audit_checkpoint(
         self, checkpoint_sha256: str, transport: object, *,
-        receipt_key: bytes, receipt_key_id: str
+        receipt_key: bytes, receipt_key_id: str, _recovery_export: bool = False
     ) -> dict[str, object]:
         """Deliver with a SQLite lease; stale workers cannot acknowledge newer claims."""
+        if type(_recovery_export) is not bool:
+            raise TypeError("CONNECT recovery export delivery marker must be boolean.")
         if (
             not isinstance(checkpoint_sha256, str) or len(checkpoint_sha256) != 64
             or any(char not in "0123456789abcdef" for char in checkpoint_sha256)
@@ -1424,6 +1439,36 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                    WHERE checkpoint_sha256=? AND status='pending'""",
                 (acknowledged_at, receipt_id, checkpoint_sha256),
             )
+            if updated.rowcount == 1 and _recovery_export:
+                envelope_json = db.execute(
+                    "SELECT checkpoint_json FROM connect_backup_checkpoint_outbox WHERE checkpoint_sha256=?",
+                    (checkpoint_sha256,),
+                ).fetchone()["checkpoint_json"]
+                envelope_digest = hashlib.sha256(envelope_json.encode("ascii")).hexdigest()
+                previous = db.execute(
+                    "SELECT event_hash FROM connect_recovery_export_delivery_events ORDER BY delivery_id DESC LIMIT 1"
+                ).fetchone()
+                previous_hash = str(previous["event_hash"]) if previous else "0" * 64
+                event_fields = {
+                    "export_sha256": checkpoint_sha256,
+                    "envelope_sha256": envelope_digest,
+                    "receipt_id": receipt_id,
+                    "receipt_key_id": receipt_key_id,
+                    "acknowledged_at": acknowledged_at,
+                    "previous_hash": previous_hash,
+                }
+                event_hash = hashlib.sha256(json.dumps(
+                    event_fields, sort_keys=True, separators=(",", ":"),
+                    ensure_ascii=True, allow_nan=False,
+                ).encode("ascii")).hexdigest()
+                db.execute(
+                    """INSERT INTO connect_recovery_export_delivery_events
+                       (export_sha256, envelope_sha256, receipt_id, receipt_key_id,
+                        acknowledged_at, previous_hash, event_hash)
+                       VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                    (checkpoint_sha256, envelope_digest, receipt_id, receipt_key_id,
+                     acknowledged_at, previous_hash, event_hash),
+                )
             db.execute(
                 "DELETE FROM connect_backup_checkpoint_claims WHERE checkpoint_sha256=? AND claim_token=?",
                 (checkpoint_sha256, claim_token),
@@ -1446,6 +1491,62 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                 "WHERE checkpoint_sha256=?", (checkpoint_sha256,)
             ).fetchone()
         return str(row["receipt_id"]) if row and row["receipt_id"] else None
+
+    @staticmethod
+    def _recovery_export_delivery_event_hash(fields: dict[str, object]) -> str:
+        return hashlib.sha256(json.dumps(
+            fields, sort_keys=True, separators=(",", ":"),
+            ensure_ascii=True, allow_nan=False,
+        ).encode("ascii")).hexdigest()
+
+    def verify_recovery_export_delivery_history(self) -> bool:
+        """Verify the local hash chain linking accepted recovery-export receipts."""
+        with self._connect() as db:
+            rows = db.execute(
+                """SELECT export_sha256, envelope_sha256, receipt_id, receipt_key_id,
+                          acknowledged_at, previous_hash, event_hash
+                   FROM connect_recovery_export_delivery_events ORDER BY delivery_id"""
+            ).fetchall()
+        previous_hash = "0" * 64
+        seen_exports: set[str] = set()
+        for row in rows:
+            fields = {
+                "export_sha256": row["export_sha256"],
+                "envelope_sha256": row["envelope_sha256"],
+                "receipt_id": row["receipt_id"],
+                "receipt_key_id": row["receipt_key_id"],
+                "acknowledged_at": row["acknowledged_at"],
+                "previous_hash": row["previous_hash"],
+            }
+            if (
+                fields["export_sha256"] in seen_exports
+                or fields["previous_hash"] != previous_hash
+                or not hmac.compare_digest(
+                    str(row["event_hash"]), self._recovery_export_delivery_event_hash(fields)
+                )
+            ):
+                raise sqlite3.DatabaseError(
+                    "CONNECT recovery export delivery history integrity failure."
+                )
+            seen_exports.add(str(fields["export_sha256"]))
+            previous_hash = str(row["event_hash"])
+        return True
+
+    def list_recovery_export_delivery_events(
+        self, *, limit: int = 100
+    ) -> list[dict[str, object]]:
+        if type(limit) is not int or not 1 <= limit <= 500:
+            raise ValueError("CONNECT recovery export delivery limit must be between 1 and 500.")
+        self.verify_recovery_export_delivery_history()
+        with self._connect() as db:
+            rows = db.execute(
+                """SELECT export_sha256, envelope_sha256, receipt_id, receipt_key_id,
+                          acknowledged_at, previous_hash, event_hash
+                   FROM connect_recovery_export_delivery_events
+                   ORDER BY delivery_id DESC LIMIT ?""",
+                (limit,),
+            ).fetchall()
+        return [dict(row) for row in rows]
 
     def list_backup_key_audit_checkpoint_outbox(
         self, *, limit: int = 100
