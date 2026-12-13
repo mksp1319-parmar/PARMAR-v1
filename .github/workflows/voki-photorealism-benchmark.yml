@@ -43,7 +43,7 @@ jobs:
           python3 riven_pipeline/photorealism/validate_identity_profiles.py \\
             --root riven_pipeline/photorealism \\
             --out dist/identity-profile-validation.json
-          python3 -m unittest tests.test_voki_identity_profiles -v
+          python3 -m unittest discover -s tests -p 'test_voki_identity_profiles.py' -v
       - name: Generate high-detail RIVEN, NYRA and ALTHEA candidates
         run: |
           set -euo pipefail
