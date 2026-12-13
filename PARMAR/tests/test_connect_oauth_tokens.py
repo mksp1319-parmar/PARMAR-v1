@@ -2649,6 +2649,12 @@ def test_connect_140_signed_trust_decisions_retain_allow_and_deny_outcomes(tmp_p
         expected_policy_version="1.0.0",
         expected_ruleset_sha256=portable_held["policy_ruleset_sha256"])
     assert verified_policy["verified"] is True
+    with pytest.raises(ValueError, match="policy binding shape is invalid"):
+        SQLiteInvitationRegistry.verify_consent_recovery_authority_delegation_verification_anchor_trust_decision_retention_policy_binding(
+            {**policy_binding, "untrusted_extra": True})
+    with pytest.raises(ValueError, match="policy binding is invalid"):
+        SQLiteInvitationRegistry.verify_consent_recovery_authority_delegation_verification_anchor_trust_decision_retention_policy_binding(
+            None)
     altered_policy_binding = {**policy_binding, "policy_ruleset_sha256": "0" * 64}
     with pytest.raises(ValueError, match="does not match the trusted policy descriptor"):
         SQLiteInvitationRegistry.verify_consent_recovery_authority_delegation_verification_anchor_trust_decision_retention_policy_binding(
