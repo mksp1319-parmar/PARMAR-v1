@@ -2053,3 +2053,26 @@ def test_consent_delegation_verification_export_registry_and_checkpoint(tmp_path
     checked=reg.verify_signed_consent_recovery_authority_delegation_verification_export_registry_checkpoint(
         signed,key=anchor,expected_key_id="registry-131-anchor-checkpoint-v1")
     assert checked["export_count"]==1
+
+
+def test_consent_delegation_verification_export_anchor_receipt_lifecycle(tmp_path):
+    anchor_key=b"anchor-receipt-132-key-material-32bytes"
+    checkpoint_key=b"registry-checkpoint-132-key-material"
+    registry=SQLiteInvitationRegistry(str(tmp_path/"anchor-receipt-132.db"))
+    # Empty export registry has a valid deterministic checkpoint.
+    cp=registry.create_consent_recovery_authority_delegation_verification_export_registry_checkpoint()
+    signed=registry.sign_consent_recovery_authority_delegation_verification_export_registry_checkpoint(
+        cp,key=checkpoint_key,key_id="registry-checkpoint-132")
+    receipt=registry.sign_consent_recovery_authority_delegation_verification_anchor_receipt(
+        receipt_id="anchor-receipt-132",nonce="anchor-nonce-132",anchor_key_id="independent-anchor-132",
+        anchor_sequence=1,checkpoint=signed,issued_at="2026-12-14T00:00:00+00:00",anchor_key=anchor_key)
+    result=registry.record_consent_recovery_authority_delegation_verification_anchor_receipt(
+        receipt,anchor_key=anchor_key,expected_anchor_key_id="independent-anchor-132",
+        checkpoint_key=checkpoint_key,expected_checkpoint_key_id="registry-checkpoint-132")
+    assert result["recorded"] is True
+    assert registry.verify_consent_recovery_authority_delegation_verification_anchor_receipt_history()["receipt_count"]==1
+    assert len(registry.list_consent_recovery_authority_delegation_verification_anchor_receipts())==1
+    with pytest.raises(ValueError,match="rollback or replay"):
+        registry.record_consent_recovery_authority_delegation_verification_anchor_receipt(
+            receipt,anchor_key=anchor_key,expected_anchor_key_id="independent-anchor-132",
+            checkpoint_key=checkpoint_key,expected_checkpoint_key_id="registry-checkpoint-132")
