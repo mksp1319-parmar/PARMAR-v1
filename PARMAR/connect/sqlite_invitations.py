@@ -2156,6 +2156,15 @@ class SQLiteInvitationRegistry(InvitationRegistry):
             raise ValueError("CONNECT validation checkpoint signature verification failed.")
         return dict(envelope["checkpoint"])
 
+    @classmethod
+    def _verify_signed_recovery_delivery_validation_checkpoint_payload(
+        cls, envelope, *, key, expected_key_id,
+    ):
+        """Compatibility wrapper used by detached anchor-receipt verification."""
+        return cls.verify_signed_recovery_delivery_validation_checkpoint(
+            envelope, key=key, expected_key_id=expected_key_id
+        )
+
     def verify_recovery_delivery_validation_checkpoint(self, checkpoint):
         self.verify_recovery_delivery_validation_report_registry()
         with self._connect() as db:
