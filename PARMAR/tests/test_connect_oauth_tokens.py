@@ -2576,7 +2576,7 @@ def test_connect_140_signed_trust_decisions_retain_allow_and_deny_outcomes(tmp_p
             retention_trusted, actor_keys={}, package_key=package_key,
             expected_package_key_id="retention-history-package")
     registry.record_consent_recovery_authority_delegation_verification_anchor_trust_decision_retention_event(
-        event_id="retention-set-2", decision_id="decision-allow-2", action="retain",
+        event_id="retention-set-2", decision_id="decision-deny-2", action="retain",
         retention_until="2027-06-01T00:00:00+00:00", reason_code="standard_audit_retention",
         actor_key_id="retention-authority", actor_sequence=5,
         issued_at="2026-12-14T02:06:00+00:00", actor_key=retention_key)
