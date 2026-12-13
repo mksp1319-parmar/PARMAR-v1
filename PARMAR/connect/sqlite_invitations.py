@@ -3085,7 +3085,8 @@ class SQLiteInvitationRegistry(InvitationRegistry):
             revocation_payload = revocation["verified"]
             if (revocation_payload["effective_sequence"] != certificate.get("effective_sequence")
                 or revocation_payload["authority_key_id"] != authority_id
-                or revocation_payload["anchor_id"] != safe_anchor):
+                or revocation_payload["anchor_id"] != safe_anchor
+                or revocation_payload["reason_code"] != cls._backup_key_id(certificate.get("reason_code"))):
                 raise ValueError("CONNECT recovery and revocation cutover certificates conflict.")
             if not hmac.compare_digest(revocation["authority_key"], authority_key):
                 raise ValueError("CONNECT recovery and revocation authority custody mismatch.")
