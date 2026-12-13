@@ -1674,16 +1674,16 @@ def test_recovery_delivery_validation_registry_export_rejects_rollback(tmp_path)
         )
 
 
-def _make_validation_anchor_receipt(registry, checkpoint_envelope, *, sequence=1, receipt_id="anchor-r1", nonce="nonce-r1"):
+def _make_validation_anchor_receipt(registry, checkpoint_envelope, *, sequence=1, receipt_id="anchor-r1", nonce="nonce-r1", key_id="external-anchor-v1", key=b"external-anchor-receipt-key-32-bytes"):
     checkpoint = checkpoint_envelope["checkpoint"]
     canonical = json.dumps(checkpoint_envelope, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False).encode("ascii")
     return registry.sign_recovery_delivery_validation_anchor_receipt({
-        "receipt_id": receipt_id, "nonce": nonce, "anchor_key_id": "external-anchor-v1",
+        "receipt_id": receipt_id, "nonce": nonce, "anchor_key_id": key_id,
         "anchor_sequence": sequence, "checkpoint_sha256": hashlib.sha256(canonical).hexdigest(),
         "checkpoint_head_hash": checkpoint["head_hash"],
         "checkpoint_report_count": checkpoint["report_count"],
         "issued_at": "2026-12-13T00:00:00+00:00",
-    }, key=b"external-anchor-receipt-key-32-bytes", key_id="external-anchor-v1")
+    }, key=key, key_id=key_id)
 
 
 def test_validation_anchor_receipt_is_bound_and_recorded_once(tmp_path):
@@ -1940,3 +1940,93 @@ def test_validation_anchor_key_rotation_rejects_wrong_key_and_identity():
             expected_anchor_id="other-anchor", expected_old_key_id="anchor-key-v1",
             expected_new_key_id="anchor-key-v2",
         )
+
+
+
+def test_validation_anchor_export_key_history_enforces_rotation_cutover(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    checkpoint = registry.sign_recovery_delivery_validation_checkpoint(
+        registry.create_recovery_delivery_validation_checkpoint(),
+        key=b"c" * 32, key_id="validation-checkpoint-v1"
+    )
+    old_key, new_key = b"o" * 32, b"n" * 32
+    common = dict(
+        expected_anchor_key_id="anchor-main", checkpoint_envelope=checkpoint,
+        checkpoint_key=b"c" * 32, expected_checkpoint_key_id="validation-checkpoint-v1",
+    )
+    first = _make_validation_anchor_receipt(
+        registry, checkpoint, key_id="anchor-key-v1", key=old_key,
+        receipt_id="rotation-r1", nonce="rotation-n1", sequence=1,
+    )
+    registry.record_recovery_delivery_validation_anchor_receipt(first, receipt_key=old_key, **common)
+    rotation = SQLiteInvitationRegistry.create_recovery_delivery_anchor_key_rotation(
+        anchor_id="anchor-main", old_key_id="anchor-key-v1", new_key_id="anchor-key-v2",
+        effective_sequence=2, issued_at="2026-12-13T00:00:00+00:00",
+        old_key=old_key, new_key=new_key,
+    )
+    second = _make_validation_anchor_receipt(
+        registry, checkpoint, key_id="anchor-key-v2", key=new_key,
+        receipt_id="rotation-r2", nonce="rotation-n2", sequence=2,
+    )
+    registry.record_recovery_delivery_validation_anchor_receipt(
+        second, receipt_key=new_key, expected_anchor_key_id="anchor-key-v2",
+        checkpoint_envelope=checkpoint, checkpoint_key=b"c" * 32,
+        expected_checkpoint_key_id="validation-checkpoint-v1",
+    )
+    package = registry.export_recovery_delivery_validation_anchor_receipts(
+        package_key=b"package-export-key-material-32-bytes", package_key_id="receipt-export-v1",
+    )
+    result = SQLiteInvitationRegistry.verify_recovery_delivery_validation_anchor_receipt_export_with_key_history(
+        package, anchor_id="anchor-main", initial_key_id="anchor-key-v1", initial_key=old_key,
+        rotations=[{"rotation": rotation, "old_key": old_key, "new_key": new_key}],
+        checkpoint_keys={"validation-checkpoint-v1": b"c" * 32},
+        package_key=b"package-export-key-material-32-bytes",
+        expected_package_key_id="receipt-export-v1",
+    )
+    assert result["verified"] is True
+    assert result["verified_key_ids"] == ["anchor-key-v1", "anchor-key-v2"]
+    assert result["verified_rotation_count"] == 1
+
+
+def test_validation_anchor_export_key_history_rejects_wrong_key_chain_and_cutover(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    checkpoint = registry.sign_recovery_delivery_validation_checkpoint(
+        registry.create_recovery_delivery_validation_checkpoint(),
+        key=b"c" * 32, key_id="validation-checkpoint-v1"
+    )
+    old_key, new_key = b"o" * 32, b"n" * 32
+    receipt = _make_validation_anchor_receipt(
+        registry, checkpoint, key_id="anchor-key-v2", key=new_key,
+        receipt_id="rotation-r1", nonce="rotation-n1", sequence=1,
+    )
+    registry.record_recovery_delivery_validation_anchor_receipt(
+        receipt, receipt_key=new_key, expected_anchor_key_id="anchor-key-v2",
+        checkpoint_envelope=checkpoint, checkpoint_key=b"c" * 32,
+        expected_checkpoint_key_id="validation-checkpoint-v1",
+    )
+    package = registry.export_recovery_delivery_validation_anchor_receipts(
+        package_key=b"package-export-key-material-32-bytes", package_key_id="receipt-export-v1",
+    )
+    rotation = SQLiteInvitationRegistry.create_recovery_delivery_anchor_key_rotation(
+        anchor_id="anchor-main", old_key_id="anchor-key-v1", new_key_id="anchor-key-v2",
+        effective_sequence=2, issued_at="2026-12-13T00:00:00+00:00",
+        old_key=old_key, new_key=new_key,
+    )
+    args = dict(
+        package=package, anchor_id="anchor-main", initial_key_id="anchor-key-v1",
+        initial_key=old_key,
+        rotations=[{"rotation": rotation, "old_key": b"x" * 32, "new_key": new_key}],
+        checkpoint_keys={"validation-checkpoint-v1": b"c" * 32},
+        package_key=b"package-export-key-material-32-bytes",
+        expected_package_key_id="receipt-export-v1",
+    )
+    with pytest.raises(ValueError, match="trusted key"):
+        SQLiteInvitationRegistry.verify_recovery_delivery_validation_anchor_receipt_export_with_key_history(**args)
+    args["rotations"] = [{"rotation": rotation, "old_key": old_key, "new_key": new_key}]
+    with pytest.raises(ValueError, match="cutover"):
+        SQLiteInvitationRegistry.verify_recovery_delivery_validation_anchor_receipt_export_with_key_history(**args)
+    duplicate = dict(rotation)
+    duplicate["new_key_id"] = "anchor-key-v1"
+    args["rotations"] = [{"rotation": duplicate, "old_key": old_key, "new_key": new_key}]
+    with pytest.raises(ValueError, match="duplicate key ID"):
+        SQLiteInvitationRegistry.verify_recovery_delivery_validation_anchor_receipt_export_with_key_history(**args)
