@@ -381,6 +381,95 @@ def test_consent_revocation_audit_list_is_bounded(registry):
         registry.list_consent_revocation_events(owner_id="owner-1", limit=501)
 
 
+def test_consent_revocation_checkpoint_is_deterministic_and_signed(registry):
+    approved = approved_request(registry)
+    registry.revoke_consent(
+        owner_id="owner-1", request_id=approved.request_id,
+        reason_code="owner_withdrawn", now=NOW + timedelta(seconds=1),
+    )
+    checkpoint = registry.create_consent_revocation_checkpoint()
+    assert registry.verify_consent_revocation_checkpoint(checkpoint) is True
+    key = b"consent-checkpoint-key-material-32-bytes!!"
+    signed = registry.sign_consent_revocation_checkpoint(key=key, key_id="consent-anchor-v1")
+    assert signed["checkpoint"] == checkpoint
+    assert registry.verify_signed_consent_revocation_checkpoint(
+        signed, key=key, expected_key_id="consent-anchor-v1"
+    ) == checkpoint
+
+
+def test_consent_revocation_checkpoint_rejects_tampering_and_wrong_key(registry):
+    approved = approved_request(registry)
+    registry.revoke_consent(
+        owner_id="owner-1", request_id=approved.request_id,
+        now=NOW + timedelta(seconds=1),
+    )
+    key = b"consent-checkpoint-key-material-32-bytes!!"
+    signed = registry.sign_consent_revocation_checkpoint(key=key, key_id="anchor-a")
+    forged = {**signed, "checkpoint": {**signed["checkpoint"], "head_hash": "f" * 64}}
+    with pytest.raises(ValueError, match="digest mismatch"):
+        registry.verify_signed_consent_revocation_checkpoint(
+            forged, key=key, expected_key_id="anchor-a"
+        )
+    with pytest.raises(ValueError, match="signature verification failed"):
+        registry.verify_signed_consent_revocation_checkpoint(
+            signed, key=b"wrong-consent-checkpoint-key-material-32", expected_key_id="anchor-a"
+        )
+
+
+def test_consent_revocation_checkpoint_progression_accepts_exact_prefix(registry):
+    approved = approved_request(registry)
+    registry.revoke_consent(
+        owner_id="owner-1", request_id=approved.request_id,
+        now=NOW + timedelta(seconds=1),
+    )
+    key = b"consent-checkpoint-key-material-32-bytes!!"
+    trusted = registry.sign_consent_revocation_checkpoint(key=key, key_id="anchor-a")
+    approved_next = approved_request(registry)
+    registry.revoke_consent(
+        owner_id="owner-1", request_id=approved_next.request_id,
+        now=NOW + timedelta(seconds=2),
+    )
+    candidate = registry.sign_consent_revocation_checkpoint(key=key, key_id="anchor-a")
+    result = registry.verify_consent_revocation_checkpoint_progression(
+        trusted_envelope=trusted, trusted_key=key, trusted_key_id="anchor-a",
+        candidate_envelope=candidate, candidate_key=key, candidate_key_id="anchor-a",
+    )
+    assert result == {
+        "trusted_event_count": 1, "candidate_event_count": 2,
+        "advanced": True, "verified": True,
+    }
+
+
+def test_consent_revocation_checkpoint_progression_rejects_rollback(registry):
+    approved = approved_request(registry)
+    registry.revoke_consent(
+        owner_id="owner-1", request_id=approved.request_id,
+        now=NOW + timedelta(seconds=1),
+    )
+    key = b"consent-checkpoint-key-material-32-bytes!!"
+    trusted = registry.sign_consent_revocation_checkpoint(key=key, key_id="anchor-a")
+    older = {
+        "format": "parmar-connect-consent-revocation-checkpoint-v1",
+        "event_count": 0, "head_event_id": 0, "head_hash": "0" * 64,
+    }
+    older["checkpoint_sha256"] = hashlib.sha256(
+        registry._canonical_consent_revocation_checkpoint_payload(older)
+    ).hexdigest()
+    candidate = {
+        "format": "parmar-connect-signed-consent-revocation-checkpoint-v1",
+        "key_id": "anchor-a", "checkpoint": older,
+    }
+    candidate["signature"] = hmac.new(
+        key, registry._canonical_signed_consent_revocation_checkpoint(older, "anchor-a"),
+        hashlib.sha256,
+    ).hexdigest()
+    with pytest.raises(Exception, match="rollback detected"):
+        registry.verify_consent_revocation_checkpoint_progression(
+            trusted_envelope=trusted, trusted_key=key, trusted_key_id="anchor-a",
+            candidate_envelope=candidate, candidate_key=key, candidate_key_id="anchor-a",
+        )
+
+
 def test_malformed_unicode_secrets_fail_closed_without_encoding_errors(registry, endpoint):
     bad_code = endpoint.handle(code_form("秘密"), now=NOW)
     assert bad_code.status_code == 400
