@@ -39,7 +39,7 @@ def read_glb(path: Path):
         size,kind=struct.unpack_from("<II",data,off); off+=8
         chunk=data[off:off+size]
         if len(chunk)!=size: raise ValueError("Truncated GLB chunk")
-        if kind==JSON_CHUNK: doc=json.loads(chunk.decode("utf-8").rstrip(" \\0\\t\\r\\n"))
+        if kind==JSON_CHUNK: doc=json.loads(chunk.decode("utf-8").rstrip(" \0\t\r\n"))
         off+=size
     if doc is None: raise ValueError("GLB JSON chunk missing")
     return doc,len(data)
@@ -92,7 +92,7 @@ def inspect(path: Path):
 def main():
     p=argparse.ArgumentParser(); p.add_argument("glb",type=Path); p.add_argument("--out",type=Path,required=True)
     a=p.parse_args(); report=inspect(a.glb); a.out.parent.mkdir(parents=True,exist_ok=True)
-    a.out.write_text(json.dumps(report,indent=2)+"\\n",encoding="utf-8")
+    a.out.write_text(json.dumps(report,indent=2)+"\n",encoding="utf-8")
     print(json.dumps(report,indent=2))
     if report["status"]!="PASS": raise SystemExit(2)
 if __name__=="__main__": main()
