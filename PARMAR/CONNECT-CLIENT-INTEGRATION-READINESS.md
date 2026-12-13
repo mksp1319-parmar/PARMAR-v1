@@ -80,11 +80,46 @@ A regression test explicitly keeps the named ChatGPT and Claude descriptors unve
 
 No compatibility is inferred across ChatGPT, Claude, Gemini, or other products. Each client and version needs a documented supported integration mechanism and reproducible end-to-end test. Only then may an evidence-backed `verified` compatibility descriptor be added.
 
+## MCP authorization specification delta (2026-07-28)
+
+The current MCP authorization specification changes the registration priority: pre-registration first, Client ID Metadata Documents (CIMD) for new client/server relationships, and Dynamic Client Registration (DCR) only as a backward-compatibility fallback. DCR is deprecated for new implementations in this specification revision. See the [MCP authorization tutorial](https://github.com/modelcontextprotocol/modelcontextprotocol/blob/main/docs/docs/2026-07-28/tutorials/security/authorization.mdx) and [authorization specification](https://github.com/modelcontextprotocol/modelcontextprotocol/blob/main/docs/specification/2026-07-28/basic/authorization/index.mdx).
+
+This changes the next integration target. PARMAR must not add or advertise DCR merely to make the older integration path appear complete. CIMD is the standards-aligned candidate, but it is **not implemented**.
+
+### Concrete conformance gaps found in the current branch
+
+| Requirement / capability | Current code evidence | Status |
+|---|---|---|
+| Authorization request resource binding | `OAuthAuthorizationHTTPHandler` accepts the fixed seven-field authorization request; `validate_authorization_request` does not accept or bind the MCP `resource` parameter. Token exchange already requires an exact configured `resource`. | Gap |
+| Authorization response issuer identification | Authorization redirect currently returns `code` and `state`; it does not return RFC 9207 `iss`. | Gap |
+| Discovery: CIMD support | Authorization-server metadata does not publish `client_id_metadata_document_supported`. | Not implemented; correctly not advertised |
+| Discovery: issuer response parameter | Metadata does not publish `authorization_response_iss_parameter_supported`. | Not implemented; correctly not advertised |
+| CIMD client metadata resolution | Static pre-registered client allowlist only; no HTTPS metadata-document fetch, validation, or cache. | Not implemented |
+| DCR | No registration endpoint; metadata omits `registration_endpoint`. | Not implemented and not selected for new development |
+
+The MCP 2026-07-28 security guidance also requires resource-indicator audience binding, HTTPS authorization-server endpoints, exact redirect matching, PKCE S256, and careful SSRF defenses if the authorization server fetches client metadata. See [MCP authorization security considerations](https://github.com/modelcontextprotocol/modelcontextprotocol/blob/main/docs/specification/2026-07-28/basic/authorization/security-considerations.mdx).
+
+### CIMD security boundary before implementation
+
+- Treat a client metadata URL as untrusted input; do not fetch it until a dedicated SSRF-resistant fetcher is designed and tested.
+- Require HTTPS and strict URL parsing; reject userinfo, fragments, malformed ports, unsupported schemes, and ambiguous encodings.
+- Resolve and validate destination addresses against loopback, private, link-local, multicast, reserved, and other non-public ranges; defend against DNS rebinding by binding validation to the actual connection destination.
+- Do not follow redirects by default; if a future standards requirement makes redirects necessary, revalidate every hop and destination.
+- Enforce response byte limits, connection/read timeouts, JSON content validation, duplicate-member rejection, bounded metadata fields, and bounded cache lifetimes.
+- Validate the document's client identity and redirect URI set; continue exact redirect URI matching at authorization time.
+- Do not fetch or render optional client-supplied logo, policy, terms, or website URLs as part of registration.
+- Keep client identity distinct from owner consent: CIMD identifies a client; it does not grant scopes, approve an owner request, or bypass PARMAR's invitation and consent flow.
+- Keep the existing immutable static registry path working until CIMD has dedicated tests and explicit compatibility evidence.
+
+No CIMD support flag, registration endpoint, or new client compatibility claim should be added until the corresponding behavior is implemented and independently tested.
+
 ## Next safe implementation order
 
-1. Continue OAuth/MCP host conformance with a dedicated wrong-scope token-family case only if policy authorizes a least-privilege test scope; current OAuth scope policy intentionally remains `connect.tools.read` only.
-2. Identify one named client and version, verify its official supported MCP/OAuth connection mechanism, then build a reproducible compatibility test before adding any verified descriptor.
-3. Complete independent TLS/CA, OAuth, secret-handling, rate-limit, audit-retention, monitoring, and account-authorization review before any production listener or runtime activation.
+1. Close the current MCP authorization conformance gaps: bind the authorization request to the exact configured `resource`, add RFC 9207 authorization-response issuer identification, and test issuer/resource mismatch and replay behavior. Do not weaken owner-consent or exact redirect matching.
+2. Design and implement CIMD behind an opt-in, unmounted adapter only after the SSRF-resistant metadata-fetch boundary, strict document validation, cache policy, and abuse controls have dedicated threat-model review and tests. Do not advertise CIMD until it is operational.
+3. Keep DCR disabled for new development unless a named legacy client demonstrably requires it; if ever added, treat it as a separately reviewed compatibility fallback, not the default registration mechanism.
+4. Identify one named client and version, verify its official supported MCP/OAuth connection mechanism, then build a reproducible end-to-end compatibility test before adding any verified descriptor.
+5. Complete independent TLS/CA, OAuth, secret-handling, rate-limit, audit-retention, monitoring, and account-authorization review before any production listener or runtime activation.
 
 ## Acceptance criteria for a real client connection
 
