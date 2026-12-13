@@ -314,6 +314,7 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                     checkpoint_event_count INTEGER NOT NULL CHECK (checkpoint_event_count >= 0),
                     issued_at TEXT NOT NULL,
                     receipt_json TEXT NOT NULL,
+                    receipt_sha256 TEXT NOT NULL,
                     previous_hash TEXT NOT NULL,
                     event_hash TEXT NOT NULL UNIQUE,
                     UNIQUE(anchor_key_id, anchor_sequence)
@@ -1360,12 +1361,16 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                 """INSERT INTO connect_consent_revocation_anchor_receipts
                 (receipt_id, nonce, anchor_key_id, anchor_sequence, checkpoint_sha256,
                  checkpoint_head_hash, checkpoint_event_count, issued_at, receipt_json,
-                 previous_hash, event_hash)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                 receipt_sha256, previous_hash, event_hash)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (receipt_id, nonce, anchor_key_id, sequence, checkpoint_digest,
                  head_hash, event_count, issued_at,
                  json.dumps(receipt, sort_keys=True, separators=(",", ":"),
                             ensure_ascii=True, allow_nan=False),
+                 hashlib.sha256(json.dumps(
+                     receipt, sort_keys=True, separators=(",", ":"),
+                     ensure_ascii=True, allow_nan=False,
+                 ).encode("ascii")).hexdigest(),
                  previous_hash, event_hash),
             )
             db.execute(
@@ -1386,7 +1391,7 @@ class SQLiteInvitationRegistry(InvitationRegistry):
             rows = db.execute(
                 """SELECT receipt_id, nonce, anchor_key_id, anchor_sequence,
                           checkpoint_sha256, checkpoint_head_hash, checkpoint_event_count,
-                          issued_at, receipt_json, previous_hash, event_hash
+                          issued_at, receipt_json, receipt_sha256, previous_hash, event_hash
                 FROM connect_consent_revocation_anchor_receipts ORDER BY rowid"""
             ).fetchall()
             outbox_rows = db.execute(
@@ -1430,8 +1435,17 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                 "checkpoint_sha256": item["checkpoint_sha256"],
                 "checkpoint_head_hash": item["checkpoint_head_hash"],
                 "checkpoint_event_count": item["checkpoint_event_count"],
-                "issued_at": item["issued_at"], "previous_hash": item["previous_hash"],
+                "issued_at": item["issued_at"], "receipt_sha256": item["receipt_sha256"],
+                "previous_hash": item["previous_hash"],
             }
+            receipt_digest = hashlib.sha256(json.dumps(
+                receipt, sort_keys=True, separators=(",", ":"),
+                ensure_ascii=True, allow_nan=False,
+            ).encode("ascii")).hexdigest()
+            if not hmac.compare_digest(receipt_digest, str(item["receipt_sha256"])):
+                raise sqlite3.DatabaseError(
+                    "CONNECT consent anchor receipt evidence digest mismatch."
+                )
             expected = hashlib.sha256(json.dumps(
                 fields, sort_keys=True, separators=(",", ":"),
                 ensure_ascii=True, allow_nan=False,
@@ -2284,7 +2298,7 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                     "connect_consent_revocation_anchor_receipts": {
                         "receipt_id", "nonce", "anchor_key_id", "anchor_sequence",
                         "checkpoint_sha256", "checkpoint_head_hash", "checkpoint_event_count",
-                        "issued_at", "receipt_json", "previous_hash", "event_hash",
+                        "issued_at", "receipt_json", "receipt_sha256", "previous_hash", "event_hash",
                     },
                     "connect_oauth_access_tokens": {
                         "token_id", "family_id", "token_digest", "created_at", "expires_at", "status",
