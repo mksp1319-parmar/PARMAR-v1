@@ -226,6 +226,16 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                     ON connect_authority_delegation_checkpoint_verifications(checkpoint_sha256, verification_id);
                 CREATE INDEX IF NOT EXISTS idx_connect_authority_delegation_checkpoints_time
                     ON connect_authority_delegation_checkpoints(retained_at, checkpoint_sha256);
+                CREATE TABLE IF NOT EXISTS connect_authority_delegation_verification_exports (
+                    export_sha256 TEXT PRIMARY KEY,
+                    package_key_id TEXT NOT NULL,
+                    export_json TEXT NOT NULL,
+                    retained_at TEXT NOT NULL,
+                    previous_hash TEXT NOT NULL,
+                    event_hash TEXT NOT NULL UNIQUE
+                );
+                CREATE INDEX IF NOT EXISTS idx_connect_authority_delegation_verification_exports_time
+                    ON connect_authority_delegation_verification_exports(retained_at, export_sha256);
                 CREATE TABLE IF NOT EXISTS connect_backup_signing_keys (
                     key_id TEXT PRIMARY KEY,
                     status TEXT NOT NULL CHECK (status IN ('active', 'retired', 'revoked')),
@@ -5540,6 +5550,155 @@ class SQLiteInvitationRegistry(InvitationRegistry):
             raise ValueError("CONNECT delegation verification history rollback or fork detected.")
         return {"valid":True,"trusted_count":len(old),"candidate_count":len(new),
                 "trusted_head":trusted["head_hash"],"candidate_head":candidate["head_hash"]}
+
+
+    def retain_consent_recovery_authority_delegation_verification_history_export(
+        self, export, *, package_key, expected_package_key_id, checkpoint_keys,
+    ):
+        """Validate and retain a portable verification-history export in a tamper-evident local registry."""
+        verified=self.verify_consent_recovery_authority_delegation_verification_history_export(
+            export,package_key=package_key,expected_package_key_id=expected_package_key_id,
+            checkpoint_keys=checkpoint_keys)
+        canonical=json.dumps(export,sort_keys=True,separators=(",",":"),
+                             ensure_ascii=True,allow_nan=False)
+        retained_at=datetime.now(timezone.utc).isoformat()
+        key_id=self._backup_key_id(expected_package_key_id)
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            existing=db.execute(
+                "SELECT export_json FROM connect_authority_delegation_verification_exports WHERE export_sha256=?",
+                (verified["export_sha256"],)).fetchone()
+            if existing is not None:
+                if existing["export_json"]!=canonical:
+                    db.rollback()
+                    raise sqlite3.IntegrityError("CONNECT verification export digest collision.")
+                db.commit()
+                return {"retained":True,"idempotent":True,"export_sha256":verified["export_sha256"]}
+            previous=db.execute(
+                "SELECT event_hash FROM connect_authority_delegation_verification_exports ORDER BY rowid DESC LIMIT 1"
+            ).fetchone()
+            previous_hash=str(previous["event_hash"]) if previous else "0"*64
+            fields={"export_sha256":verified["export_sha256"],"package_key_id":key_id,
+                    "retained_at":retained_at,"previous_hash":previous_hash}
+            event_hash=hashlib.sha256(json.dumps(fields,sort_keys=True,separators=(",",":"),
+                ensure_ascii=True,allow_nan=False).encode("ascii")).hexdigest()
+            db.execute("""INSERT INTO connect_authority_delegation_verification_exports
+                (export_sha256,package_key_id,export_json,retained_at,previous_hash,event_hash)
+                VALUES(?,?,?,?,?,?)""",(verified["export_sha256"],key_id,canonical,retained_at,
+                previous_hash,event_hash))
+            db.commit()
+        return {"retained":True,"idempotent":False,"export_sha256":verified["export_sha256"],
+                "event_hash":event_hash}
+
+    def verify_consent_recovery_authority_delegation_verification_export_registry(self):
+        with self._connect() as db:
+            rows=db.execute("""SELECT export_sha256,package_key_id,export_json,retained_at,
+                previous_hash,event_hash FROM connect_authority_delegation_verification_exports
+                ORDER BY rowid""").fetchall()
+        previous="0"*64
+        seen=set()
+        for row in rows:
+            try:
+                envelope=json.loads(row["export_json"])
+                payload=envelope["payload"]
+                canonical=json.dumps(payload,sort_keys=True,separators=(",",":"),
+                    ensure_ascii=True,allow_nan=False).encode("ascii")
+                digest=hashlib.sha256(canonical).hexdigest()
+            except (TypeError,ValueError,KeyError) as exc:
+                raise sqlite3.DatabaseError("CONNECT retained verification export is malformed.") from exc
+            if (digest!=row["export_sha256"] or digest in seen
+                or envelope.get("export_sha256")!=digest
+                or envelope.get("package_key_id")!=row["package_key_id"]
+                or row["previous_hash"]!=previous):
+                raise sqlite3.DatabaseError("CONNECT verification export registry binding mismatch.")
+            fields={"export_sha256":row["export_sha256"],"package_key_id":row["package_key_id"],
+                    "retained_at":row["retained_at"],"previous_hash":row["previous_hash"]}
+            expected=hashlib.sha256(json.dumps(fields,sort_keys=True,separators=(",",":"),
+                ensure_ascii=True,allow_nan=False).encode("ascii")).hexdigest()
+            if not hmac.compare_digest(str(row["event_hash"]),expected):
+                raise sqlite3.DatabaseError("CONNECT verification export registry hash mismatch.")
+            previous=row["event_hash"]; seen.add(digest)
+        return {"valid":True,"export_count":len(rows),"head_hash":previous}
+
+    def list_retained_consent_recovery_authority_delegation_verification_exports(self, *, limit=100):
+        if type(limit) is not int or not 1<=limit<=500:
+            raise ValueError("CONNECT retained verification export limit must be between 1 and 500.")
+        self.verify_consent_recovery_authority_delegation_verification_export_registry()
+        with self._connect() as db:
+            rows=db.execute("""SELECT export_sha256,package_key_id,retained_at,previous_hash,event_hash
+                FROM connect_authority_delegation_verification_exports
+                ORDER BY rowid DESC LIMIT ?""",(limit,)).fetchall()
+        return [dict(row) for row in rows]
+
+    def create_consent_recovery_authority_delegation_verification_export_registry_checkpoint(self):
+        registry=self.verify_consent_recovery_authority_delegation_verification_export_registry()
+        payload={"format":"parmar-connect-authority-delegation-verification-export-registry-checkpoint-v1",
+                 "export_count":registry["export_count"],"head_hash":registry["head_hash"]}
+        canonical=json.dumps(payload,sort_keys=True,separators=(",",":"),ensure_ascii=True,
+                             allow_nan=False).encode("ascii")
+        return {**payload,"checkpoint_sha256":hashlib.sha256(canonical).hexdigest()}
+
+    @classmethod
+    def sign_consent_recovery_authority_delegation_verification_export_registry_checkpoint(
+        cls,checkpoint,*,key,key_id,
+    ):
+        if not isinstance(key,bytes) or len(key)<32:
+            raise ValueError("CONNECT export-registry checkpoint key must be at least 32 bytes.")
+        fields={"format","export_count","head_hash","checkpoint_sha256"}
+        if not isinstance(checkpoint,dict) or set(checkpoint)!=fields:
+            raise ValueError("CONNECT export-registry checkpoint shape is invalid.")
+        payload={k:checkpoint[k] for k in ("format","export_count","head_hash")}
+        canonical=json.dumps(payload,sort_keys=True,separators=(",",":"),ensure_ascii=True,
+                             allow_nan=False).encode("ascii")
+        digest=hashlib.sha256(canonical).hexdigest()
+        if (payload["format"]!="parmar-connect-authority-delegation-verification-export-registry-checkpoint-v1"
+            or type(payload["export_count"]) is not int or payload["export_count"]<0
+            or not isinstance(payload["head_hash"],str) or len(payload["head_hash"])!=64
+            or not hmac.compare_digest(str(checkpoint["checkpoint_sha256"]),digest)):
+            raise ValueError("CONNECT export-registry checkpoint fields or digest are invalid.")
+        return {"format":"parmar-connect-signed-authority-delegation-verification-export-registry-checkpoint-v1",
+                "key_id":cls._backup_key_id(key_id),"checkpoint":checkpoint,
+                "signature":hmac.new(key,canonical,hashlib.sha256).hexdigest()}
+
+    @classmethod
+    def verify_signed_consent_recovery_authority_delegation_verification_export_registry_checkpoint(
+        cls,envelope,*,key,expected_key_id,
+    ):
+        if not isinstance(envelope,dict) or set(envelope)!={"format","key_id","checkpoint","signature"} or envelope["format"]!="parmar-connect-signed-authority-delegation-verification-export-registry-checkpoint-v1":
+            raise ValueError("CONNECT signed export-registry checkpoint envelope is invalid.")
+        if envelope["key_id"]!=cls._backup_key_id(expected_key_id):
+            raise ValueError("CONNECT export-registry checkpoint key ID mismatch.")
+        cp=envelope["checkpoint"]
+        if not isinstance(cp,dict) or set(cp)!={"format","export_count","head_hash","checkpoint_sha256"}:
+            raise ValueError("CONNECT export-registry checkpoint shape is invalid.")
+        payload={k:cp[k] for k in ("format","export_count","head_hash")}
+        canonical=json.dumps(payload,sort_keys=True,separators=(",",":"),ensure_ascii=True,
+                             allow_nan=False).encode("ascii")
+        digest=hashlib.sha256(canonical).hexdigest()
+        if (payload["format"]!="parmar-connect-authority-delegation-verification-export-registry-checkpoint-v1"
+            or type(payload["export_count"]) is not int or payload["export_count"]<0
+            or not isinstance(payload["head_hash"],str) or len(payload["head_hash"])!=64
+            or not hmac.compare_digest(str(cp["checkpoint_sha256"]),digest)
+            or not isinstance(key,bytes) or len(key)<32
+            or not isinstance(envelope["signature"],str)
+            or not hmac.compare_digest(envelope["signature"],hmac.new(key,canonical,hashlib.sha256).hexdigest())):
+            raise ValueError("CONNECT export-registry checkpoint signature or digest is invalid.")
+        return dict(cp)
+
+    @classmethod
+    def verify_consent_recovery_authority_delegation_verification_export_registry_progression(
+        cls,trusted_envelope,candidate_envelope,*,key,expected_key_id,
+    ):
+        trusted=cls.verify_signed_consent_recovery_authority_delegation_verification_export_registry_checkpoint(
+            trusted_envelope,key=key,expected_key_id=expected_key_id)
+        candidate=cls.verify_signed_consent_recovery_authority_delegation_verification_export_registry_checkpoint(
+            candidate_envelope,key=key,expected_key_id=expected_key_id)
+        if candidate["export_count"]<trusted["export_count"] or (
+            candidate["export_count"]==trusted["export_count"] and candidate["head_hash"]!=trusted["head_hash"]):
+            raise ValueError("CONNECT export-registry checkpoint rollback or fork detected.")
+        return {"valid":True,"trusted_count":trusted["export_count"],
+                "candidate_count":candidate["export_count"],"trusted_head":trusted["head_hash"],
+                "candidate_head":candidate["head_hash"]}
 
     def create_consent_recovery_authority_delegation_verification_checkpoint(self):
         """Create a deterministic checkpoint over the successful verification-event chain."""
