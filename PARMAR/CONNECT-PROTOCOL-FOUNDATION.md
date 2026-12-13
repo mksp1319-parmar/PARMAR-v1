@@ -852,3 +852,12 @@ Hardened the retention ledger so directives for the same decision cannot be appe
 
 This closes a temporal backdating gap in CONNECT-145's as-of evaluator: a later appended directive can no longer claim an earlier issue time and silently rewrite a previously evaluated historical state. The as-of evaluator continues to include only directives issued at or before the requested instant. This is timestamp consistency under caller-trusted signed directives, not trusted time-stamping or proof of wall-clock truth. Runtime NO-GO, no-purge behavior, and human approval boundaries remain unchanged.
 
+
+
+### CONNECT-147 — Versioned Retention Policy & Deterministic Historical Evaluation
+
+Introduced the explicitly versioned `parmar-decision-retention` policy descriptor (version `1.0.0`). Portable retention-status evaluation now binds its result to the policy identifier, version, and SHA-256 digest of the canonical ruleset. Unsupported versions fail closed rather than silently inheriting current behavior. Retention-aware decision replay propagates the selected retention-policy version and returns the same policy binding alongside the replay and retention outcomes.
+
+The v1.0.0 rules require full signed-history verification, apply only directives issued at or before the requested timezone-qualified instant, preserve signed ledger order, keep active legal holds from becoming expiry-eligible, require a prior hold before release, and treat expiry strictly as an eligibility signal (never an automatic purge). This is deterministic policy identification for the currently supported ruleset, not a claim that old records carry a separately signed policy snapshot or that timestamps prove trusted wall-clock time.
+
+During verification hardening, corrected the retention-history verifier's per-decision chronology accumulator initialization so signed history validation can enforce non-decreasing directive timestamps without an uninitialized-state failure. Regression coverage exercises portable policy binding and rejection of unsupported versions. No deletion, import, restore, runtime activation, or policy-based automatic action was added; Runtime NO-GO and human approval boundaries remain unchanged.
