@@ -139,6 +139,7 @@ def validate_skinning(doc, binary, epsilon=1e-6, sum_tolerance=0.05):
                         "mesh_index": mesh_index, "primitive_index": primitive_index,
                         "node_index": node_index, "skin_index": skin_index,
                         "vertex_count": count, "zero_weight_vertex_count": zero_weight_vertices,
+                        "named_regions": sorted(named_regions),
                         "weight_sum_min": min_sum, "weight_sum_max": max_sum,
                         "weighted_vertex_count_by_region": {
                             region: len(indices) for region, indices in sorted(region_vertices.items())
@@ -146,5 +147,22 @@ def validate_skinning(doc, binary, epsilon=1e-6, sum_tolerance=0.05):
                     })
             except (ValueError, IndexError, KeyError, TypeError, struct.error) as exc:
                 issues.append(f"mesh[{mesh_index}].primitive[{primitive_index}]: {exc}")
+    named_by_skin = {}
+    weighted_by_skin = {}
+    for report in reports:
+        skin_index = report["skin_index"]
+        named_by_skin.setdefault(skin_index, set()).update(report["named_regions"])
+        weighted = {
+            region for region, vertex_count in report["weighted_vertex_count_by_region"].items()
+            if vertex_count > 0
+        }
+        weighted_by_skin.setdefault(skin_index, set()).update(weighted)
+    for skin_index, named_regions in named_by_skin.items():
+        missing_weighted = sorted(named_regions - weighted_by_skin.get(skin_index, set()))
+        if missing_weighted:
+            issues.append(
+                f"skin[{skin_index}] has named body joints without vertex-weight coverage: "
+                + ", ".join(missing_weighted)
+            )
     return {"status": "FAIL" if issues else ("PASS" if reports else "UNAVAILABLE"),
             "issues": issues, "primitives": reports}
