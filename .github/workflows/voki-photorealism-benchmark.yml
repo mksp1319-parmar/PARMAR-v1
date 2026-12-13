@@ -37,6 +37,13 @@ jobs:
           sudo apt-get install -y blender python3-numpy libegl1 libgl1 libxrender1 libxi6 libxfixes3 libxkbcommon0
           blender --version
           blender --background --python-exit-code 1 --python-expr "import numpy; print('Blender NumPy:', numpy.__version__)"
+      - name: Validate fictional identity profiles and seed consistency
+        run: |
+          set -euo pipefail
+          python3 riven_pipeline/photorealism/validate_identity_profiles.py \\
+            --root riven_pipeline/photorealism \\
+            --out dist/identity-profile-validation.json
+          python3 -m unittest tests.test_voki_identity_profiles -v
       - name: Generate high-detail RIVEN, NYRA and ALTHEA candidates
         run: |
           set -euo pipefail
