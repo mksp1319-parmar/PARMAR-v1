@@ -1873,6 +1873,7 @@ class SQLiteInvitationRegistry(InvitationRegistry):
         expected_package_key_id: str,
         recovery_authority_histories: dict[str, object] | None = None,
         authority_recovery_keys: dict[str, bytes] | None = None,
+        authority_recovery_delegations: list[dict[str, object]] | None = None,
     ) -> dict[str, object]:
         """Verify consent receipt evidence under anchor and authority key histories."""
         safe_anchor = cls._backup_key_id(anchor_id)
@@ -1885,7 +1886,7 @@ class SQLiteInvitationRegistry(InvitationRegistry):
             raise ValueError("CONNECT recovery-authority trust mapping is invalid.")
         authority_timelines = cls._verified_consent_recovery_authority_histories(
             recovery_authority_keys, recovery_authority_histories or {},
-            authority_recovery_keys or {},
+            authority_recovery_keys or {}, authority_recovery_delegations or [],
         )
 
         trusted_keys = {active_id: initial_key}
@@ -4899,15 +4900,71 @@ class SQLiteInvitationRegistry(InvitationRegistry):
             "replacement_signature": hmac.new(replacement_key, canonical, hashlib.sha256).hexdigest(),
         }
 
+    @staticmethod
+    def _canonical_consent_recovery_authority_delegation_payload(certificate):
+        fields = ("issuer_authority_id", "issuer_key_id", "delegate_authority_id", "delegate_key_id", "authority_ids", "min_sequence", "max_sequence", "can_delegate", "issued_at")
+        if not isinstance(certificate, dict) or set(certificate) != set(fields) | {"issuer_signature", "delegate_signature"}:
+            raise ValueError("CONNECT authority delegation certificate shape is invalid.")
+        return json.dumps({field: certificate[field] for field in fields}, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False).encode("ascii")
+
+    @classmethod
+    def create_consent_recovery_authority_delegation(cls, *, issuer_authority_id, issuer_key_id, delegate_authority_id, delegate_key_id, authority_ids, min_sequence, max_sequence, can_delegate, issued_at, issuer_key, delegate_key):
+        issuer, delegate = cls._backup_key_id(issuer_authority_id), cls._backup_key_id(delegate_authority_id)
+        scope = [cls._backup_key_id(v) for v in authority_ids] if isinstance(authority_ids, list) else []
+        if issuer == delegate or not scope or len(scope) > 32 or scope != sorted(set(scope)): raise ValueError("CONNECT authority delegation identity or scope is invalid.")
+        if isinstance(min_sequence, bool) or not isinstance(min_sequence, int) or min_sequence < 1 or isinstance(max_sequence, bool) or not isinstance(max_sequence, int) or max_sequence < min_sequence: raise ValueError("CONNECT authority delegation sequence bounds are invalid.")
+        if not isinstance(can_delegate, bool) or not isinstance(issued_at, str) or not issued_at or len(issued_at) > 64: raise ValueError("CONNECT authority delegation metadata is invalid.")
+        if any(not isinstance(k, bytes) or len(k) < 32 for k in (issuer_key, delegate_key)): raise ValueError("CONNECT authority delegation keys must each contain at least 32 bytes.")
+        payload = {"issuer_authority_id": issuer, "issuer_key_id": cls._backup_key_id(issuer_key_id), "delegate_authority_id": delegate, "delegate_key_id": cls._backup_key_id(delegate_key_id), "authority_ids": scope, "min_sequence": min_sequence, "max_sequence": max_sequence, "can_delegate": can_delegate, "issued_at": issued_at}
+        canonical = cls._canonical_consent_recovery_authority_delegation_payload({**payload, "issuer_signature": "", "delegate_signature": ""})
+        return {**payload, "issuer_signature": hmac.new(issuer_key, canonical, hashlib.sha256).hexdigest(), "delegate_signature": hmac.new(delegate_key, canonical, hashlib.sha256).hexdigest()}
+
+    @classmethod
+    def _verified_consent_recovery_authority_delegations(cls, trusted_roots, delegations):
+        if not isinstance(trusted_roots, dict) or not isinstance(delegations, list): raise ValueError("CONNECT authority delegation trust inputs are invalid.")
+        roots = {cls._backup_key_id(k): v for k, v in trusted_roots.items()}
+        if any(not isinstance(v, bytes) or len(v) < 32 for v in roots.values()): raise ValueError("CONNECT authority delegation root key is invalid.")
+        resolved, grants, seen_key_ids = dict(roots), {}, set()
+        for entry in delegations:
+            if not isinstance(entry, dict) or set(entry) != {"certificate", "issuer_key", "delegate_key"}: raise ValueError("CONNECT authority delegation entry shape is invalid.")
+            cert = entry["certificate"]; canonical = cls._canonical_consent_recovery_authority_delegation_payload(cert)
+            issuer, delegate = cls._backup_key_id(cert["issuer_authority_id"]), cls._backup_key_id(cert["delegate_authority_id"])
+            issuer_key_id, delegate_key_id = cls._backup_key_id(cert["issuer_key_id"]), cls._backup_key_id(cert["delegate_key_id"])
+            issuer_key, delegate_key = entry["issuer_key"], entry["delegate_key"]
+            if delegate in resolved or issuer == delegate: raise ValueError("CONNECT authority delegation cycle or identity reuse detected.")
+            parent = grants.get(issuer)
+            if parent is None:
+                if issuer not in roots or not isinstance(issuer_key, bytes) or not hmac.compare_digest(roots[issuer], issuer_key): raise ValueError("CONNECT authority delegation issuer is not a trusted root.")
+                depth = 1
+            else:
+                if not parent["can_delegate"] or issuer_key_id != parent["delegate_key_id"] or not isinstance(issuer_key, bytes) or not hmac.compare_digest(parent["key"], issuer_key): raise ValueError("CONNECT authority delegation exceeds parent delegation rights.")
+                depth = parent["depth"] + 1
+            scope = cert["authority_ids"]
+            if not isinstance(scope, list) or not scope or len(scope) > 32 or scope != sorted(set(scope)): raise ValueError("CONNECT authority delegation scope is malformed.")
+            scope = [cls._backup_key_id(v) for v in scope]
+            low, high = cert["min_sequence"], cert["max_sequence"]
+            if depth > 4 or (parent is not None and (not set(scope).issubset(parent["scope"]) or low < parent["min"] or high > parent["max"])): raise ValueError("CONNECT authority delegation exceeds depth, scope, or sequence bounds.")
+            if isinstance(low, bool) or not isinstance(low, int) or isinstance(high, bool) or not isinstance(high, int) or low < 1 or high < low or not isinstance(cert["can_delegate"], bool): raise ValueError("CONNECT authority delegation bounds or capability are invalid.")
+            if not isinstance(delegate_key, bytes) or len(delegate_key) < 32 or not isinstance(cert["issued_at"], str) or not cert["issued_at"] or len(cert["issued_at"]) > 64: raise ValueError("CONNECT authority delegation key or timestamp is invalid.")
+            if not hmac.compare_digest(str(cert["issuer_signature"]), hmac.new(issuer_key, canonical, hashlib.sha256).hexdigest()): raise ValueError("CONNECT authority delegation issuer signature failed.")
+            if not hmac.compare_digest(str(cert["delegate_signature"]), hmac.new(delegate_key, canonical, hashlib.sha256).hexdigest()): raise ValueError("CONNECT authority delegation proof of possession failed.")
+            if delegate_key_id in seen_key_ids: raise ValueError("CONNECT authority delegation key ID replay detected.")
+            seen_key_ids.add(delegate_key_id); resolved[delegate] = delegate_key
+            grants[delegate] = {"key": delegate_key, "delegate_key_id": delegate_key_id, "scope": scope, "min": low, "max": high, "can_delegate": cert["can_delegate"], "depth": depth}
+        return resolved, grants
+
     @classmethod
     def _verified_consent_recovery_authority_histories(
         cls, initial_keys, histories, independent_recovery_keys=None,
+        independent_recovery_delegations=None,
     ):
         if not isinstance(initial_keys, dict) or not isinstance(histories, dict):
             raise ValueError("CONNECT recovery-authority trust histories are invalid.")
         independent_recovery_keys = independent_recovery_keys or {}
         if not isinstance(independent_recovery_keys, dict):
             raise ValueError("CONNECT independent authority-recovery trust mapping is invalid.")
+        delegated_keys, delegated_grants = cls._verified_consent_recovery_authority_delegations(independent_recovery_keys, independent_recovery_delegations or [])
+        independent_recovery_keys = delegated_keys
         timelines = {}
         for authority_id, initial_key in initial_keys.items():
             safe_authority = cls._backup_key_id(authority_id)
@@ -4940,6 +4997,9 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                         raise ValueError("CONNECT authority revocation signer is not independently trusted.")
                     if cert.get("authority_id") != safe_authority:
                         raise ValueError("CONNECT authority revocation targets another authority.")
+                    grant = delegated_grants.get(recovery_id)
+                    if grant is not None and (safe_authority not in grant["scope"] or seq < grant["min"] or seq > grant["max"]):
+                        raise ValueError("CONNECT delegated authority is outside its target or sequence scope.")
                     cls._backup_key_id(cert.get("revoked_key_id"))
                     cls._backup_key_id(cert.get("reason_code"))
                     revoked_id = cls._backup_key_id(cert.get("revoked_key_id"))
@@ -4971,6 +5031,10 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                         raise ValueError("CONNECT authority recovery signer is not independently trusted.")
                     if cert.get("authority_id") != safe_authority:
                         raise ValueError("CONNECT authority recovery targets another authority.")
+                    grant = delegated_grants.get(recovery_id)
+                    seq = cert.get("effective_sequence")
+                    if grant is not None and (safe_authority not in grant["scope"] or isinstance(seq, bool) or not isinstance(seq, int) or seq < grant["min"] or seq > grant["max"]):
+                        raise ValueError("CONNECT delegated authority is outside its target or sequence scope.")
                     revoked_id = cls._backup_key_id(cert.get("revoked_key_id"))
                     replacement_id = cls._backup_key_id(cert.get("replacement_key_id"))
                     cls._backup_key_id(cert.get("reason_code"))
