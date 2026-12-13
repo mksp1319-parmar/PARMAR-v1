@@ -294,6 +294,32 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                 );
                 CREATE INDEX IF NOT EXISTS idx_connect_consent_revocation_events_owner
                     ON connect_consent_revocation_events(owner_id, event_id);
+                CREATE TABLE IF NOT EXISTS connect_consent_revocation_checkpoint_outbox (
+                    checkpoint_sha256 TEXT PRIMARY KEY,
+                    checkpoint_envelope_json TEXT NOT NULL,
+                    status TEXT NOT NULL CHECK (status IN ('pending', 'acknowledged')),
+                    created_at TEXT NOT NULL,
+                    acknowledged_at TEXT,
+                    receipt_id TEXT UNIQUE
+                );
+                CREATE INDEX IF NOT EXISTS idx_connect_consent_checkpoint_outbox_status
+                    ON connect_consent_revocation_checkpoint_outbox(status, created_at);
+                CREATE TABLE IF NOT EXISTS connect_consent_revocation_anchor_receipts (
+                    receipt_id TEXT PRIMARY KEY,
+                    nonce TEXT NOT NULL UNIQUE,
+                    anchor_key_id TEXT NOT NULL,
+                    anchor_sequence INTEGER NOT NULL CHECK (anchor_sequence > 0),
+                    checkpoint_sha256 TEXT NOT NULL REFERENCES connect_consent_revocation_checkpoint_outbox(checkpoint_sha256),
+                    checkpoint_head_hash TEXT NOT NULL,
+                    checkpoint_event_count INTEGER NOT NULL CHECK (checkpoint_event_count >= 0),
+                    issued_at TEXT NOT NULL,
+                    receipt_json TEXT NOT NULL,
+                    previous_hash TEXT NOT NULL,
+                    event_hash TEXT NOT NULL UNIQUE,
+                    UNIQUE(anchor_key_id, anchor_sequence)
+                );
+                CREATE INDEX IF NOT EXISTS idx_connect_consent_anchor_receipts_key_sequence
+                    ON connect_consent_revocation_anchor_receipts(anchor_key_id, anchor_sequence);
                 CREATE TABLE IF NOT EXISTS connect_oauth_access_tokens (
                     token_id TEXT PRIMARY KEY,
                     family_id TEXT NOT NULL REFERENCES connect_oauth_families(family_id),
@@ -1136,6 +1162,305 @@ class SQLiteInvitationRegistry(InvitationRegistry):
             "advanced": candidate_count > trusted_count,
             "verified": True,
         }
+
+    @staticmethod
+    def _canonical_consent_anchor_receipt_payload(receipt: dict[str, object]) -> bytes:
+        fields = (
+            "receipt_id", "nonce", "anchor_key_id", "anchor_sequence",
+            "checkpoint_sha256", "checkpoint_head_hash",
+            "checkpoint_event_count", "issued_at",
+        )
+        if not isinstance(receipt, dict) or set(receipt) != set(fields) | {"signature"}:
+            raise ValueError("CONNECT consent anchor receipt shape is invalid.")
+        return json.dumps(
+            {field: receipt[field] for field in fields},
+            sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False,
+        ).encode("ascii")
+
+    @classmethod
+    def sign_consent_revocation_anchor_receipt(
+        cls, receipt: dict[str, object], *, key: bytes, key_id: str
+    ) -> dict[str, object]:
+        """Create a provider-neutral receipt signature; anchor key custody stays external."""
+        if not isinstance(key, bytes) or len(key) < 32:
+            raise ValueError("CONNECT consent anchor receipt key must be at least 32 bytes.")
+        safe_key_id = cls._backup_key_id(key_id)
+        if not isinstance(receipt, dict) or "signature" in receipt:
+            raise ValueError("CONNECT consent anchor receipt payload is invalid.")
+        payload = dict(receipt)
+        if payload.get("anchor_key_id") != safe_key_id:
+            raise ValueError("CONNECT consent anchor receipt key ID mismatch.")
+        unsigned = {**payload, "signature": ""}
+        canonical = cls._canonical_consent_anchor_receipt_payload(unsigned)
+        return {
+            **payload,
+            "signature": hmac.new(key, canonical, hashlib.sha256).hexdigest(),
+        }
+
+    def enqueue_consent_revocation_checkpoint(
+        self, *, checkpoint_key: bytes, checkpoint_key_id: str
+    ) -> dict[str, object]:
+        """Persist a verified signed checkpoint for explicit external delivery."""
+        envelope = self.sign_consent_revocation_checkpoint(
+            key=checkpoint_key, key_id=checkpoint_key_id
+        )
+        canonical = json.dumps(
+            envelope, sort_keys=True, separators=(",", ":"),
+            ensure_ascii=True, allow_nan=False,
+        )
+        digest = hashlib.sha256(canonical.encode("ascii")).hexdigest()
+        created_at = datetime.now(timezone.utc).isoformat()
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute(
+                """INSERT OR IGNORE INTO connect_consent_revocation_checkpoint_outbox
+                (checkpoint_sha256, checkpoint_envelope_json, status, created_at)
+                VALUES (?, ?, 'pending', ?)""",
+                (digest, canonical, created_at),
+            )
+            row = db.execute(
+                """SELECT checkpoint_envelope_json, status, created_at,
+                          acknowledged_at, receipt_id
+                FROM connect_consent_revocation_checkpoint_outbox
+                WHERE checkpoint_sha256=?""", (digest,)
+            ).fetchone()
+            if row is None or not hmac.compare_digest(
+                str(row["checkpoint_envelope_json"]), canonical
+            ):
+                db.rollback()
+                raise sqlite3.DatabaseError(
+                    "CONNECT consent checkpoint digest is bound to a different outbox payload."
+                )
+            db.commit()
+        return {
+            "checkpoint_sha256": digest,
+            "status": row["status"],
+            "created_at": row["created_at"],
+            "acknowledged_at": row["acknowledged_at"],
+            "receipt_id": row["receipt_id"],
+        }
+
+    def list_consent_revocation_checkpoint_outbox(
+        self, *, status: str = "pending", limit: int = 100
+    ) -> list[dict[str, object]]:
+        if status not in {"pending", "acknowledged"}:
+            raise ValueError("CONNECT consent checkpoint outbox status is invalid.")
+        if type(limit) is not int or not 1 <= limit <= 500:
+            raise ValueError("CONNECT consent checkpoint outbox limit must be between 1 and 500.")
+        with self._connect() as db:
+            rows = db.execute(
+                """SELECT checkpoint_sha256, status, created_at, acknowledged_at, receipt_id
+                FROM connect_consent_revocation_checkpoint_outbox
+                WHERE status=? ORDER BY created_at, checkpoint_sha256 LIMIT ?""",
+                (status, limit),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def record_consent_revocation_anchor_receipt(
+        self, receipt: dict[str, object], *, receipt_key: bytes,
+        expected_anchor_key_id: str, checkpoint_key: bytes,
+        expected_checkpoint_key_id: str,
+    ) -> dict[str, object]:
+        """Verify a caller-supplied external receipt and atomically acknowledge its outbox item."""
+        anchor_key_id = self._backup_key_id(expected_anchor_key_id)
+        if not isinstance(receipt_key, bytes) or len(receipt_key) < 32:
+            raise ValueError("CONNECT consent anchor receipt key must be at least 32 bytes.")
+        payload_bytes = self._canonical_consent_anchor_receipt_payload(receipt)
+        if receipt.get("anchor_key_id") != anchor_key_id:
+            raise ValueError("CONNECT consent anchor receipt key ID mismatch.")
+        signature = receipt.get("signature")
+        expected_signature = hmac.new(receipt_key, payload_bytes, hashlib.sha256).hexdigest()
+        if (
+            not isinstance(signature, str) or len(signature) != 64
+            or any(ch not in "0123456789abcdef" for ch in signature)
+            or not hmac.compare_digest(signature, expected_signature)
+        ):
+            raise ValueError("CONNECT consent anchor receipt signature verification failed.")
+
+        receipt_id, nonce = receipt.get("receipt_id"), receipt.get("nonce")
+        sequence, issued_at = receipt.get("anchor_sequence"), receipt.get("issued_at")
+        checkpoint_digest = receipt.get("checkpoint_sha256")
+        head_hash, event_count = receipt.get("checkpoint_head_hash"), receipt.get("checkpoint_event_count")
+        if (
+            not isinstance(receipt_id, str) or not receipt_id or len(receipt_id) > 128
+            or any(ord(ch) < 0x21 or ord(ch) > 0x7e for ch in receipt_id)
+            or not isinstance(nonce, str) or not nonce or len(nonce) > 256
+            or any(ord(ch) < 0x21 or ord(ch) > 0x7e for ch in nonce)
+            or type(sequence) is not int or sequence < 1
+            or not isinstance(issued_at, str) or not issued_at or len(issued_at) > 64
+            or not isinstance(checkpoint_digest, str) or len(checkpoint_digest) != 64
+            or any(ch not in "0123456789abcdef" for ch in checkpoint_digest)
+            or not isinstance(head_hash, str) or len(head_hash) != 64
+            or any(ch not in "0123456789abcdef" for ch in head_hash)
+            or type(event_count) is not int or event_count < 0
+        ):
+            raise ValueError("CONNECT consent anchor receipt fields are invalid.")
+
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            outbox = db.execute(
+                """SELECT checkpoint_envelope_json, status, receipt_id
+                FROM connect_consent_revocation_checkpoint_outbox
+                WHERE checkpoint_sha256=?""", (checkpoint_digest,)
+            ).fetchone()
+            if outbox is None:
+                db.rollback()
+                raise KeyError("CONNECT consent checkpoint is not present in the delivery outbox.")
+            envelope = json.loads(outbox["checkpoint_envelope_json"])
+            checkpoint = self.verify_signed_consent_revocation_checkpoint(
+                envelope, key=checkpoint_key,
+                expected_key_id=expected_checkpoint_key_id,
+            )
+            envelope_digest = hashlib.sha256(
+                outbox["checkpoint_envelope_json"].encode("ascii")
+            ).hexdigest()
+            if (
+                not hmac.compare_digest(envelope_digest, checkpoint_digest)
+                or checkpoint["head_hash"] != head_hash
+                or checkpoint["event_count"] != event_count
+            ):
+                db.rollback()
+                raise ValueError("CONNECT consent anchor receipt checkpoint binding mismatch.")
+            if outbox["status"] == "acknowledged":
+                if outbox["receipt_id"] == receipt_id:
+                    db.commit()
+                    return {
+                        "receipt_id": receipt_id, "checkpoint_sha256": checkpoint_digest,
+                        "anchor_key_id": anchor_key_id, "anchor_sequence": sequence,
+                        "verified": True, "idempotent": True,
+                    }
+                db.rollback()
+                raise ValueError("CONNECT consent checkpoint already has a different accepted receipt.")
+
+            latest = db.execute(
+                """SELECT anchor_sequence FROM connect_consent_revocation_anchor_receipts
+                WHERE anchor_key_id=? ORDER BY anchor_sequence DESC LIMIT 1""",
+                (anchor_key_id,),
+            ).fetchone()
+            if latest is not None and sequence <= int(latest["anchor_sequence"]):
+                db.rollback()
+                raise ValueError("CONNECT consent anchor receipt replay or sequence rollback detected.")
+            head = db.execute(
+                "SELECT event_hash FROM connect_consent_revocation_anchor_receipts ORDER BY rowid DESC LIMIT 1"
+            ).fetchone()
+            previous_hash = str(head["event_hash"]) if head else "0" * 64
+            event_fields = {
+                "receipt_id": receipt_id, "nonce": nonce,
+                "anchor_key_id": anchor_key_id, "anchor_sequence": sequence,
+                "checkpoint_sha256": checkpoint_digest,
+                "checkpoint_head_hash": head_hash,
+                "checkpoint_event_count": event_count,
+                "issued_at": issued_at, "previous_hash": previous_hash,
+            }
+            event_hash = hashlib.sha256(json.dumps(
+                event_fields, sort_keys=True, separators=(",", ":"),
+                ensure_ascii=True, allow_nan=False,
+            ).encode("ascii")).hexdigest()
+            db.execute(
+                """INSERT INTO connect_consent_revocation_anchor_receipts
+                (receipt_id, nonce, anchor_key_id, anchor_sequence, checkpoint_sha256,
+                 checkpoint_head_hash, checkpoint_event_count, issued_at, receipt_json,
+                 previous_hash, event_hash)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (receipt_id, nonce, anchor_key_id, sequence, checkpoint_digest,
+                 head_hash, event_count, issued_at,
+                 json.dumps(receipt, sort_keys=True, separators=(",", ":"),
+                            ensure_ascii=True, allow_nan=False),
+                 previous_hash, event_hash),
+            )
+            db.execute(
+                """UPDATE connect_consent_revocation_checkpoint_outbox
+                SET status='acknowledged', acknowledged_at=?, receipt_id=?
+                WHERE checkpoint_sha256=? AND status='pending'""",
+                (datetime.now(timezone.utc).isoformat(), receipt_id, checkpoint_digest),
+            )
+            db.commit()
+        return {
+            **event_fields, "event_hash": event_hash,
+            "verified": True, "idempotent": False,
+        }
+
+    def verify_consent_revocation_anchor_receipt_history(self) -> dict[str, object]:
+        """Verify receipt event links and their exact acknowledged outbox bindings."""
+        with self._connect() as db:
+            rows = db.execute(
+                """SELECT receipt_id, nonce, anchor_key_id, anchor_sequence,
+                          checkpoint_sha256, checkpoint_head_hash, checkpoint_event_count,
+                          issued_at, receipt_json, previous_hash, event_hash
+                FROM connect_consent_revocation_anchor_receipts ORDER BY rowid"""
+            ).fetchall()
+            outbox_rows = db.execute(
+                """SELECT checkpoint_sha256, status, receipt_id
+                FROM connect_consent_revocation_checkpoint_outbox"""
+            ).fetchall()
+        outbox = {row["checkpoint_sha256"]: row for row in outbox_rows}
+        previous_hash = "0" * 64
+        seen_ids, seen_nonces, last_sequences = set(), set(), {}
+        for row in rows:
+            item = dict(row)
+            key_id, sequence = item["anchor_key_id"], int(item["anchor_sequence"])
+            target = outbox.get(item["checkpoint_sha256"])
+            if (
+                item["receipt_id"] in seen_ids or item["nonce"] in seen_nonces
+                or sequence <= last_sequences.get(key_id, 0)
+                or item["previous_hash"] != previous_hash
+                or target is None or target["status"] != "acknowledged"
+                or target["receipt_id"] != item["receipt_id"]
+            ):
+                raise sqlite3.DatabaseError(
+                    "CONNECT consent anchor receipt history integrity failure."
+                )
+            receipt = json.loads(item["receipt_json"])
+            if (
+                receipt.get("receipt_id") != item["receipt_id"]
+                or receipt.get("nonce") != item["nonce"]
+                or receipt.get("anchor_key_id") != key_id
+                or receipt.get("anchor_sequence") != sequence
+                or receipt.get("checkpoint_sha256") != item["checkpoint_sha256"]
+                or receipt.get("checkpoint_head_hash") != item["checkpoint_head_hash"]
+                or receipt.get("checkpoint_event_count") != item["checkpoint_event_count"]
+                or receipt.get("issued_at") != item["issued_at"]
+            ):
+                raise sqlite3.DatabaseError(
+                    "CONNECT consent anchor receipt evidence binding failure."
+                )
+            fields = {
+                "receipt_id": item["receipt_id"], "nonce": item["nonce"],
+                "anchor_key_id": key_id, "anchor_sequence": sequence,
+                "checkpoint_sha256": item["checkpoint_sha256"],
+                "checkpoint_head_hash": item["checkpoint_head_hash"],
+                "checkpoint_event_count": item["checkpoint_event_count"],
+                "issued_at": item["issued_at"], "previous_hash": item["previous_hash"],
+            }
+            expected = hashlib.sha256(json.dumps(
+                fields, sort_keys=True, separators=(",", ":"),
+                ensure_ascii=True, allow_nan=False,
+            ).encode("ascii")).hexdigest()
+            if not hmac.compare_digest(str(item["event_hash"]), expected):
+                raise sqlite3.DatabaseError(
+                    "CONNECT consent anchor receipt history integrity failure."
+                )
+            seen_ids.add(item["receipt_id"])
+            seen_nonces.add(item["nonce"])
+            last_sequences[key_id] = sequence
+            previous_hash = item["event_hash"]
+        return {"verified": True, "receipt_count": len(rows), "head_hash": previous_hash}
+
+    def list_consent_revocation_anchor_receipts(
+        self, *, limit: int = 100
+    ) -> list[dict[str, object]]:
+        if type(limit) is not int or not 1 <= limit <= 500:
+            raise ValueError("CONNECT consent anchor receipt limit must be between 1 and 500.")
+        self.verify_consent_revocation_anchor_receipt_history()
+        with self._connect() as db:
+            rows = db.execute(
+                """SELECT receipt_id, nonce, anchor_key_id, anchor_sequence,
+                          checkpoint_sha256, checkpoint_head_hash, checkpoint_event_count,
+                          issued_at, previous_hash, event_hash
+                FROM connect_consent_revocation_anchor_receipts
+                ORDER BY rowid DESC LIMIT ?""", (limit,)
+            ).fetchall()
+        return [dict(row) for row in rows]
 
     def revoke_consent(
         self, *, owner_id: str, request_id: str,
