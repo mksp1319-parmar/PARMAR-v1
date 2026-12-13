@@ -149,6 +149,8 @@
     try {
       const data = await api('/api/connect/requests');
       renderRequests(Array.isArray(data.requests) ? data.requests : []);
+      const consentData = await api('/api/connect/consents');
+      renderConsents(Array.isArray(consentData.consents) ? consentData.consents : []);
     } catch (error) {
       csrfToken = null;
       renderInboxState('Inbox unavailable', error.message || 'Could not load connection requests.');
@@ -332,6 +334,5 @@
       feedback('Clipboard access is unavailable. Copy the selected link manually.', 'error');
     }
   });
-  void refreshRequests();
-  void refreshConsents();
+  void refreshRequests().then(() => refreshConsents());
 })();
