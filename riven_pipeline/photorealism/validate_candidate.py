@@ -9,6 +9,8 @@ VISEMES = {"viseme_PP","viseme_FF","viseme_TH","viseme_DD","viseme_kk","viseme_C
 EXPRESSIONS = {"eyeBlinkLeft","eyeBlinkRight","browInnerUp","jawOpen","mouthSmile","mouthFrown","mouthPucker"}
 
 # Semantic aliases tolerate common Mixamo, Blender and Ara3D naming conventions.
+FINGER_DIGITS = ("thumb", "index", "middle", "ring", "little")
+
 BODY_REGIONS = {
     "head": ("head",),
     "torso": ("hips", "pelvis", "spine", "chest"),
@@ -67,6 +69,23 @@ def inspect(path: Path):
                                  if any(alias in norm for alias in aliases))
                    for region,aliases in BODY_REGIONS.items()}
     missing_body_regions=sorted(region for region,matches in found_regions.items() if not matches)
+    # Require named finger chains on both hands; a hand wrist joint alone is insufficient.
+    def side_matches(name, side):
+        n=re.sub(r"[^a-z0-9]", "", name.casefold())
+        side_tokens=("left","l") if side=="left" else ("right","r")
+        side_ok=(n.startswith("left") or n.endswith("left") or "_l" in name.casefold() or name.casefold().endswith("l")) if side=="left" else (n.startswith("right") or n.endswith("right") or "_r" in name.casefold() or name.casefold().endswith("r"))
+        return side_ok
+    finger_regions={}
+    for side in ("left","right"):
+        for digit in FINGER_DIGITS:
+            aliases=(("pinky","little","small") if digit=="little" else (digit,))
+            matches=[]
+            for name in joint_names:
+                n=re.sub(r"[^a-z0-9]", "", name.casefold())
+                if side_matches(name, side) and any(alias in n for alias in aliases):
+                    matches.append(name)
+            finger_regions[f"{side}_{digit}_finger"]=sorted(matches)
+    missing_finger_regions=sorted(region for region,matches in finger_regions.items() if not matches)
     animations=sorted(a.get("name","") for a in doc.get("animations",[]))
     normalized_animations={name.strip().casefold() for name in animations}
     images=len(doc.get("images",[]))
@@ -75,15 +94,14 @@ def inspect(path: Path):
     errors=[]
     if not meshes: errors.append("No mesh exported")
     if joints<40: errors.append(f"Expected humanoid rig with >=40 joints; found {joints}")
-    if missing_body_regions: errors.append("Full-body rig missing semantic regions: "+", ".join(missing_body_regions))
-    if triangles<80000: errors.append(f"High-detail gate requires >=80,000 triangles; found {triangles}")
+    if missing_body_regions: errors.append("Full-body rig missing semantic regions: "+", ".join(missing_body_regions))\n    if missing_finger_regions: errors.append("Hand rig missing named digit chains: "+", ".join(missing_finger_regions))\n    if triangles<80000: errors.append(f"High-detail gate requires >=80,000 triangles; found {triangles}")
     if images<3: errors.append(f"Expected embedded photo-skin/appearance texture set; found {images} images")
     if missing_visemes: errors.append("Missing speech blend shapes: "+", ".join(missing_visemes))
     if missing_expressions: errors.append("Missing core expression blend shapes: "+", ".join(missing_expressions))
     if not {"idle","walk","run"}.issubset(normalized_animations): errors.append("Expected idle, walk and run animation clips")
     return {"file":str(path),"bytes":size,"mesh_count":len(meshes),"vertex_count":vertices,"triangle_count":triangles,
       "joint_count":joints,"joint_names":joint_names,"full_body_rig_regions":found_regions,
-      "missing_full_body_rig_regions":missing_body_regions,"embedded_image_count":images,"morph_target_count":len(names),
+      "missing_full_body_rig_regions":missing_body_regions,"finger_joint_regions":finger_regions,\n      "missing_finger_joint_regions":missing_finger_regions,"embedded_image_count":images,"morph_target_count":len(names),
       "expression_shapes_found":sorted(EXPRESSIONS & names),"speech_visemes_found":sorted(VISEMES & names),
       "silence_viseme":"neutral zero-weight mouth state (no separate geometry target)",
       "animation_names":animations,"missing_speech_visemes":missing_visemes,
