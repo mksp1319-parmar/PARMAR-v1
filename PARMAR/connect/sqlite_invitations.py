@@ -1548,6 +1548,165 @@ class SQLiteInvitationRegistry(InvitationRegistry):
             ).fetchall()
         return [dict(row) for row in rows]
 
+    @staticmethod
+    def _canonical_recovery_export_delivery_checkpoint(checkpoint: dict[str, object]) -> bytes:
+        return json.dumps(
+            {key: checkpoint[key] for key in (
+                "format", "event_count", "head_delivery_id", "head_hash"
+            )},
+            sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False,
+        ).encode("ascii")
+
+    def create_recovery_export_delivery_checkpoint(self) -> dict[str, object]:
+        """Snapshot the accepted recovery-export receipt chain for external custody."""
+        self.verify_recovery_export_delivery_history()
+        with self._connect() as db:
+            stats = db.execute(
+                "SELECT COUNT(*) AS event_count, COALESCE(MAX(delivery_id), 0) AS head_id "
+                "FROM connect_recovery_export_delivery_events"
+            ).fetchone()
+            head = db.execute(
+                "SELECT event_hash FROM connect_recovery_export_delivery_events "
+                "ORDER BY delivery_id DESC LIMIT 1"
+            ).fetchone()
+        checkpoint: dict[str, object] = {
+            "format": "parmar-connect-recovery-export-delivery-checkpoint-v1",
+            "event_count": int(stats["event_count"]),
+            "head_delivery_id": int(stats["head_id"]),
+            "head_hash": str(head["event_hash"]) if head else "0" * 64,
+        }
+        checkpoint["checkpoint_sha256"] = hashlib.sha256(
+            self._canonical_recovery_export_delivery_checkpoint(checkpoint)
+        ).hexdigest()
+        return checkpoint
+
+    @classmethod
+    def verify_recovery_export_delivery_checkpoint_shape(
+        cls, checkpoint: dict[str, object]
+    ) -> bool:
+        required = {"format", "event_count", "head_delivery_id", "head_hash", "checkpoint_sha256"}
+        if not isinstance(checkpoint, dict) or set(checkpoint) != required:
+            raise ValueError("CONNECT recovery delivery checkpoint shape is invalid.")
+        count, head_id = checkpoint["event_count"], checkpoint["head_delivery_id"]
+        head_hash, digest = checkpoint["head_hash"], checkpoint["checkpoint_sha256"]
+        if (
+            checkpoint["format"] != "parmar-connect-recovery-export-delivery-checkpoint-v1"
+            or type(count) is not int or count < 0
+            or type(head_id) is not int or head_id < 0
+            or not isinstance(head_hash, str) or len(head_hash) != 64
+            or any(ch not in "0123456789abcdef" for ch in head_hash)
+            or not isinstance(digest, str) or len(digest) != 64
+            or any(ch not in "0123456789abcdef" for ch in digest)
+            or (count == 0 and (head_id != 0 or head_hash != "0" * 64))
+            or (count > 0 and head_id == 0)
+        ):
+            raise ValueError("CONNECT recovery delivery checkpoint fields are invalid.")
+        expected = hashlib.sha256(
+            cls._canonical_recovery_export_delivery_checkpoint(checkpoint)
+        ).hexdigest()
+        if not hmac.compare_digest(digest, expected):
+            raise ValueError("CONNECT recovery delivery checkpoint digest mismatch.")
+        return True
+
+    def verify_recovery_export_delivery_checkpoint(
+        self, checkpoint: dict[str, object]
+    ) -> bool:
+        """Verify that this database still contains the externally anchored event prefix."""
+        self.verify_recovery_export_delivery_checkpoint_shape(checkpoint)
+        count = int(checkpoint["event_count"])
+        with self._connect() as db:
+            rows = db.execute(
+                """SELECT delivery_id, export_sha256, envelope_sha256, receipt_id,
+                          receipt_key_id, acknowledged_at, previous_hash, event_hash
+                   FROM connect_recovery_export_delivery_events
+                   ORDER BY delivery_id LIMIT ?""", (count,)
+            ).fetchall()
+        if len(rows) != count:
+            raise sqlite3.DatabaseError("CONNECT recovery delivery checkpoint prefix is missing.")
+        previous_hash = "0" * 64
+        seen: set[str] = set()
+        for row in rows:
+            fields = {
+                "export_sha256": row["export_sha256"],
+                "envelope_sha256": row["envelope_sha256"],
+                "receipt_id": row["receipt_id"],
+                "receipt_key_id": row["receipt_key_id"],
+                "acknowledged_at": row["acknowledged_at"],
+                "previous_hash": row["previous_hash"],
+            }
+            if (
+                fields["export_sha256"] in seen
+                or fields["previous_hash"] != previous_hash
+                or not hmac.compare_digest(
+                    str(row["event_hash"]), self._recovery_export_delivery_event_hash(fields)
+                )
+            ):
+                raise sqlite3.DatabaseError("CONNECT recovery delivery checkpoint chain mismatch.")
+            seen.add(str(fields["export_sha256"]))
+            previous_hash = str(row["event_hash"])
+        if count and (
+            int(rows[-1]["delivery_id"]) != checkpoint["head_delivery_id"]
+            or not hmac.compare_digest(previous_hash, str(checkpoint["head_hash"]))
+        ):
+            raise sqlite3.DatabaseError("CONNECT recovery delivery checkpoint head mismatch.")
+        return True
+
+    @staticmethod
+    def _canonical_signed_recovery_export_delivery_checkpoint(
+        checkpoint: dict[str, object], key_id: str
+    ) -> bytes:
+        return json.dumps(
+            {
+                "format": "parmar-connect-signed-recovery-export-delivery-checkpoint-v1",
+                "key_id": key_id, "checkpoint": checkpoint,
+            },
+            sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False,
+        ).encode("ascii")
+
+    def sign_recovery_export_delivery_checkpoint(
+        self, key: bytes, key_id: str
+    ) -> dict[str, object]:
+        """HMAC-sign a delivery-history checkpoint; key custody stays with caller."""
+        if not isinstance(key, bytes) or len(key) < 32:
+            raise ValueError("CONNECT recovery delivery checkpoint key must be at least 32 bytes.")
+        safe_key_id = self._backup_key_id(key_id)
+        checkpoint = self.create_recovery_export_delivery_checkpoint()
+        signature = hmac.new(
+            key, self._canonical_signed_recovery_export_delivery_checkpoint(checkpoint, safe_key_id),
+            hashlib.sha256,
+        ).hexdigest()
+        return {
+            "format": "parmar-connect-signed-recovery-export-delivery-checkpoint-v1",
+            "key_id": safe_key_id, "checkpoint": checkpoint, "signature": signature,
+        }
+
+    def verify_signed_recovery_export_delivery_checkpoint(
+        self, envelope: dict[str, object], key: bytes, expected_key_id: str
+    ) -> dict[str, object]:
+        if not isinstance(key, bytes) or len(key) < 32:
+            raise ValueError("CONNECT recovery delivery checkpoint key must be at least 32 bytes.")
+        safe_key_id = self._backup_key_id(expected_key_id)
+        if not isinstance(envelope, dict) or set(envelope) != {"format", "key_id", "checkpoint", "signature"}:
+            raise ValueError("CONNECT signed recovery delivery checkpoint shape is invalid.")
+        if envelope["format"] != "parmar-connect-signed-recovery-export-delivery-checkpoint-v1":
+            raise ValueError("CONNECT signed recovery delivery checkpoint format is unsupported.")
+        if not isinstance(envelope["key_id"], str) or not hmac.compare_digest(envelope["key_id"], safe_key_id):
+            raise ValueError("CONNECT recovery delivery checkpoint key ID mismatch.")
+        checkpoint = envelope["checkpoint"]
+        if not isinstance(checkpoint, dict):
+            raise ValueError("CONNECT recovery delivery checkpoint payload is invalid.")
+        self.verify_recovery_export_delivery_checkpoint_shape(checkpoint)
+        signature = envelope["signature"]
+        if not isinstance(signature, str) or len(signature) != 64 or any(ch not in "0123456789abcdef" for ch in signature):
+            raise ValueError("CONNECT recovery delivery checkpoint signature is invalid.")
+        expected = hmac.new(
+            key, self._canonical_signed_recovery_export_delivery_checkpoint(checkpoint, safe_key_id),
+            hashlib.sha256,
+        ).hexdigest()
+        if not hmac.compare_digest(signature, expected):
+            raise ValueError("CONNECT recovery delivery checkpoint signature verification failed.")
+        return dict(checkpoint)
+
     def list_backup_key_audit_checkpoint_outbox(
         self, *, limit: int = 100
     ) -> list[dict[str, object]]:
