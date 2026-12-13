@@ -915,8 +915,10 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                 scopes = json.loads(row["revoked_scopes_json"])
             except (TypeError, json.JSONDecodeError) as exc:
                 raise sqlite3.DatabaseError("CONNECT consent revocation history has invalid scope data.") from exc
-            if not isinstance(scopes, list) or scopes != sorted(set(scopes)) or any(
-                not isinstance(scope, str) for scope in scopes
+            if (
+                not isinstance(scopes, list)
+                or any(not isinstance(scope, str) for scope in scopes)
+                or scopes != sorted(set(scopes))
             ):
                 raise sqlite3.DatabaseError("CONNECT consent revocation history has invalid scope data.")
             expected = self._consent_revocation_event_hash(
