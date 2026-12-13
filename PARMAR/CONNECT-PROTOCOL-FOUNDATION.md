@@ -497,3 +497,10 @@ Successful report creation appends a dedicated SQLite hash-chained validation ev
 Added an idempotent SQLite retention registry for signed delivery-validation reports. Retention verifies the report HMAC and canonical digest before storing the signed envelope, and links records through a local hash chain. Bounded listing and registry integrity verification are available.
 
 Added deterministic validation-report checkpoints, caller-key HMAC signing/verification, local checkpoint verification, and monotonic progression checks against an independently retained trusted checkpoint. The trusted prefix is compared against the exact local chain position; rollback and same-position fork are rejected. Checkpoints are not automatically published or independently immutable. Local retention and audit remain subject to the same SQLite custody boundary; keys and external anchors remain caller-managed. No network, worker, import, restore, listener, or runtime activation is enabled. Runtime NO-GO remains unchanged.
+
+
+## CONNECT-104 — portable signed validation-registry export
+
+Added a read-only export package containing the retained signed validation reports, their linked hash-chain evidence, and a signed checkpoint. The package itself is digest-bound and HMAC-signed with caller-managed key material.
+
+The offline verifier checks the package digest/signature, verifies the independently signed checkpoint, verifies every report using an explicit caller-supplied key-ID-to-key mapping, reconstructs the retention event chain, rejects duplicate reports, and confirms the final chain head against the checkpoint. It requires no source database and performs no import or restore. Missing report keys fail closed. Export does not publish itself or establish independent custody; the checkpoint and keys must be retained independently by the owner. No network, worker, listener, or runtime activation is enabled. Runtime NO-GO remains unchanged.
