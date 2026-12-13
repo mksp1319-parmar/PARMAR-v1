@@ -2571,6 +2571,28 @@ def test_connect_140_signed_trust_decisions_retain_allow_and_deny_outcomes(tmp_p
         retention_trusted, actor_keys=retention_keys, package_key=package_key,
         expected_package_key_id="retention-history-package")
     assert retention_verified["verified"] is True and retention_verified["event_count"] == 3
+    portable_held = SQLiteInvitationRegistry.get_consent_recovery_authority_delegation_verification_anchor_trust_decision_retention_status_from_export(
+        retention_trusted, actor_keys=retention_keys, package_key=package_key,
+        expected_package_key_id="retention-history-package",
+        decision_id="decision-allow-1", as_of="2027-01-02T00:00:00+00:00")
+    assert portable_held["status"] == "legal_hold"
+    assert portable_held["expiry_eligible"] is False
+    portable_expired = SQLiteInvitationRegistry.get_consent_recovery_authority_delegation_verification_anchor_trust_decision_retention_status_from_export(
+        retention_trusted, actor_keys=retention_keys, package_key=package_key,
+        expected_package_key_id="retention-history-package",
+        decision_id="decision-allow-1", as_of="2028-01-03T00:00:00+00:00")
+    assert portable_expired["status"] == "retention_expired"
+    assert portable_expired["expiry_eligible"] is True
+    portable_unclassified = SQLiteInvitationRegistry.get_consent_recovery_authority_delegation_verification_anchor_trust_decision_retention_status_from_export(
+        retention_trusted, actor_keys=retention_keys, package_key=package_key,
+        expected_package_key_id="retention-history-package",
+        decision_id="not-in-export", as_of="2028-01-03T00:00:00+00:00")
+    assert portable_unclassified["status"] == "unclassified"
+    with pytest.raises(ValueError, match="must include a timezone"):
+        SQLiteInvitationRegistry.get_consent_recovery_authority_delegation_verification_anchor_trust_decision_retention_status_from_export(
+            retention_trusted, actor_keys=retention_keys, package_key=package_key,
+            expected_package_key_id="retention-history-package",
+            decision_id="decision-allow-1", as_of="2028-01-03T00:00:00")
     with pytest.raises(ValueError, match="missing a trusted actor key"):
         SQLiteInvitationRegistry.verify_consent_recovery_authority_delegation_verification_anchor_trust_decision_retention_history_export(
             retention_trusted, actor_keys={}, package_key=package_key,
