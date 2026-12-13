@@ -1201,3 +1201,73 @@ def test_recovery_registry_export_delivery_rejects_unmatched_outbox_payload(tmp_
             altered, b"e" * 32, "registry-anchor-v1", _CheckpointSink(),
             receipt_key=_RECEIPT_KEY, receipt_key_id="sink-key-01",
         )
+
+
+def test_recovery_export_delivery_receipt_is_atomically_audited_and_idempotent(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    exported = registry.export_recovery_report_registry()
+    signed = SQLiteInvitationRegistry.sign_recovery_report_registry_export(
+        exported, b"e" * 32, "registry-anchor-v1"
+    )
+    registry.enqueue_recovery_report_registry_export(signed, b"e" * 32, "registry-anchor-v1")
+    sink = _CheckpointSink()
+    first = registry.deliver_recovery_report_registry_export(
+        signed, b"e" * 32, "registry-anchor-v1", sink,
+        receipt_key=_RECEIPT_KEY, receipt_key_id="sink-key-01",
+    )
+    second = registry.deliver_recovery_report_registry_export(
+        signed, b"e" * 32, "registry-anchor-v1", sink,
+        receipt_key=_RECEIPT_KEY, receipt_key_id="sink-key-01",
+    )
+    events = registry.list_recovery_export_delivery_events()
+    assert first["status"] == second["status"] == "acknowledged"
+    assert len(events) == 1
+    assert events[0]["export_sha256"] == exported["export_sha256"]
+    assert events[0]["receipt_id"] == "receipt-001"
+    assert events[0]["receipt_key_id"] == "sink-key-01"
+    assert registry.verify_recovery_export_delivery_history() is True
+    assert len(sink.calls) == 1
+
+
+def test_recovery_export_delivery_invalid_receipt_is_not_audited(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    exported = registry.export_recovery_report_registry()
+    signed = SQLiteInvitationRegistry.sign_recovery_report_registry_export(
+        exported, b"e" * 32, "registry-anchor-v1"
+    )
+    registry.enqueue_recovery_report_registry_export(signed, b"e" * 32, "registry-anchor-v1")
+    result = registry.deliver_recovery_report_registry_export(
+        signed, b"e" * 32, "registry-anchor-v1", _CheckpointSink(bad_signature=True),
+        receipt_key=_RECEIPT_KEY, receipt_key_id="sink-key-01",
+    )
+    assert result["status"] == "pending"
+    assert registry.list_recovery_export_delivery_events() == []
+
+
+def test_recovery_export_delivery_history_detects_tampering(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    exported = registry.export_recovery_report_registry()
+    signed = SQLiteInvitationRegistry.sign_recovery_report_registry_export(
+        exported, b"e" * 32, "registry-anchor-v1"
+    )
+    registry.enqueue_recovery_report_registry_export(signed, b"e" * 32, "registry-anchor-v1")
+    registry.deliver_recovery_report_registry_export(
+        signed, b"e" * 32, "registry-anchor-v1", _CheckpointSink(),
+        receipt_key=_RECEIPT_KEY, receipt_key_id="sink-key-01",
+    )
+    with registry._connect() as db:
+        db.execute(
+            "UPDATE connect_recovery_export_delivery_events SET receipt_key_id=?",
+            ("tampered-key",),
+        )
+    with pytest.raises(sqlite3.DatabaseError, match="delivery history integrity failure"):
+        registry.verify_recovery_export_delivery_history()
+
+
+def test_ordinary_checkpoint_delivery_does_not_create_recovery_export_event(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    registry.register_backup_signing_key("ordinary-checkpoint-key")
+    item = registry.enqueue_backup_key_audit_checkpoint()
+    result = _deliver_checkpoint(registry, item["checkpoint_sha256"], _CheckpointSink())
+    assert result["status"] == "acknowledged"
+    assert registry.list_recovery_export_delivery_events() == []
