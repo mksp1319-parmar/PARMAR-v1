@@ -6209,6 +6209,14 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                                                      ensure_ascii=True, allow_nan=False).encode("ascii")).hexdigest()
         revocation_digest = hashlib.sha256(json.dumps(revocations, sort_keys=True, separators=(",", ":"),
                                                        ensure_ascii=True, allow_nan=False).encode("ascii")).hexdigest()
+        evidence_snapshot = {
+            "format": "parmar-connect-anchor-trust-evidence-v1",
+            "trusted_initial_key_id": self._backup_key_id(trusted_initial_key_id),
+            "expected_package_key_id": self._backup_key_id(expected_package_key_id),
+            "export": export, "rotations": rotations, "revocations": revocations,
+        }
+        evidence_json = json.dumps(evidence_snapshot, sort_keys=True, separators=(",", ":"),
+                                   ensure_ascii=True, allow_nan=False)
         outcome, reason_code = "allow", "trust_evidence_verified"
         counts = {"receipt_count": 0, "rotation_count": 0, "revocation_count": 0}
         try:
@@ -6244,9 +6252,14 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                 decision_key_id TEXT NOT NULL,
                 decision_sequence INTEGER NOT NULL CHECK(decision_sequence > 0),
                 record_json TEXT NOT NULL,
+                evidence_json TEXT,
                 previous_hash TEXT NOT NULL,
                 event_hash TEXT NOT NULL UNIQUE
             )""")
+            columns = {row["name"] for row in db.execute(
+                "PRAGMA table_info(connect_anchor_trust_decision_records)").fetchall()}
+            if "evidence_json" not in columns:
+                db.execute("ALTER TABLE connect_anchor_trust_decision_records ADD COLUMN evidence_json TEXT")
             db.execute("BEGIN IMMEDIATE")
             prior = db.execute("SELECT decision_sequence FROM connect_anchor_trust_decision_records "
                                "WHERE decision_key_id=? ORDER BY event_id DESC LIMIT 1",
@@ -6266,10 +6279,10 @@ class SQLiteInvitationRegistry(InvitationRegistry):
             event_hash = hashlib.sha256(json.dumps(event, sort_keys=True, separators=(",", ":"),
                                                    ensure_ascii=True, allow_nan=False).encode("ascii")).hexdigest()
             db.execute("""INSERT INTO connect_anchor_trust_decision_records
-                (decision_id, decision_key_id, decision_sequence, record_json, previous_hash, event_hash)
-                VALUES (?, ?, ?, ?, ?, ?)""",
+                (decision_id, decision_key_id, decision_sequence, record_json, evidence_json, previous_hash, event_hash)
+                VALUES (?, ?, ?, ?, ?, ?, ?)""",
                 (safe_decision_id, safe_decision_key_id, decision_sequence,
-                 record_json, previous_hash, event_hash))
+                 record_json, evidence_json, previous_hash, event_hash))
             db.commit()
         return {"decision": record, "event_hash": event_hash, "retained": True}
 
@@ -6285,9 +6298,14 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                 decision_key_id TEXT NOT NULL,
                 decision_sequence INTEGER NOT NULL CHECK(decision_sequence > 0),
                 record_json TEXT NOT NULL,
+                evidence_json TEXT,
                 previous_hash TEXT NOT NULL,
                 event_hash TEXT NOT NULL UNIQUE
             )""")
+            columns = {row["name"] for row in db.execute(
+                "PRAGMA table_info(connect_anchor_trust_decision_records)").fetchall()}
+            if "evidence_json" not in columns:
+                db.execute("ALTER TABLE connect_anchor_trust_decision_records ADD COLUMN evidence_json TEXT")
             rows = db.execute("SELECT * FROM connect_anchor_trust_decision_records ORDER BY event_id").fetchall()
         previous_hash = "0" * 64
         last_sequences, seen_ids = {}, set()
@@ -6315,6 +6333,64 @@ class SQLiteInvitationRegistry(InvitationRegistry):
             last_sequences[key_id] = record["decision_sequence"]
             previous_hash = event_hash
         return {"verified": True, "decision_count": len(rows), "head_hash": previous_hash}
+
+    def replay_consent_recovery_authority_delegation_verification_anchor_trust_decision(
+        self, decision_id, *, decision_keys, trusted_initial_key_id, anchor_keys,
+        recovery_authority_keys, checkpoint_keys, package_key,
+    ):
+        """Replay retained trust evidence using fresh caller-held keys; never trusts stored outcomes alone."""
+        safe_id = self._backup_key_id(decision_id)
+        with self._connect() as db:
+            columns = {row["name"] for row in db.execute(
+                "PRAGMA table_info(connect_anchor_trust_decision_records)").fetchall()}
+            if "evidence_json" not in columns:
+                raise ValueError("CONNECT trust decision predates replayable evidence retention.")
+            row = db.execute("SELECT * FROM connect_anchor_trust_decision_records WHERE decision_id=?",
+                             (safe_id,)).fetchone()
+        if row is None or not row["evidence_json"]:
+            raise ValueError("CONNECT trust decision has no retained replay evidence.")
+        record = json.loads(row["record_json"])
+        key_id = record["decision_key_id"]
+        self.verify_consent_recovery_authority_delegation_verification_anchor_trust_decision(
+            record, decision_key=decision_keys.get(key_id), expected_decision_key_id=key_id)
+        evidence = json.loads(row["evidence_json"])
+        if (not isinstance(evidence, dict)
+            or set(evidence) != {"format", "trusted_initial_key_id", "expected_package_key_id",
+                                 "export", "rotations", "revocations"}
+            or evidence["format"] != "parmar-connect-anchor-trust-evidence-v1"):
+            raise ValueError("CONNECT retained trust decision evidence envelope is invalid.")
+        digests = {
+            "receipt_export_sha256": hashlib.sha256(json.dumps(
+                evidence["export"], sort_keys=True, separators=(",", ":"), ensure_ascii=True,
+                allow_nan=False).encode("ascii")).hexdigest(),
+            "rotation_evidence_sha256": hashlib.sha256(json.dumps(
+                evidence["rotations"], sort_keys=True, separators=(",", ":"), ensure_ascii=True,
+                allow_nan=False).encode("ascii")).hexdigest(),
+            "revocation_evidence_sha256": hashlib.sha256(json.dumps(
+                evidence["revocations"], sort_keys=True, separators=(",", ":"), ensure_ascii=True,
+                allow_nan=False).encode("ascii")).hexdigest(),
+        }
+        if any(record[name] != digest for name, digest in digests.items()):
+            raise ValueError("CONNECT retained trust decision evidence digest mismatch.")
+        replay_outcome, replay_reason = "allow", "trust_evidence_verified"
+        replay_counts = {"receipt_count": 0, "rotation_count": 0, "revocation_count": 0}
+        try:
+            result = self.verify_consent_recovery_authority_delegation_verification_anchor_receipt_export_with_trust_history(
+                evidence["export"], trusted_initial_key_id=evidence["trusted_initial_key_id"],
+                anchor_keys=anchor_keys, rotations=evidence["rotations"],
+                revocations=evidence["revocations"], recovery_authority_keys=recovery_authority_keys,
+                checkpoint_keys=checkpoint_keys, package_key=package_key,
+                expected_package_key_id=evidence["expected_package_key_id"])
+            replay_counts = {"receipt_count": result["receipt_count"],
+                             "rotation_count": result["rotation_count"],
+                             "revocation_count": result["revocation_count"]}
+        except (ValueError, KeyError, TypeError):
+            replay_outcome, replay_reason = "deny", "trust_evidence_verification_failed"
+        if (record["outcome"] != replay_outcome or record["reason_code"] != replay_reason
+            or any(record[key] != value for key, value in replay_counts.items())):
+            raise ValueError("CONNECT trust decision replay outcome does not match retained decision.")
+        return {"verified": True, "decision_id": safe_id, "outcome": replay_outcome,
+                "reason_code": replay_reason, **replay_counts}
 
     @classmethod
     def verify_consent_recovery_authority_delegation_verification_anchor_key_rotation_chain(
