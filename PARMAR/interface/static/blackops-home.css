@@ -200,3 +200,28 @@ body[data-active-section="home"] .topbar {
     bottom: calc(10px + env(safe-area-inset-bottom));
   }
 }
+
+
+/* PARMAR Home environment integration — canvas-rendered spatial architecture.
+   Existing Home markup, state logic, backend, VOKKI and AETHER remain authoritative. */
+#section-home.home-5000 .home-reference-architecture { overflow: hidden; }
+#section-home.home-5000 #parmar-home-environment {
+  position: absolute; z-index: 0; inset: 0; display: block;
+  width: 100%; height: 100%; pointer-events: none;
+}
+#section-home.home-5000 .home-architecture-arch,
+#section-home.home-5000 .home-architecture-horizon,
+#section-home.home-5000 .home-architecture-floor { display: none !important; }
+#section-home.home-5000 .home-planet-detail,
+#section-home.home-5000 .home-platform-detail { z-index: 1; }
+#section-home.home-5000 #parmar-home-intelligence-orb {
+  position: absolute; z-index: 2; inset: 0; display: block;
+  width: 100%; height: 100%; pointer-events: none;
+}
+#section-home.home-5000 .home-orb-ring,
+#section-home.home-5000 .home-orb-core,
+#section-home.home-5000 .home-orb-node { display: none !important; }
+@media (prefers-reduced-motion: reduce) {
+  #section-home.home-5000 #parmar-home-environment,
+  #section-home.home-5000 #parmar-home-intelligence-orb { animation: none !important; }
+}
