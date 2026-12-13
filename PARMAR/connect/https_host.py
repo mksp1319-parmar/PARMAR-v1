@@ -137,6 +137,7 @@ class ConnectHTTPSHost:
                 request.headers,
                 query_string=request.query_string,
                 host_context=host_context,
+                connection_context=tls_socket,
             )
             if response is None:
                 status = 404
@@ -228,7 +229,7 @@ class ConnectHTTPSHost:
             408: "Request Timeout", 413: "Content Too Large",
             431: "Request Header Fields Too Large",
             405: "Method Not Allowed", 406: "Not Acceptable",
-            415: "Unsupported Media Type",
+            415: "Unsupported Media Type", 410: "Gone", 409: "Conflict",
             500: "Internal Server Error", 503: "Service Unavailable",
         }.get(status, "Response")
         safe_headers = {
