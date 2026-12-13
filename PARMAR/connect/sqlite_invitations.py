@@ -8088,3 +8088,55 @@ class SQLiteInvitationRegistry(InvitationRegistry):
             raise ValueError("CONNECT anchor key-rotation timestamp is invalid.")
         return {"verified": True, **expected, "effective_sequence": sequence,
                 "issued_at": issued_at}
+
+    @classmethod
+    def get_consent_recovery_authority_delegation_verification_anchor_trust_decision_retention_status_from_export(
+        cls, package, *, actor_keys, package_key, expected_package_key_id,
+        decision_id, as_of,
+    ):
+        """Evaluate one decision's retention status from independently verified portable evidence."""
+        safe_id = cls._backup_key_id(decision_id)
+        try:
+            instant = datetime.fromisoformat(as_of.replace("Z", "+00:00"))
+        except (AttributeError, ValueError) as exc:
+            raise ValueError("CONNECT retention evaluation timestamp is invalid.") from exc
+        if instant.tzinfo is None or instant.utcoffset() is None:
+            raise ValueError("CONNECT retention evaluation timestamp must include a timezone.")
+        verified = cls.verify_consent_recovery_authority_delegation_verification_anchor_trust_decision_retention_history_export(
+            package, actor_keys=actor_keys, package_key=package_key,
+            expected_package_key_id=expected_package_key_id,
+        )
+        selected = []
+        for item in package["events"]:
+            event = item["event"]
+            if event["decision_id"] != safe_id:
+                continue
+            try:
+                issued = datetime.fromisoformat(event["issued_at"].replace("Z", "+00:00"))
+            except (AttributeError, ValueError) as exc:
+                raise ValueError("CONNECT retention directive timestamp is invalid.") from exc
+            if issued.tzinfo is None or issued.utcoffset() is None:
+                raise ValueError("CONNECT retention directive timestamp must include a timezone.")
+            if issued <= instant:
+                selected.append(event)
+        if not selected:
+            return {"verified": True, "decision_id": safe_id, "status": "unclassified",
+                    "held": False, "expiry_eligible": False,
+                    "evaluated_directive_count": 0, "history_head_hash": verified["head_hash"]}
+        held, deadline = False, None
+        for event in selected:
+            if event["action"] == "retain":
+                deadline = datetime.fromisoformat(event["retention_until"].replace("Z", "+00:00"))
+            elif event["action"] == "hold":
+                held = True
+            elif event["action"] == "release":
+                held = False
+        expired = deadline is not None and instant >= deadline
+        status = "legal_hold" if held else ("retention_expired" if expired else "retained")
+        return {"verified": True, "decision_id": safe_id, "status": status,
+                "held": held, "retention_until": deadline.isoformat() if deadline else None,
+                "expiry_eligible": bool(expired and not held),
+                "destructive_purge_performed": False,
+                "evaluated_directive_count": len(selected),
+                "history_head_hash": verified["head_hash"]}
+
