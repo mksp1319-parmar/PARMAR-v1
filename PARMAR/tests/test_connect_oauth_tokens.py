@@ -2012,3 +2012,44 @@ def test_consent_delegation_verification_history_portable_export_and_progression
         registry.verify_consent_recovery_authority_delegation_verification_history_export(
             forged,package_key=history_key,expected_package_key_id="portable-history-export-v1",
             checkpoint_keys=keys)
+
+
+def test_consent_delegation_verification_export_registry_and_checkpoint(tmp_path):
+    root,delegate,pkg,cpkey,exportkey,anchor=b"y"*32,b"z"*32,b"1"*32,b"2"*32,b"3"*32,b"4"*32
+    cert=SQLiteInvitationRegistry.create_consent_recovery_authority_delegation(
+        issuer_authority_id="root-registry-131",issuer_key_id="root-registry-131-v1",
+        delegate_authority_id="delegate-registry-131",delegate_key_id="delegate-registry-131-v1",
+        authority_ids=["authority-registry-131"],min_sequence=1,max_sequence=24,
+        can_delegate=False,issued_at="2026-12-14T00:00:00+00:00",issuer_key=root,delegate_key=delegate)
+    package=SQLiteInvitationRegistry.create_consent_recovery_authority_delegation_evidence_export(
+        delegations=[{"certificate":cert,"issuer_key":root,"delegate_key":delegate}],
+        package_key_id="registry-131-package-v1",package_key=pkg)
+    args=dict(trusted_roots={"root-registry-131":root},
+        authority_keys={"root-registry-131-v1":root,"delegate-registry-131-v1":delegate},
+        package_key=pkg,expected_package_key_id="registry-131-package-v1",
+        checkpoint_key=cpkey,expected_checkpoint_key_id="registry-131-anchor-v1")
+    cp=SQLiteInvitationRegistry.create_consent_recovery_authority_delegation_checkpoint(
+        package,**{k:v for k,v in args.items() if k not in ("checkpoint_key","expected_checkpoint_key_id")},
+        checkpoint_key_id="registry-131-anchor-v1",checkpoint_key=cpkey)
+    reg=SQLiteInvitationRegistry(str(tmp_path/"registry-131.db"))
+    reg.retain_consent_recovery_authority_delegation_checkpoint(package,cp,**args)
+    reg.verify_and_record_consent_recovery_authority_delegation_checkpoint(
+        package,cp,**args,verifier_key_id="reviewer-131")
+    exported=reg.export_consent_recovery_authority_delegation_verification_history(
+        package_key=exportkey,package_key_id="registry-131-export-v1")
+    retained=reg.retain_consent_recovery_authority_delegation_verification_history_export(
+        exported,package_key=exportkey,expected_package_key_id="registry-131-export-v1",
+        checkpoint_keys={"registry-131-anchor-v1":cpkey})
+    assert retained["retained"] and not retained["idempotent"]
+    duplicate=reg.retain_consent_recovery_authority_delegation_verification_history_export(
+        exported,package_key=exportkey,expected_package_key_id="registry-131-export-v1",
+        checkpoint_keys={"registry-131-anchor-v1":cpkey})
+    assert duplicate["idempotent"]
+    assert reg.verify_consent_recovery_authority_delegation_verification_export_registry()["export_count"]==1
+    assert len(reg.list_retained_consent_recovery_authority_delegation_verification_exports())==1
+    signed=reg.sign_consent_recovery_authority_delegation_verification_export_registry_checkpoint(
+        reg.create_consent_recovery_authority_delegation_verification_export_registry_checkpoint(),
+        key=anchor,key_id="registry-131-anchor-checkpoint-v1")
+    checked=reg.verify_signed_consent_recovery_authority_delegation_verification_export_registry_checkpoint(
+        signed,key=anchor,expected_key_id="registry-131-anchor-checkpoint-v1")
+    assert checked["export_count"]==1
