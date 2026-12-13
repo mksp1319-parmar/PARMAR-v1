@@ -755,3 +755,10 @@ Independent-anchor receipt processing now tracks each anchor key ID's last attes
 The same per-anchor continuity rules are enforced at receipt admission, retained local history verification, and detached portable-export verification. The checks are scoped per anchor key ID, so independent anchors retain independent histories. The implementation does not require sequence numbers to begin at one or be gapless, preserving compatibility with anchors whose first retained receipt starts after earlier out-of-band history. Regression coverage creates a validly signed conflicting checkpoint at the same registry position and confirms that it cannot be appended.
 
 This is a consistency check over caller-trusted HMAC keys, not an independent proof of anchor operator identity or a replacement for external key custody. No network, external anchor service, automatic key rotation, import, restore, or runtime activation is introduced. Runtime NO-GO and human approval boundaries remain unchanged.
+
+
+### CONNECT-136 — Dual-proof independent-anchor key rotation
+
+Added an offline anchor-key successor certificate binding the old and new key IDs, an explicit activation sequence, and issue time. The old key authorizes the transition and the replacement key separately proves possession; the two HMAC proofs use domain-separated inputs. Verification requires both caller-held keys and exact expected identities, with an optional exact cutover assertion.
+
+Added a rotation-chain verifier that starts only from a caller-designated trusted key, requires each successor to be the current key's explicitly authorized next key, rejects key-ID reuse and forks, and requires strictly increasing activation sequences. No key bytes are stored or exported, and no automatic key discovery, revocation, network service, import, restore, or runtime activation is introduced. This remains an offline shared-secret HMAC model, not asymmetric non-repudiation or proof of real-world identity. The rotation certificate is trust evidence only; it does not itself activate a key in the receipt registry. Runtime NO-GO and human approval boundaries remain unchanged.
