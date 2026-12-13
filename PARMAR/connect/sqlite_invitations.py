@@ -781,18 +781,14 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                 or row["issuer"] != issuer or row["resource"] != resource
                 or current >= self._stored_datetime(row["token_expires_at"])
                 or current >= self._stored_datetime(row["family_expires_at"])):
-                if row["token_status"] == "active" and (
-                    current >= self._stored_datetime(row["token_expires_at"])
-                    or current >= self._stored_datetime(row["family_expires_at"])
-                ):
-                    db.execute("UPDATE connect_oauth_access_tokens SET status='expired' WHERE token_id=?", (row["token_id"],))
                 db.commit()
                 return None
             db.commit()
         return {
             "owner_id": row["owner_id"], "client_id": row["client_id"],
+            "issuer": row["issuer"], "resource": row["resource"],
             "scopes": frozenset(json.loads(row["scopes_json"])),
-            "family_id": row["family_id"],
+            "expires_at": self._stored_datetime(row["token_expires_at"]),
         }
 
     def revoke_oauth_token_family(self, *, owner_id: str, family_id: str) -> bool:
