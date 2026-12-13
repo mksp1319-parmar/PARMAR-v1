@@ -1672,3 +1672,88 @@ def test_recovery_delivery_validation_registry_export_rejects_rollback(tmp_path)
             trusted_checkpoint_envelope=trusted_anchor, trusted_checkpoint_key=b"c" * 32,
             trusted_checkpoint_key_id="validation-anchor-v1",
         )
+
+
+def _make_validation_anchor_receipt(registry, checkpoint_envelope, *, sequence=1, receipt_id="anchor-r1", nonce="nonce-r1"):
+    checkpoint = checkpoint_envelope["checkpoint"]
+    canonical = json.dumps(checkpoint_envelope, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False).encode("ascii")
+    return registry.sign_recovery_delivery_validation_anchor_receipt({
+        "receipt_id": receipt_id, "nonce": nonce, "anchor_key_id": "external-anchor-v1",
+        "anchor_sequence": sequence, "checkpoint_sha256": hashlib.sha256(canonical).hexdigest(),
+        "checkpoint_head_hash": checkpoint["head_hash"],
+        "checkpoint_report_count": checkpoint["report_count"],
+        "issued_at": "2026-12-13T00:00:00+00:00",
+    }, key=b"external-anchor-receipt-key-32-bytes", key_id="external-anchor-v1")
+
+
+def test_validation_anchor_receipt_is_bound_and_recorded_once(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    checkpoint = registry.create_recovery_delivery_validation_checkpoint()
+    envelope = registry.sign_recovery_delivery_validation_checkpoint(
+        checkpoint, key=b"c" * 32, key_id="validation-checkpoint-v1"
+    )
+    receipt = _make_validation_anchor_receipt(registry, envelope)
+    result = registry.record_recovery_delivery_validation_anchor_receipt(
+        receipt, receipt_key=b"external-anchor-receipt-key-32-bytes",
+        expected_anchor_key_id="external-anchor-v1", checkpoint_envelope=envelope,
+        checkpoint_key=b"c" * 32, expected_checkpoint_key_id="validation-checkpoint-v1",
+    )
+    assert result["verified"] is True
+    assert registry.verify_recovery_delivery_validation_anchor_receipt_history()["receipt_count"] == 1
+    assert registry.list_recovery_delivery_validation_anchor_receipts()[0]["receipt_id"] == "anchor-r1"
+
+
+def test_validation_anchor_receipt_rejects_replay_and_sequence_rollback(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    envelope = registry.sign_recovery_delivery_validation_checkpoint(
+        registry.create_recovery_delivery_validation_checkpoint(),
+        key=b"c" * 32, key_id="validation-checkpoint-v1"
+    )
+    first = _make_validation_anchor_receipt(registry, envelope)
+    args = dict(receipt_key=b"external-anchor-receipt-key-32-bytes",
+                expected_anchor_key_id="external-anchor-v1", checkpoint_envelope=envelope,
+                checkpoint_key=b"c" * 32, expected_checkpoint_key_id="validation-checkpoint-v1")
+    registry.record_recovery_delivery_validation_anchor_receipt(first, **args)
+    with pytest.raises(ValueError, match="replay or sequence rollback"):
+        registry.record_recovery_delivery_validation_anchor_receipt(first, **args)
+    second = _make_validation_anchor_receipt(registry, envelope, sequence=1, receipt_id="anchor-r2", nonce="nonce-r2")
+    with pytest.raises(ValueError, match="replay or sequence rollback"):
+        registry.record_recovery_delivery_validation_anchor_receipt(second, **args)
+
+
+def test_validation_anchor_receipt_rejects_bad_signature_and_checkpoint_binding(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    envelope = registry.sign_recovery_delivery_validation_checkpoint(
+        registry.create_recovery_delivery_validation_checkpoint(),
+        key=b"c" * 32, key_id="validation-checkpoint-v1"
+    )
+    args = dict(receipt_key=b"external-anchor-receipt-key-32-bytes",
+                expected_anchor_key_id="external-anchor-v1", checkpoint_envelope=envelope,
+                checkpoint_key=b"c" * 32, expected_checkpoint_key_id="validation-checkpoint-v1")
+    bad = _make_validation_anchor_receipt(registry, envelope)
+    bad["signature"] = "0" * 64
+    with pytest.raises(ValueError, match="signature verification failed"):
+        registry.record_recovery_delivery_validation_anchor_receipt(bad, **args)
+    wrong = _make_validation_anchor_receipt(registry, envelope, receipt_id="anchor-r2", nonce="nonce-r2")
+    wrong["checkpoint_head_hash"] = "f" * 64
+    wrong["signature"] = hmac.new(args["receipt_key"], registry._canonical_recovery_delivery_validation_anchor_receipt_payload({**wrong, "signature": ""}), hashlib.sha256).hexdigest()
+    with pytest.raises(ValueError, match="checkpoint binding mismatch"):
+        registry.record_recovery_delivery_validation_anchor_receipt(wrong, **args)
+
+
+def test_validation_anchor_receipt_history_detects_tampering(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    envelope = registry.sign_recovery_delivery_validation_checkpoint(
+        registry.create_recovery_delivery_validation_checkpoint(),
+        key=b"c" * 32, key_id="validation-checkpoint-v1"
+    )
+    receipt = _make_validation_anchor_receipt(registry, envelope)
+    registry.record_recovery_delivery_validation_anchor_receipt(
+        receipt, receipt_key=b"external-anchor-receipt-key-32-bytes",
+        expected_anchor_key_id="external-anchor-v1", checkpoint_envelope=envelope,
+        checkpoint_key=b"c" * 32, expected_checkpoint_key_id="validation-checkpoint-v1",
+    )
+    with sqlite3.connect(registry.database_path) as db:
+        db.execute("UPDATE connect_recovery_delivery_validation_anchor_receipts SET nonce='tampered' WHERE receipt_id='anchor-r1'")
+    with pytest.raises(sqlite3.DatabaseError, match="history integrity failure"):
+        registry.verify_recovery_delivery_validation_anchor_receipt_history()
