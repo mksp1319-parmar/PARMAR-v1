@@ -2769,6 +2769,122 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                           ensure_ascii=True, allow_nan=False).encode("ascii")
 
     @classmethod
+    def verify_recovery_delivery_validation_anchor_receipt_export_with_key_history(
+        cls, package, *, anchor_id, initial_key_id, initial_key, rotations,
+        checkpoint_keys, package_key, expected_package_key_id,
+    ):
+        """Verify receipt signatures against an explicitly trusted, dual-signed key history.
+
+        A rotation's effective_sequence is the first receipt sequence using its new key.
+        """
+        safe_anchor = cls._backup_key_id(anchor_id)
+        active_id = cls._backup_key_id(initial_key_id)
+        if not isinstance(initial_key, bytes) or len(initial_key) < 32:
+            raise ValueError("CONNECT initial trusted anchor key must contain at least 32 bytes.")
+        if not isinstance(rotations, list):
+            raise ValueError("CONNECT anchor key history rotations must be a list.")
+        active_key = initial_key
+        trusted_keys = {active_id: initial_key}
+        seen_ids = {active_id}
+        last_effective_sequence = 0
+        verified_rotations = []
+        for item in rotations:
+            if not isinstance(item, dict) or set(item) != {"rotation", "old_key", "new_key"}:
+                raise ValueError("CONNECT anchor key history entry shape is invalid.")
+            rotation = item["rotation"]
+            if not isinstance(rotation, dict):
+                raise ValueError("CONNECT anchor key history certificate is invalid.")
+            old_id = cls._backup_key_id(rotation.get("old_key_id"))
+            new_id = cls._backup_key_id(rotation.get("new_key_id"))
+            if rotation.get("anchor_id") != safe_anchor or old_id != active_id:
+                raise ValueError("CONNECT anchor key history identity or continuity mismatch.")
+            if new_id in seen_ids:
+                raise ValueError("CONNECT anchor key history contains a duplicate key ID or cycle.")
+            effective = rotation.get("effective_sequence")
+            if (isinstance(effective, bool) or not isinstance(effective, int)
+                or effective <= last_effective_sequence):
+                raise ValueError("CONNECT anchor key history cutover sequence is not strictly increasing.")
+            old_key, new_key = item["old_key"], item["new_key"]
+            if not isinstance(old_key, bytes) or not hmac.compare_digest(old_key, active_key):
+                raise ValueError("CONNECT anchor key history does not continue the explicitly trusted key.")
+            cls.verify_recovery_delivery_anchor_key_rotation(
+                rotation, old_key=old_key, new_key=new_key,
+                expected_anchor_id=safe_anchor, expected_old_key_id=active_id,
+                expected_new_key_id=new_id,
+            )
+            trusted_keys[new_id] = new_key
+            seen_ids.add(new_id)
+            verified_rotations.append({
+                "anchor_id": safe_anchor, "old_key_id": active_id,
+                "new_key_id": new_id, "effective_sequence": effective,
+            })
+            active_id, active_key = new_id, new_key
+            last_effective_sequence = effective
+
+        if not isinstance(package, dict) or not isinstance(package.get("receipts"), list):
+            raise ValueError("CONNECT anchor receipt export contents are invalid.")
+        for entry in package["receipts"]:
+            if not isinstance(entry, dict) or not isinstance(entry.get("receipt"), dict):
+                raise ValueError("CONNECT anchor receipt export entry is invalid.")
+            receipt = entry["receipt"]
+            if cls._backup_key_id(receipt.get("anchor_key_id")) != safe_anchor:
+                raise ValueError("CONNECT receipt belongs to a different anchor identity.")
+            sequence = receipt.get("anchor_sequence")
+            if isinstance(sequence, bool) or not isinstance(sequence, int) or sequence < 1:
+                raise ValueError("CONNECT receipt anchor sequence is invalid.")
+            expected_id = cls._backup_key_id(initial_key_id)
+            for verified in verified_rotations:
+                if sequence >= verified["effective_sequence"]:
+                    expected_id = verified["new_key_id"]
+                else:
+                    break
+            if receipt.get("anchor_key_id") != expected_id:
+                raise ValueError("CONNECT receipt key ID violates the verified rotation cutover.")
+        result = cls.verify_recovery_delivery_validation_anchor_receipt_export(
+            package, receipt_keys=trusted_keys, checkpoint_keys=checkpoint_keys,
+            package_key=package_key, expected_package_key_id=expected_package_key_id,
+        )
+        return {**result, "anchor_id": safe_anchor,
+                "verified_key_ids": list(trusted_keys),
+                "verified_rotation_count": len(verified_rotations)}
+
+    @classmethod
+    def verify_recovery_delivery_validation_anchor_receipt_export_progression_with_key_history(
+        cls, trusted_package, candidate_package, *, anchor_id, initial_key_id,
+        initial_key, rotations, checkpoint_keys, package_key, expected_package_key_id,
+    ):
+        """Verify both exports against the same caller-supplied rotation trust chain."""
+        common = {
+            "anchor_id": anchor_id, "initial_key_id": initial_key_id,
+            "initial_key": initial_key, "rotations": rotations,
+            "checkpoint_keys": checkpoint_keys, "package_key": package_key,
+            "expected_package_key_id": expected_package_key_id,
+        }
+        trusted = cls.verify_recovery_delivery_validation_anchor_receipt_export_with_key_history(
+            trusted_package, **common
+        )
+        candidate = cls.verify_recovery_delivery_validation_anchor_receipt_export_with_key_history(
+            candidate_package, **common
+        )
+        trusted_entries = trusted_package["receipts"]
+        candidate_entries = candidate_package["receipts"]
+        if len(candidate_entries) < len(trusted_entries):
+            raise ValueError("CONNECT portable anchor receipt export rollback detected.")
+        for index, trusted_entry in enumerate(trusted_entries):
+            if candidate_entries[index]["event"] != trusted_entry["event"]:
+                raise ValueError("CONNECT portable anchor receipt export trusted-prefix mismatch or fork detected.")
+        return {
+            "verified": True, "trusted_receipt_count": trusted["receipt_count"],
+            "candidate_receipt_count": candidate["receipt_count"],
+            "advanced": candidate["receipt_count"] > trusted["receipt_count"],
+            "trusted_prefix_head_hash": trusted["head_hash"],
+            "candidate_head_hash": candidate["head_hash"],
+            "candidate_package_sha256": candidate["package_sha256"],
+            "verified_rotation_count": candidate["verified_rotation_count"],
+            "verified_key_ids": candidate["verified_key_ids"],
+        }
+
+    @classmethod
     def create_recovery_delivery_anchor_key_rotation(
         cls, *, anchor_id, old_key_id, new_key_id, effective_sequence, issued_at,
         old_key, new_key,
