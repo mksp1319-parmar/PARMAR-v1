@@ -118,7 +118,8 @@ def inspect(path: Path):
     if missing_visemes: errors.append("Missing speech blend shapes: "+", ".join(missing_visemes))
     if missing_expressions: errors.append("Missing core expression blend shapes: "+", ".join(missing_expressions))
     if not {"idle","walk","run"}.issubset(normalized_animations): errors.append("Expected idle, walk and run animation clips")
-    return {"file":str(path),"bytes":size,"mesh_count":len(meshes),"vertex_count":vertices,"triangle_count":triangles,"geometry_bounds_min":bounds_min if bounds_sources else None,\n      "geometry_bounds_max":bounds_max if bounds_sources else None,"geometry_axis_extents":geometry_extents,
+    return {"file":str(path),"bytes":size,"mesh_count":len(meshes),"vertex_count":vertices,"triangle_count":triangles,"geometry_bounds_min":bounds_min if bounds_sources else None,
+      "geometry_bounds_max":bounds_max if bounds_sources else None,"geometry_axis_extents":geometry_extents,
       "joint_count":joints,"joint_names":joint_names,"full_body_rig_regions":found_regions,
       "missing_full_body_rig_regions":missing_body_regions,"finger_joint_regions":finger_regions,
       "missing_finger_joint_regions":missing_finger_regions,"embedded_image_count":images,"morph_target_count":len(names),
