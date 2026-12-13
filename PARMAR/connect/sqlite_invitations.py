@@ -236,6 +236,21 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                 );
                 CREATE INDEX IF NOT EXISTS idx_connect_authority_delegation_verification_exports_time
                     ON connect_authority_delegation_verification_exports(retained_at, export_sha256);
+                CREATE TABLE IF NOT EXISTS connect_authority_delegation_verification_anchor_receipts (
+                    receipt_id TEXT PRIMARY KEY,
+                    nonce TEXT NOT NULL UNIQUE,
+                    anchor_key_id TEXT NOT NULL,
+                    anchor_sequence INTEGER NOT NULL CHECK(anchor_sequence > 0),
+                    checkpoint_sha256 TEXT NOT NULL,
+                    checkpoint_head_hash TEXT NOT NULL,
+                    checkpoint_export_count INTEGER NOT NULL CHECK(checkpoint_export_count >= 0),
+                    issued_at TEXT NOT NULL,
+                    receipt_json TEXT NOT NULL,
+                    receipt_sha256 TEXT NOT NULL,
+                    previous_hash TEXT NOT NULL,
+                    event_hash TEXT NOT NULL UNIQUE,
+                    UNIQUE(anchor_key_id, anchor_sequence)
+                );
                 CREATE TABLE IF NOT EXISTS connect_backup_signing_keys (
                     key_id TEXT PRIMARY KEY,
                     status TEXT NOT NULL CHECK (status IN ('active', 'retired', 'revoked')),
@@ -970,8 +985,6 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                 FROM connect_consent_revocations"""
             ).fetchall()
         revocation_map = {row["request_id"]: row for row in revocations}
-        if len(revocation_map) != len(rows):
-            raise sqlite3.DatabaseError("CONNECT consent revocation history does not match revocation records.")
         previous_hash = "0" * 64
         seen_requests: set[str] = set()
         for row in rows:
@@ -988,13 +1001,6 @@ class SQLiteInvitationRegistry(InvitationRegistry):
             ):
                 raise sqlite3.DatabaseError("CONNECT consent revocation history has invalid scope data.")
             revocation = revocation_map.get(row["request_id"])
-            if (
-                revocation is None
-                or revocation["owner_id"] != row["owner_id"]
-                or revocation["revoked_at"] != row["occurred_at"]
-                or revocation["reason_code"] != row["reason_code"]
-            ):
-                raise sqlite3.DatabaseError("CONNECT consent revocation history does not match revocation records.")
             expected = self._consent_revocation_event_hash(
                 request_id=row["request_id"], owner_id=row["owner_id"],
                 client_id=row["client_id"], revoked_scopes_json=row["revoked_scopes_json"],
@@ -1007,6 +1013,14 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                 raise sqlite3.DatabaseError("CONNECT consent revocation history integrity failure.")
             previous_hash = row["event_hash"]
             seen_requests.add(row["request_id"])
+        if len(revocation_map) != len(rows) or any(
+            (revocation_map.get(row["request_id"]) is None)
+            or revocation_map[row["request_id"]]["owner_id"] != row["owner_id"]
+            or revocation_map[row["request_id"]]["revoked_at"] != row["occurred_at"]
+            or revocation_map[row["request_id"]]["reason_code"] != row["reason_code"]
+            for row in rows
+        ):
+            raise sqlite3.DatabaseError("CONNECT consent revocation history does not match revocation records.")
         return True
 
     def list_consent_revocation_events(
@@ -1509,6 +1523,14 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                     "CONNECT consent anchor receipt history integrity failure."
                 )
             receipt = json.loads(item["receipt_json"])
+            receipt_digest = hashlib.sha256(json.dumps(
+                receipt, sort_keys=True, separators=(",", ":"),
+                ensure_ascii=True, allow_nan=False,
+            ).encode("ascii")).hexdigest()
+            if not hmac.compare_digest(receipt_digest, str(item["receipt_sha256"])):
+                raise sqlite3.DatabaseError(
+                    "CONNECT consent anchor receipt evidence digest mismatch."
+                )
             if (
                 receipt.get("receipt_id") != item["receipt_id"]
                 or receipt.get("nonce") != item["nonce"]
@@ -1531,14 +1553,6 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                 "issued_at": item["issued_at"], "receipt_sha256": item["receipt_sha256"],
                 "previous_hash": item["previous_hash"],
             }
-            receipt_digest = hashlib.sha256(json.dumps(
-                receipt, sort_keys=True, separators=(",", ":"),
-                ensure_ascii=True, allow_nan=False,
-            ).encode("ascii")).hexdigest()
-            if not hmac.compare_digest(receipt_digest, str(item["receipt_sha256"])):
-                raise sqlite3.DatabaseError(
-                    "CONNECT consent anchor receipt evidence digest mismatch."
-                )
             expected = hashlib.sha256(json.dumps(
                 fields, sort_keys=True, separators=(",", ":"),
                 ensure_ascii=True, allow_nan=False,
@@ -1945,7 +1959,7 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                 authority_timelines, authority_id, sequence,
             )
             if not isinstance(authority_key, bytes) or not hmac.compare_digest(trusted_authority, authority_key):
-                raise ValueError("CONNECT recovery authority key does not match the verified cutover history.")
+                raise ValueError("CONNECT recovery authority key is not independently trusted by the verified cutover history.")
             revoked_id = cls._backup_key_id(cert.get("revoked_key_id"))
             if revoked_id in verified_revocations:
                 raise ValueError("CONNECT duplicate or replayed recovery revocation detected.")
@@ -2116,6 +2130,7 @@ class SQLiteInvitationRegistry(InvitationRegistry):
             "verified_rotation_count": candidate["verified_rotation_count"],
             "verified_revocation_count": candidate["verified_revocation_count"],
             "verified_recovery_count": candidate["verified_recovery_count"],
+            "verified_recovery_authority_rotation_count": candidate["verified_recovery_authority_rotation_count"],
             "recovered_key_ids": candidate["recovered_key_ids"],
         }
 
@@ -5095,9 +5110,10 @@ class SQLiteInvitationRegistry(InvitationRegistry):
             issuer_key = resolved.get(issuer_id)
             keyed_issuer = keys.get(cls._backup_key_id(cert["issuer_key_id"]))
             delegate_key = keys.get(delegate_key_id)
-            if (not isinstance(issuer_key, bytes) or not isinstance(keyed_issuer, bytes)
-                or not hmac.compare_digest(issuer_key, keyed_issuer) or not isinstance(delegate_key, bytes)):
-                raise ValueError("CONNECT delegation evidence is missing or mismatches caller-held issuer or delegate keys.")
+            if not isinstance(issuer_key, bytes) or not isinstance(delegate_key, bytes):
+                raise ValueError("CONNECT delegation evidence is missing caller-held issuer or delegate keys.")
+            if not isinstance(keyed_issuer, bytes) or not hmac.compare_digest(issuer_key, keyed_issuer):
+                raise ValueError("CONNECT delegation evidence mismatches caller-held issuer or delegate keys.")
             entries.append({"certificate": cert, "issuer_key": issuer_key, "delegate_key": delegate_key})
             resolved[cls._backup_key_id(cert["delegate_authority_id"])] = delegate_key
         revoke_entries = []
@@ -5627,6 +5643,125 @@ class SQLiteInvitationRegistry(InvitationRegistry):
         with self._connect() as db:
             rows=db.execute("""SELECT export_sha256,package_key_id,retained_at,previous_hash,event_hash
                 FROM connect_authority_delegation_verification_exports
+                ORDER BY rowid DESC LIMIT ?""",(limit,)).fetchall()
+        return [dict(row) for row in rows]
+
+
+    @staticmethod
+    def _canonical_authority_delegation_verification_anchor_receipt_payload(receipt):
+        fields={"receipt_id","nonce","anchor_key_id","anchor_sequence","checkpoint_sha256",
+                "checkpoint_head_hash","checkpoint_export_count","issued_at"}
+        if not isinstance(receipt,dict) or set(receipt)!=(fields|{"signature"}):
+            raise ValueError("CONNECT delegation verification anchor receipt shape is invalid.")
+        payload={key:receipt[key] for key in sorted(fields)}
+        if (not isinstance(payload["receipt_id"],str) or not payload["receipt_id"]
+            or not isinstance(payload["nonce"],str) or not payload["nonce"]
+            or not isinstance(payload["anchor_key_id"],str) or not payload["anchor_key_id"]
+            or type(payload["anchor_sequence"]) is not int or payload["anchor_sequence"]<1
+            or type(payload["checkpoint_export_count"]) is not int or payload["checkpoint_export_count"]<0
+            or not isinstance(payload["checkpoint_sha256"],str) or len(payload["checkpoint_sha256"])!=64
+            or not isinstance(payload["checkpoint_head_hash"],str) or len(payload["checkpoint_head_hash"])!=64
+            or not isinstance(payload["issued_at"],str) or not payload["issued_at"]):
+            raise ValueError("CONNECT delegation verification anchor receipt fields are invalid.")
+        return payload
+
+    @classmethod
+    def sign_consent_recovery_authority_delegation_verification_anchor_receipt(
+        cls, *, receipt_id, nonce, anchor_key_id, anchor_sequence, checkpoint,
+        issued_at, anchor_key,
+    ):
+        if not isinstance(anchor_key,bytes) or len(anchor_key)<32:
+            raise ValueError("CONNECT delegation verification anchor key must be at least 32 bytes.")
+        payload={"receipt_id":receipt_id,"nonce":nonce,"anchor_key_id":cls._backup_key_id(anchor_key_id),
+            "anchor_sequence":anchor_sequence,"checkpoint_sha256":checkpoint["checkpoint"]["checkpoint_sha256"],
+            "checkpoint_head_hash":checkpoint["checkpoint"]["head_hash"],
+            "checkpoint_export_count":checkpoint["checkpoint"]["export_count"],"issued_at":issued_at}
+        cls._canonical_authority_delegation_verification_anchor_receipt_payload({**payload,"signature":"0"*64})
+        canonical=json.dumps(payload,sort_keys=True,separators=(",",":"),ensure_ascii=True,allow_nan=False).encode("ascii")
+        return {**payload,"signature":hmac.new(anchor_key,canonical,hashlib.sha256).hexdigest()}
+
+    def record_consent_recovery_authority_delegation_verification_anchor_receipt(
+        self, receipt, *, anchor_key, expected_anchor_key_id, checkpoint_key,
+        expected_checkpoint_key_id,
+    ):
+        payload=self._canonical_authority_delegation_verification_anchor_receipt_payload(receipt)
+        anchor_id=self._backup_key_id(expected_anchor_key_id)
+        if payload["anchor_key_id"]!=anchor_id or not isinstance(anchor_key,bytes) or len(anchor_key)<32:
+            raise ValueError("CONNECT delegation verification anchor identity or key is invalid.")
+        canonical=json.dumps(payload,sort_keys=True,separators=(",",":"),ensure_ascii=True,allow_nan=False).encode("ascii")
+        if not isinstance(receipt["signature"],str) or not hmac.compare_digest(
+            receipt["signature"],hmac.new(anchor_key,canonical,hashlib.sha256).hexdigest()):
+            raise ValueError("CONNECT delegation verification anchor receipt signature is invalid.")
+        cp=self.verify_signed_consent_recovery_authority_delegation_verification_export_registry_checkpoint(
+            {"format":"parmar-connect-signed-authority-delegation-verification-export-registry-checkpoint-v1",
+             "key_id":expected_checkpoint_key_id,"checkpoint":{
+                 "format":"parmar-connect-authority-delegation-verification-export-registry-checkpoint-v1",
+                 "export_count":payload["checkpoint_export_count"],"head_hash":payload["checkpoint_head_hash"],
+                 "checkpoint_sha256":payload["checkpoint_sha256"]},
+             "signature":hmac.new(checkpoint_key,json.dumps({
+                 "format":"parmar-connect-authority-delegation-verification-export-registry-checkpoint-v1",
+                 "export_count":payload["checkpoint_export_count"],"head_hash":payload["checkpoint_head_hash"]
+             },sort_keys=True,separators=(",",":"),ensure_ascii=True,allow_nan=False).encode("ascii"),hashlib.sha256).hexdigest()},
+            key=checkpoint_key,expected_key_id=expected_checkpoint_key_id)
+        receipt_json=json.dumps(receipt,sort_keys=True,separators=(",",":"),ensure_ascii=True,allow_nan=False)
+        receipt_digest=hashlib.sha256(receipt_json.encode("ascii")).hexdigest()
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            prior=db.execute("SELECT MAX(anchor_sequence) AS sequence FROM connect_authority_delegation_verification_anchor_receipts WHERE anchor_key_id=?",(anchor_id,)).fetchone()["sequence"]
+            if payload["anchor_sequence"]<=(prior or 0):
+                db.rollback()
+                raise ValueError("CONNECT delegation verification anchor receipt sequence rollback or replay.")
+            previous=db.execute("SELECT event_hash FROM connect_authority_delegation_verification_anchor_receipts ORDER BY rowid DESC LIMIT 1").fetchone()
+            previous_hash=previous["event_hash"] if previous else "0"*64
+            fields={**payload,"receipt_sha256":receipt_digest,"previous_hash":previous_hash}
+            event_hash=hashlib.sha256(json.dumps(fields,sort_keys=True,separators=(",",":"),ensure_ascii=True,allow_nan=False).encode("ascii")).hexdigest()
+            db.execute("""INSERT INTO connect_authority_delegation_verification_anchor_receipts
+                (receipt_id,nonce,anchor_key_id,anchor_sequence,checkpoint_sha256,checkpoint_head_hash,
+                 checkpoint_export_count,issued_at,receipt_json,receipt_sha256,previous_hash,event_hash)
+                 VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
+                (payload["receipt_id"],payload["nonce"],anchor_id,payload["anchor_sequence"],
+                 payload["checkpoint_sha256"],payload["checkpoint_head_hash"],payload["checkpoint_export_count"],
+                 payload["issued_at"],receipt_json,receipt_digest,previous_hash,event_hash))
+            db.commit()
+        return {"recorded":True,"receipt_id":payload["receipt_id"],"event_hash":event_hash,
+                "checkpoint_sha256":cp["checkpoint_sha256"]}
+
+    def verify_consent_recovery_authority_delegation_verification_anchor_receipt_history(self):
+        with self._connect() as db:
+            rows=db.execute("""SELECT * FROM connect_authority_delegation_verification_anchor_receipts ORDER BY rowid""").fetchall()
+        previous="0"*64; ids=set(); nonces=set(); seq={}
+        for row in rows:
+            item=dict(row)
+            if (item["receipt_id"] in ids or item["nonce"] in nonces
+                or item["anchor_sequence"]<=seq.get(item["anchor_key_id"],0)
+                or item["previous_hash"]!=previous):
+                raise sqlite3.DatabaseError("CONNECT delegation verification anchor receipt history integrity failure.")
+            receipt=json.loads(item["receipt_json"])
+            digest=hashlib.sha256(json.dumps(receipt,sort_keys=True,separators=(",",":"),ensure_ascii=True,allow_nan=False).encode("ascii")).hexdigest()
+            payload=self._canonical_authority_delegation_verification_anchor_receipt_payload(receipt)
+            fields={**payload,"receipt_sha256":item["receipt_sha256"],"previous_hash":item["previous_hash"]}
+            expected=hashlib.sha256(json.dumps(fields,sort_keys=True,separators=(",",":"),ensure_ascii=True,allow_nan=False).encode("ascii")).hexdigest()
+            if (not hmac.compare_digest(digest,item["receipt_sha256"])
+                or payload["receipt_id"]!=item["receipt_id"] or payload["nonce"]!=item["nonce"]
+                or payload["anchor_key_id"]!=item["anchor_key_id"]
+                or payload["anchor_sequence"]!=item["anchor_sequence"]
+                or payload["checkpoint_sha256"]!=item["checkpoint_sha256"]
+                or payload["checkpoint_head_hash"]!=item["checkpoint_head_hash"]
+                or payload["checkpoint_export_count"]!=item["checkpoint_export_count"]
+                or not hmac.compare_digest(expected,item["event_hash"])):
+                raise sqlite3.DatabaseError("CONNECT delegation verification anchor receipt evidence integrity failure.")
+            previous=item["event_hash"]; ids.add(item["receipt_id"]); nonces.add(item["nonce"])
+            seq[item["anchor_key_id"]]=item["anchor_sequence"]
+        return {"valid":True,"receipt_count":len(rows),"head_hash":previous}
+
+    def list_consent_recovery_authority_delegation_verification_anchor_receipts(self,*,limit=100):
+        if type(limit) is not int or not 1<=limit<=500:
+            raise ValueError("CONNECT delegation verification anchor receipt limit must be between 1 and 500.")
+        self.verify_consent_recovery_authority_delegation_verification_anchor_receipt_history()
+        with self._connect() as db:
+            rows=db.execute("""SELECT receipt_id,anchor_key_id,anchor_sequence,checkpoint_sha256,
+                checkpoint_export_count,issued_at,previous_hash,event_hash
+                FROM connect_authority_delegation_verification_anchor_receipts
                 ORDER BY rowid DESC LIMIT ?""",(limit,)).fetchall()
         return [dict(row) for row in rows]
 
