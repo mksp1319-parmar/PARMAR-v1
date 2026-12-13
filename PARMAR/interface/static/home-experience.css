@@ -2565,3 +2565,70 @@ body[data-active-section="home"] .topbar .global-search {
   outline: 2px solid #d0a77a;
   outline-offset: 3px;
 }
+
+
+/* Command Hall reference pass 02: central Earth, emblem and levitation dais.
+   Desktop-only composition; the approved mobile Home remains untouched. */
+@media (min-width: 761px) {
+  #section-home.home-5000 .home-reference-architecture {
+    inset: 0 2% 3%;
+  }
+  #section-home.home-5000 .home-planet-detail {
+    top: 7.5%;
+    width: clamp(420px, 42vw, 700px);
+    filter: drop-shadow(0 12px 32px rgba(0,0,0,.38));
+  }
+  #section-home.home-5000 .home-planet-atmosphere {
+    border-color: rgba(184, 207, 210, .32);
+    box-shadow: 0 0 34px rgba(132, 176, 190, .19), inset 0 0 26px rgba(174,205,211,.11);
+  }
+  #section-home.home-5000 .home-planet-clouds {
+    opacity: .76;
+  }
+  #section-home.home-5000 .home-core-stage {
+    width: clamp(390px, 43vw, 680px);
+    transform: translateY(2.5%);
+  }
+  #section-home.home-5000 .home-knot-object {
+    width: clamp(190px, 19vw, 310px);
+    filter: drop-shadow(0 18px 26px rgba(0,0,0,.48));
+  }
+  #section-home.home-5000 .home-knot-object img {
+    filter:
+      contrast(1.18)
+      saturate(.72)
+      drop-shadow(0 10px 16px rgba(0,0,0,.55))
+      drop-shadow(0 0 24px rgba(206,219,211,.22))
+      drop-shadow(0 0 12px rgba(184,137,94,.14));
+  }
+  #section-home.home-5000 .home-platform-detail {
+    bottom: 8%;
+    width: clamp(500px, 68vw, 1060px);
+    height: clamp(132px, 14vw, 218px);
+    filter: drop-shadow(0 18px 30px rgba(0,0,0,.62));
+  }
+  #section-home.home-5000 .home-platform-ring-outer {
+    border-width: 2px;
+    border-color: rgba(190,207,198,.34);
+    box-shadow: 0 0 30px rgba(150,191,174,.16), inset 0 0 24px rgba(201,215,205,.08);
+  }
+  #section-home.home-5000 .home-platform-ring-middle {
+    border-color: rgba(205,215,208,.42);
+    box-shadow: 0 0 22px rgba(183,204,191,.15), inset 0 0 18px rgba(214,224,216,.09);
+  }
+  #section-home.home-5000 .home-platform-ring-inner {
+    border-color: rgba(193,164,128,.42);
+    box-shadow: 0 0 32px rgba(201,155,109,.18);
+  }
+}
+@media (min-width: 761px) and (max-width: 1180px) {
+  #section-home.home-5000 .home-planet-detail {
+    width: clamp(360px, 40vw, 500px);
+  }
+  #section-home.home-5000 .home-knot-object {
+    width: clamp(170px, 19vw, 230px);
+  }
+  #section-home.home-5000 .home-platform-detail {
+    width: 62vw;
+  }
+}
