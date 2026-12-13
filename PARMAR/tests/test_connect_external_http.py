@@ -573,3 +573,88 @@ def test_external_redemption_rejects_wrong_content_type_when_configured(tmp_path
         {"Content-Type": "text/plain", "Content-Length": "2"},
     )
     assert response is not None and response.status == 415
+
+
+
+def test_external_redemption_is_single_use_and_scope_escalation_fails_closed(tmp_path):
+    from PARMAR.connect.client_auth import VerifiedClientIdentity
+
+    registry = SQLiteInvitationRegistry(tmp_path / "redemption-single-use.sqlite3")
+    adapter = ConnectExternalHTTPAdapter(
+        discovery=OAuthDiscovery(issuer=ISSUER, resource=RESOURCE, clients=CLIENTS),
+        token_handler=OAuthTokenHTTPHandler(endpoint=OAuthTokenEndpoint(
+            registry=registry, clients=CLIENTS, issuer=ISSUER, resource=RESOURCE
+        )),
+        mcp_transport=StreamableHTTPTransport(),
+        redemption_registry=registry,
+        client_identity_resolver=lambda _connection: VerifiedClientIdentity(
+            client_id="test-client", client_name="Test Client"
+        ),
+    )
+    invitation = registry.create(owner_id="owner-1", scopes={"connect.tools.read"})
+    body = _redemption_payload(invitation.invitation_id, invitation.token)
+    headers = {
+        "Content-Type": "application/json",
+        "Content-Length": str(len(body)),
+    }
+    first = adapter.handle(
+        "POST", "/api/connect/redemptions", body, headers,
+        connection_context=object(),
+    )
+    replay = adapter.handle(
+        "POST", "/api/connect/redemptions", body, headers,
+        connection_context=object(),
+    )
+    assert first is not None and first.status == 202
+    assert replay is not None and replay.status == 409
+    assert len(registry.pending_for_owner(owner_id="owner-1")) == 1
+
+    second_invitation = registry.create(
+        owner_id="owner-2", scopes={"connect.tools.read"}
+    )
+    escalation_body = _redemption_payload(
+        second_invitation.invitation_id,
+        second_invitation.token,
+        ["connect.tools.write"],
+    )
+    escalation = adapter.handle(
+        "POST", "/api/connect/redemptions", escalation_body,
+        {"Content-Type": "application/json", "Content-Length": str(len(escalation_body))},
+        connection_context=object(),
+    )
+    assert escalation is not None and escalation.status == 400
+    assert registry.pending_for_owner(owner_id="owner-2") == ()
+
+
+def test_external_redemption_preserves_issuer_path_prefix(tmp_path):
+    from PARMAR.connect.client_auth import VerifiedClientIdentity
+
+    issuer = "https://parmar.example/tenant"
+    resource = issuer + "/mcp"
+    registry = SQLiteInvitationRegistry(tmp_path / "redemption-tenant.sqlite3")
+    invitation = registry.create(owner_id="tenant-owner", scopes={"connect.tools.read"})
+    clients = CLIENTS
+    adapter = ConnectExternalHTTPAdapter(
+        discovery=OAuthDiscovery(issuer=issuer, resource=resource, clients=clients),
+        token_handler=OAuthTokenHTTPHandler(endpoint=OAuthTokenEndpoint(
+            registry=registry, clients=clients, issuer=issuer, resource=resource
+        )),
+        mcp_transport=StreamableHTTPTransport(),
+        redemption_registry=registry,
+        client_identity_resolver=lambda _connection: VerifiedClientIdentity(
+            client_id="test-client", client_name="Test Client"
+        ),
+    )
+    body = _redemption_payload(invitation.invitation_id, invitation.token)
+    response = adapter.handle(
+        "POST", "/tenant/api/connect/redemptions", body,
+        {"Content-Type": "application/json", "Content-Length": str(len(body))},
+        connection_context=object(),
+    )
+    assert response is not None and response.status == 202
+    assert len(registry.pending_for_owner(owner_id="tenant-owner")) == 1
+    assert adapter.handle(
+        "POST", "/api/connect/redemptions", body,
+        {"Content-Type": "application/json", "Content-Length": str(len(body))},
+        connection_context=object(),
+    ) is None
