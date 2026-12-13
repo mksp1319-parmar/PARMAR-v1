@@ -1235,6 +1235,69 @@ class SQLiteInvitationRegistry(InvitationRegistry):
             db.commit()
         return dict(row)
 
+    def enqueue_recovery_report_registry_export(
+        self, signed_export: dict[str, object], key: bytes, key_id: str
+    ) -> dict[str, object]:
+        """Verify and enqueue a signed recovery export without performing network I/O."""
+        export = self.verify_signed_recovery_report_registry_export(signed_export, key, key_id)
+        digest = str(export["export_sha256"])
+        envelope_json = json.dumps(
+            signed_export, sort_keys=True, separators=(",", ":"),
+            ensure_ascii=True, allow_nan=False,
+        )
+        timestamp = datetime.now(timezone.utc).isoformat()
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute(
+                """INSERT OR IGNORE INTO connect_backup_checkpoint_outbox
+                (checkpoint_sha256, checkpoint_json, status, attempts, created_at)
+                VALUES (?, ?, 'pending', 0, ?)""",
+                (digest, envelope_json, timestamp),
+            )
+            row = db.execute(
+                "SELECT checkpoint_json, status, attempts, receipt_id "
+                "FROM connect_backup_checkpoint_outbox WHERE checkpoint_sha256=?",
+                (digest,),
+            ).fetchone()
+            if row is None or not hmac.compare_digest(row["checkpoint_json"], envelope_json):
+                db.rollback()
+                raise sqlite3.DatabaseError(
+                    "CONNECT recovery export digest is already bound to a different outbox payload."
+                )
+            db.commit()
+        return {
+            "checkpoint_sha256": digest,
+            "status": row["status"],
+            "attempts": int(row["attempts"]),
+            "receipt_id": row["receipt_id"],
+        }
+
+    def deliver_recovery_report_registry_export(
+        self, signed_export: dict[str, object], key: bytes, key_id: str,
+        transport: object, *, receipt_key: bytes, receipt_key_id: str
+    ) -> dict[str, object]:
+        """Deliver a verified signed export through the existing leased receipt lifecycle."""
+        export = self.verify_signed_recovery_report_registry_export(signed_export, key, key_id)
+        digest = str(export["export_sha256"])
+        expected_json = json.dumps(
+            signed_export, sort_keys=True, separators=(",", ":"),
+            ensure_ascii=True, allow_nan=False,
+        )
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT checkpoint_json FROM connect_backup_checkpoint_outbox "
+                "WHERE checkpoint_sha256=?", (digest,)
+            ).fetchone()
+        if row is None:
+            raise KeyError("CONNECT recovery registry export is not present in the outbox.")
+        if not hmac.compare_digest(row["checkpoint_json"], expected_json):
+            raise sqlite3.DatabaseError(
+                "CONNECT recovery export outbox payload does not match the supplied signed export."
+            )
+        return self.deliver_backup_key_audit_checkpoint(
+            digest, transport, receipt_key=receipt_key, receipt_key_id=receipt_key_id
+        )
+
     @staticmethod
     def _checkpoint_receipt_payload(receipt: dict[str, object]) -> bytes:
         payload = {"receipt_id": receipt["receipt_id"], "checkpoint_sha256": receipt["checkpoint_sha256"], "idempotency_key": receipt["idempotency_key"], "key_id": receipt["key_id"]}
