@@ -2351,3 +2351,26 @@ def test_connect_138_anchor_revocation_history_export_and_progression(tmp_path):
     with pytest.raises(ValueError, match="rollback"):
         SQLiteInvitationRegistry.verify_consent_recovery_authority_delegation_verification_anchor_key_revocation_export_progression(
             full, rollback, **trust)
+
+
+def test_connect_138_retained_revocation_metadata_tampering_fails_closed(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "connect-138-tamper.db")
+    authority = b"connect-138-tamper-authority-key-0000001"
+    replacement = b"connect-138-tamper-replacement-key-000001"
+    cert = SQLiteInvitationRegistry.sign_consent_recovery_authority_delegation_verification_anchor_key_revocation(
+        revoked_key_id="tampered-anchor-old", replacement_key_id="tampered-anchor-new",
+        recovery_authority_key_id="tamper-recovery-root", effective_sequence=7,
+        issued_at="2026-12-14T00:07:00+00:00", reason_code="lost_key",
+        recovery_authority_key=authority, replacement_key=replacement)
+    registry.retain_consent_recovery_authority_delegation_verification_anchor_key_revocation(
+        cert, recovery_authority_key=authority, replacement_key=replacement,
+        expected_revoked_key_id="tampered-anchor-old",
+        expected_replacement_key_id="tampered-anchor-new",
+        expected_recovery_authority_key_id="tamper-recovery-root")
+    with registry._connect() as db:
+        db.execute("UPDATE connect_anchor_key_revocation_history SET revoked_key_id=?",
+                   ("substituted-anchor-id",))
+    with pytest.raises(ValueError, match="evidence or event digest mismatch"):
+        registry.verify_consent_recovery_authority_delegation_verification_anchor_key_revocation_history(
+            recovery_authority_keys={"tamper-recovery-root": authority},
+            replacement_keys={"tampered-anchor-new": replacement})
