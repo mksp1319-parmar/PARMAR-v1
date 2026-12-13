@@ -5,7 +5,10 @@ import unittest
 from pathlib import Path
 
 from riven_pipeline.photorealism.validate_candidate import BODY_REGIONS, VISEMES, EXPRESSIONS, inspect
-from riven_pipeline.photorealism.viseme_meshes import (\n    activate_viseme, collect_viseme_meshes, missing_visemes, reset_visemes,\n)\n
+from riven_pipeline.photorealism.viseme_meshes import (
+    activate_viseme, collect_viseme_meshes, missing_visemes, reset_visemes,
+)
+
 def make_glb(path: Path, *, omit_joint=None):
     nodes=[]
     joints=[]
