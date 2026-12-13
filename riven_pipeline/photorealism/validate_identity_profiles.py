@@ -9,6 +9,9 @@ EXPECTED = {
     "ARVIAN", "ELARA", "PRAM", "SIENA", "NEXRA", "KIARA",
 }
 DISTINCT_FIELDS = ("eyes", "hair")
+# Ara3D generator convention confirmed by the approved ARVIAN/NEXRA configs:
+# 1 = masculine, 0 = feminine.
+PRESENTATION_TO_GENERATOR_GENDER = {"masculine": 1, "feminine": 0}
 
 def validate(root: Path) -> dict:
     profiles = json.loads((root / "identity_profiles.json").read_text(encoding="utf-8"))
@@ -32,6 +35,15 @@ def validate(root: Path) -> dict:
             errors.append(f"{name}: generator config name mismatch")
         if config.get("seed") != spec.get("seed"):
             errors.append(f"{name}: identity seed does not match generator config")
+        presentation = str(spec.get("presentation", "")).strip().casefold()
+        expected_gender = PRESENTATION_TO_GENERATOR_GENDER.get(presentation)
+        if expected_gender is None:
+            errors.append(f"{name}: unsupported or missing presentation value '{presentation}'")
+        elif config.get("gender") != expected_gender:
+            errors.append(
+                f"{name}: presentation '{presentation}' requires generator gender "
+                f"{expected_gender}; found {config.get('gender')!r}"
+            )
         for field in DISTINCT_FIELDS:
             value = str(spec.get(field, "")).strip().casefold()
             if not value:
@@ -51,6 +63,8 @@ def validate(root: Path) -> dict:
         results.append({
             "character": name,
             "seed": spec.get("seed"),
+            "presentation": presentation,
+            "generator_gender": config.get("gender"),
             "generator_config": str(config_path),
             "identity_brief_complete": all(str(spec.get(k, "")).strip() for k in required),
             "fixed_role": False,
