@@ -2760,6 +2760,141 @@ class SQLiteInvitationRegistry(InvitationRegistry):
         }
 
     @staticmethod
+    def _canonical_recovery_delivery_anchor_key_revocation_payload(certificate):
+        fields = ("anchor_id", "revoked_key_id", "effective_sequence",
+                  "issued_at", "reason_code", "authority_key_id")
+        if not isinstance(certificate, dict) or set(certificate) != set(fields) | {"signature"}:
+            raise ValueError("CONNECT anchor key-revocation certificate shape is invalid.")
+        payload = {field: certificate[field] for field in fields}
+        return json.dumps(payload, sort_keys=True, separators=(",", ":"),
+                          ensure_ascii=True, allow_nan=False).encode("ascii")
+
+    @classmethod
+    def create_recovery_delivery_anchor_key_revocation(
+        cls, *, anchor_id, revoked_key_id, effective_sequence, issued_at,
+        reason_code, authority_key_id, recovery_authority_key,
+    ):
+        """Create an independently authorized revocation proof; no revoked-key signature is required."""
+        safe_anchor = cls._backup_key_id(anchor_id)
+        safe_revoked = cls._backup_key_id(revoked_key_id)
+        safe_authority = cls._backup_key_id(authority_key_id)
+        safe_reason = cls._backup_key_id(reason_code)
+        if (isinstance(effective_sequence, bool) or not isinstance(effective_sequence, int)
+            or effective_sequence < 1):
+            raise ValueError("CONNECT anchor revocation effective sequence is invalid.")
+        if not isinstance(issued_at, str) or not issued_at or len(issued_at) > 64:
+            raise ValueError("CONNECT anchor revocation timestamp is invalid.")
+        if not isinstance(recovery_authority_key, bytes) or len(recovery_authority_key) < 32:
+            raise ValueError("CONNECT recovery-authority key must contain at least 32 bytes.")
+        payload = {
+            "anchor_id": safe_anchor, "revoked_key_id": safe_revoked,
+            "effective_sequence": effective_sequence, "issued_at": issued_at,
+            "reason_code": safe_reason, "authority_key_id": safe_authority,
+        }
+        canonical = cls._canonical_recovery_delivery_anchor_key_revocation_payload(
+            {**payload, "signature": ""}
+        )
+        return {**payload, "signature": hmac.new(
+            recovery_authority_key, canonical, hashlib.sha256
+        ).hexdigest()}
+
+    @classmethod
+    def verify_recovery_delivery_anchor_key_revocation(
+        cls, certificate, *, recovery_authority_key, expected_anchor_id,
+        expected_revoked_key_id, expected_authority_key_id,
+    ):
+        """Verify an out-of-band recovery-authority revocation, independent of the compromised key."""
+        canonical = cls._canonical_recovery_delivery_anchor_key_revocation_payload(certificate)
+        expected = {
+            "anchor_id": cls._backup_key_id(expected_anchor_id),
+            "revoked_key_id": cls._backup_key_id(expected_revoked_key_id),
+            "authority_key_id": cls._backup_key_id(expected_authority_key_id),
+        }
+        if any(certificate.get(field) != value for field, value in expected.items()):
+            raise ValueError("CONNECT anchor key-revocation identity mismatch.")
+        if not isinstance(recovery_authority_key, bytes) or len(recovery_authority_key) < 32:
+            raise ValueError("CONNECT recovery-authority key must contain at least 32 bytes.")
+        signature = hmac.new(recovery_authority_key, canonical, hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(str(certificate.get("signature", "")), signature):
+            raise ValueError("CONNECT anchor key-revocation authority signature verification failed.")
+        sequence = certificate.get("effective_sequence")
+        if isinstance(sequence, bool) or not isinstance(sequence, int) or sequence < 1:
+            raise ValueError("CONNECT anchor revocation effective sequence is invalid.")
+        issued_at = certificate.get("issued_at")
+        if not isinstance(issued_at, str) or not issued_at or len(issued_at) > 64:
+            raise ValueError("CONNECT anchor revocation timestamp is invalid.")
+        reason = cls._backup_key_id(certificate.get("reason_code"))
+        return {"verified": True, **expected, "effective_sequence": sequence,
+                "issued_at": issued_at, "reason_code": reason}
+
+    @classmethod
+    def verify_recovery_delivery_validation_anchor_receipt_export_with_key_history_and_revocations(
+        cls, package, *, anchor_id, initial_key_id, initial_key, rotations,
+        revocations, recovery_authority_keys, checkpoint_keys, package_key,
+        expected_package_key_id,
+    ):
+        """Verify normal key history plus independent-authority revocations.
+
+        A revocation effective sequence is inclusive: receipts using that key
+        at or after the sequence are rejected. Revocation does not trust a
+        replacement key; that requires a separate recovery authorization.
+        """
+        safe_anchor = cls._backup_key_id(anchor_id)
+        if not isinstance(revocations, list) or not isinstance(recovery_authority_keys, dict):
+            raise ValueError("CONNECT anchor revocation trust inputs are invalid.")
+        verified_revocations = []
+        seen_revoked_ids = set()
+        last_sequence = 0
+        for item in revocations:
+            if not isinstance(item, dict) or set(item) != {"certificate", "authority_key"}:
+                raise ValueError("CONNECT anchor revocation entry shape is invalid.")
+            certificate = item["certificate"]
+            if not isinstance(certificate, dict):
+                raise ValueError("CONNECT anchor revocation certificate is invalid.")
+            authority_id = cls._backup_key_id(certificate.get("authority_key_id"))
+            authority_key = item["authority_key"]
+            trusted_authority_key = recovery_authority_keys.get(authority_id)
+            if not isinstance(trusted_authority_key, bytes):
+                raise ValueError("CONNECT recovery authority is not independently trusted.")
+            if (not isinstance(authority_key, bytes)
+                or not hmac.compare_digest(authority_key, trusted_authority_key)):
+                raise ValueError("CONNECT recovery-authority key does not match trusted custody.")
+            revoked_id = cls._backup_key_id(certificate.get("revoked_key_id"))
+            if revoked_id in seen_revoked_ids:
+                raise ValueError("CONNECT duplicate anchor key revocation detected.")
+            result = cls.verify_recovery_delivery_anchor_key_revocation(
+                certificate, recovery_authority_key=authority_key,
+                expected_anchor_id=safe_anchor, expected_revoked_key_id=revoked_id,
+                expected_authority_key_id=authority_id,
+            )
+            if result["effective_sequence"] <= last_sequence:
+                raise ValueError("CONNECT anchor revocation sequence must increase strictly.")
+            seen_revoked_ids.add(revoked_id)
+            last_sequence = result["effective_sequence"]
+            verified_revocations.append(result)
+
+        if not isinstance(package, dict) or not isinstance(package.get("receipts"), list):
+            raise ValueError("CONNECT anchor receipt export contents are invalid.")
+        for entry in package["receipts"]:
+            if not isinstance(entry, dict) or not isinstance(entry.get("receipt"), dict):
+                raise ValueError("CONNECT anchor receipt export entry is invalid.")
+            receipt = entry["receipt"]
+            sequence, key_id = receipt.get("anchor_sequence"), receipt.get("anchor_key_id")
+            if isinstance(sequence, bool) or not isinstance(sequence, int) or sequence < 1:
+                raise ValueError("CONNECT receipt anchor sequence is invalid.")
+            for revocation in verified_revocations:
+                if key_id == revocation["revoked_key_id"] and sequence >= revocation["effective_sequence"]:
+                    raise ValueError("CONNECT receipt uses a revoked anchor key at or after its revocation cutover.")
+        result = cls.verify_recovery_delivery_validation_anchor_receipt_export_with_key_history(
+            package, anchor_id=safe_anchor, initial_key_id=initial_key_id,
+            initial_key=initial_key, rotations=rotations,
+            checkpoint_keys=checkpoint_keys, package_key=package_key,
+            expected_package_key_id=expected_package_key_id,
+        )
+        return {**result, "verified_revocation_count": len(verified_revocations),
+                "revoked_key_ids": [item["revoked_key_id"] for item in verified_revocations]}
+
+    @staticmethod
     def _canonical_recovery_delivery_anchor_key_rotation_payload(rotation):
         fields = ("anchor_id", "old_key_id", "new_key_id", "effective_sequence", "issued_at")
         if not isinstance(rotation, dict) or set(rotation) != set(fields) | {"old_signature", "new_signature"}:
