@@ -554,6 +554,11 @@ def test_consent_anchor_receipt_is_verified_and_acknowledged_atomically(registry
     )
     assert result["verified"] is True
     assert result["idempotent"] is False
+    repeated = registry.record_consent_revocation_anchor_receipt(
+        receipt, receipt_key=anchor_key, expected_anchor_key_id="consent-anchor",
+        checkpoint_key=checkpoint_key, expected_checkpoint_key_id="consent-checkpoint",
+    )
+    assert repeated["idempotent"] is True
     assert registry.verify_consent_revocation_anchor_receipt_history()["receipt_count"] == 1
     assert registry.list_consent_revocation_checkpoint_outbox(status="acknowledged")[0][
         "checkpoint_sha256"
@@ -583,6 +588,34 @@ def test_consent_anchor_receipt_rejects_forgery_without_acknowledging(registry):
             expected_checkpoint_key_id="consent-checkpoint",
         )
     assert len(registry.list_consent_revocation_checkpoint_outbox(status="pending")) == 1
+
+
+def test_consent_anchor_receipt_history_detects_retained_envelope_tampering(registry):
+    approved = approved_request(registry)
+    registry.revoke_consent(
+        owner_id="owner-1", request_id=approved.request_id,
+        now=NOW + timedelta(seconds=1),
+    )
+    checkpoint_key = b"consent-checkpoint-key-material-32-bytes!!"
+    envelope = registry.sign_consent_revocation_checkpoint(
+        key=checkpoint_key, key_id="consent-checkpoint"
+    )
+    registry.enqueue_consent_revocation_checkpoint(
+        checkpoint_key=checkpoint_key, checkpoint_key_id="consent-checkpoint"
+    )
+    receipt = make_consent_anchor_receipt(envelope, checkpoint_key=checkpoint_key)
+    registry.record_consent_revocation_anchor_receipt(
+        receipt, receipt_key=b"consent-anchor-key-material-32-bytes!!",
+        expected_anchor_key_id="consent-anchor", checkpoint_key=checkpoint_key,
+        expected_checkpoint_key_id="consent-checkpoint",
+    )
+    with registry._connect() as db:
+        db.execute(
+            "UPDATE connect_consent_revocation_anchor_receipts "
+            "SET receipt_json='{}' WHERE receipt_id='receipt-1'"
+        )
+    with pytest.raises(Exception, match="evidence digest mismatch"):
+        registry.verify_consent_revocation_anchor_receipt_history()
 
 
 def test_consent_anchor_receipt_rejects_sequence_rollback(registry):
