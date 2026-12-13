@@ -273,6 +273,14 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                     expires_at TEXT NOT NULL,
                     status TEXT NOT NULL CHECK (status IN ('active', 'revoked'))
                 );
+                CREATE TABLE IF NOT EXISTS connect_consent_revocations (
+                    request_id TEXT PRIMARY KEY REFERENCES connect_requests(request_id),
+                    owner_id TEXT NOT NULL,
+                    revoked_at TEXT NOT NULL,
+                    reason_code TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_connect_consent_revocations_owner
+                    ON connect_consent_revocations(owner_id, revoked_at);
                 CREATE TABLE IF NOT EXISTS connect_oauth_access_tokens (
                     token_id TEXT PRIMARY KEY,
                     family_id TEXT NOT NULL REFERENCES connect_oauth_families(family_id),
@@ -294,6 +302,9 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                 CREATE INDEX IF NOT EXISTS idx_connect_oauth_refresh_digest
                     ON connect_oauth_refresh_tokens(token_digest, status);
             """)
+            family_columns = {row["name"] for row in db.execute("PRAGMA table_info(connect_oauth_families)").fetchall()}
+            if "request_id" not in family_columns:
+                db.execute("ALTER TABLE connect_oauth_families ADD COLUMN request_id TEXT REFERENCES connect_requests(request_id)")
             receipt_columns = {row["name"] for row in db.execute("PRAGMA table_info(connect_recovery_delivery_validation_anchor_receipts)").fetchall()}
             if "receipt_json" not in receipt_columns:
                 db.execute("ALTER TABLE connect_recovery_delivery_validation_anchor_receipts ADD COLUMN receipt_json TEXT")
@@ -541,6 +552,12 @@ class SQLiteInvitationRegistry(InvitationRegistry):
             if row is None or row["status"] != "approved":
                 db.rollback()
                 raise AuthorizationCodeError("Owner approval is required before issuing a code.")
+            if db.execute(
+                "SELECT 1 FROM connect_consent_revocations WHERE request_id=?",
+                (request_key,),
+            ).fetchone():
+                db.rollback()
+                raise AuthorizationCodeError("Owner consent has been revoked.")
             approved = frozenset(json.loads(row["approved_scopes_json"]))
             if (row["client_id"] != authorization_request.client_id
                 or not authorization_request.scopes.issubset(approved)):
@@ -647,6 +664,12 @@ class SQLiteInvitationRegistry(InvitationRegistry):
             if not verify_pkce_s256(code_verifier, row["code_challenge"]):
                 db.rollback()
                 raise AuthorizationCodeError("Authorization code PKCE verification failed.")
+            if db.execute(
+                "SELECT 1 FROM connect_consent_revocations WHERE request_id=?",
+                (row["request_id"],),
+            ).fetchone():
+                db.rollback()
+                raise AuthorizationCodeError("Owner consent has been revoked.")
             family_expiry = current + timedelta(seconds=refresh_ttl_seconds)
             access_expiry = min(current + timedelta(seconds=access_ttl_seconds), family_expiry)
             db.execute(
@@ -655,10 +678,10 @@ class SQLiteInvitationRegistry(InvitationRegistry):
             )
             db.execute(
                 """INSERT INTO connect_oauth_families
-                (family_id, owner_id, client_id, issuer, resource, scopes_json, created_at, expires_at, status)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active')""",
+                (family_id, owner_id, client_id, issuer, resource, scopes_json, created_at, expires_at, status, request_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)""",
                 (family_id, row["owner_id"], row["client_id"], issuer, resource,
-                 row["scopes_json"], current.isoformat(), family_expiry.isoformat()),
+                 row["scopes_json"], current.isoformat(), family_expiry.isoformat(), row["request_id"]),
             )
             db.execute(
                 """INSERT INTO connect_oauth_access_tokens
@@ -696,14 +719,22 @@ class SQLiteInvitationRegistry(InvitationRegistry):
             db.execute("BEGIN IMMEDIATE")
             row = db.execute(
                 """SELECT rt.*, f.owner_id, f.client_id, f.issuer, f.resource,
-                    f.scopes_json, f.expires_at AS family_expires_at, f.status AS family_status
+                    f.scopes_json, f.expires_at AS family_expires_at, f.status AS family_status,
+                    f.request_id, cr.request_id AS revoked_request_id
                 FROM connect_oauth_refresh_tokens rt
                 JOIN connect_oauth_families f ON f.family_id=rt.family_id
+                LEFT JOIN connect_consent_revocations cr ON cr.request_id=f.request_id
                 WHERE rt.token_digest=?""", (digest,)
             ).fetchone()
             if row is None:
                 db.rollback()
                 raise AuthorizationCodeError("Refresh token is invalid.")
+            if row["revoked_request_id"] is not None:
+                db.execute("UPDATE connect_oauth_families SET status='revoked' WHERE family_id=?", (row["family_id"],))
+                db.execute("UPDATE connect_oauth_access_tokens SET status='revoked' WHERE family_id=?", (row["family_id"],))
+                db.execute("UPDATE connect_oauth_refresh_tokens SET status='revoked' WHERE family_id=?", (row["family_id"],))
+                db.commit()
+                raise AuthorizationCodeError("Owner consent has been revoked.")
             if row["status"] == "used":
                 db.execute("UPDATE connect_oauth_families SET status='revoked' WHERE family_id=?", (row["family_id"],))
                 db.execute("UPDATE connect_oauth_access_tokens SET status='revoked' WHERE family_id=?", (row["family_id"],))
@@ -779,15 +810,18 @@ class SQLiteInvitationRegistry(InvitationRegistry):
             row = db.execute(
                 """SELECT at.token_id, at.status AS token_status, at.expires_at AS token_expires_at,
                     f.family_id, f.owner_id, f.client_id, f.issuer, f.resource,
-                    f.scopes_json, f.status AS family_status, f.expires_at AS family_expires_at
+                    f.scopes_json, f.status AS family_status, f.expires_at AS family_expires_at,
+                    f.request_id, cr.request_id AS revoked_request_id
                 FROM connect_oauth_access_tokens at
                 JOIN connect_oauth_families f ON f.family_id=at.family_id
+                LEFT JOIN connect_consent_revocations cr ON cr.request_id=f.request_id
                 WHERE at.token_digest=?""", (digest,)
             ).fetchone()
             if row is None:
                 db.rollback()
                 return None
             if (row["token_status"] != "active" or row["family_status"] != "active"
+                or row["revoked_request_id"] is not None
                 or row["issuer"] != issuer or row["resource"] != resource
                 or current >= self._stored_datetime(row["token_expires_at"])
                 or current >= self._stored_datetime(row["family_expires_at"])):
@@ -800,6 +834,70 @@ class SQLiteInvitationRegistry(InvitationRegistry):
             "scopes": frozenset(json.loads(row["scopes_json"])),
             "expires_at": self._stored_datetime(row["token_expires_at"]),
         }
+
+    def revoke_consent(
+        self, *, owner_id: str, request_id: str,
+        reason_code: str = "owner_revoked", now: datetime | None = None,
+    ) -> bool:
+        """Atomically revoke one approved consent and every credential derived from it."""
+        owner = self._identity(owner_id, "owner_id")
+        request_key = self._identity(request_id, "request_id")
+        current = self._now(now)
+        if (
+            not isinstance(reason_code, str) or not reason_code or len(reason_code) > 64
+            or not reason_code.isascii()
+            or any(not (char.isalnum() or char in "._-") for char in reason_code)
+        ):
+            raise InvalidInvitation("Consent revocation reason code is invalid.")
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            request = db.execute(
+                "SELECT status FROM connect_requests WHERE request_id=? AND owner_id=?",
+                (request_key, owner),
+            ).fetchone()
+            if request is None:
+                db.rollback()
+                raise InvitationNotFound("Approved consent is unavailable.")
+            if request["status"] != "approved":
+                db.rollback()
+                raise InvalidInvitation("Only an approved consent can be revoked.")
+            existing = db.execute(
+                "SELECT 1 FROM connect_consent_revocations WHERE request_id=?",
+                (request_key,),
+            ).fetchone()
+            if existing:
+                db.rollback()
+                return False
+            db.execute(
+                """INSERT INTO connect_consent_revocations
+                (request_id, owner_id, revoked_at, reason_code) VALUES (?, ?, ?, ?)""",
+                (request_key, owner, current.isoformat(), reason_code),
+            )
+            db.execute(
+                """UPDATE connect_oauth_codes SET status='revoked'
+                WHERE request_id=? AND status='issued'""",
+                (request_key,),
+            )
+            family_ids = db.execute(
+                "SELECT family_id FROM connect_oauth_families WHERE request_id=?",
+                (request_key,),
+            ).fetchall()
+            db.execute(
+                "UPDATE connect_oauth_families SET status='revoked' WHERE request_id=?",
+                (request_key,),
+            )
+            db.execute(
+                """UPDATE connect_oauth_access_tokens SET status='revoked'
+                WHERE family_id IN (SELECT family_id FROM connect_oauth_families WHERE request_id=?)""",
+                (request_key,),
+            )
+            db.execute(
+                """UPDATE connect_oauth_refresh_tokens SET status='revoked'
+                WHERE family_id IN (SELECT family_id FROM connect_oauth_families WHERE request_id=?)""",
+                (request_key,),
+            )
+            db.commit()
+        return True
 
     def revoke_oauth_token_family(self, *, owner_id: str, family_id: str) -> bool:
         owner = self._identity(owner_id, "owner_id")
