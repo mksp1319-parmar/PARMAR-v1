@@ -943,3 +943,52 @@ def test_recovery_report_registry_rejects_untrusted_signature_before_retention(t
     envelope = SQLiteInvitationRegistry.sign_recovery_validation_report(report, b"r" * 32, "report-v1")
     with pytest.raises(ValueError, match="signature verification failed"):
         registry.retain_signed_recovery_report(envelope, b"x" * 32, "report-v1")
+
+
+def test_retained_recovery_report_verification_uses_caller_key_and_records_history(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    registry.register_backup_signing_key("audit-v1")
+    backup = registry.backup_database(tmp_path / "backups" / "connect.sqlite3")
+    manifest = SQLiteInvitationRegistry.sign_database_backup_evidence(backup, b"b" * 32, "backup-v1")
+    trusted = registry.sign_backup_key_audit_checkpoint(b"a" * 32, "audit-v1")
+    candidate = registry.create_backup_key_audit_checkpoint()
+    report = registry.create_recovery_validation_report(
+        backup, manifest, b"b" * 32, "backup-v1", trusted, b"a" * 32, "audit-v1", candidate
+    )
+    envelope = SQLiteInvitationRegistry.sign_recovery_validation_report(report, b"r" * 32, "report-v1")
+    retained = registry.retain_signed_recovery_report(envelope, b"r" * 32, "report-v1")
+
+    with pytest.raises(ValueError, match="signature verification failed"):
+        registry.verify_retained_recovery_report(retained["report_sha256"], b"x" * 32, "report-v1")
+    assert registry.list_recovery_report_verification_events() == []
+
+    event = registry.verify_retained_recovery_report(
+        retained["report_sha256"], b"r" * 32, "report-v1"
+    )
+    assert event["status"] == "verified"
+    assert event["report_sha256"] == retained["report_sha256"]
+    assert registry.verify_recovery_report_verification_history() is True
+    assert len(registry.list_recovery_report_verification_events()) == 1
+
+
+def test_recovery_report_verification_history_detects_tampering(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    registry.register_backup_signing_key("audit-v1")
+    backup = registry.backup_database(tmp_path / "backups" / "connect.sqlite3")
+    manifest = SQLiteInvitationRegistry.sign_database_backup_evidence(backup, b"b" * 32, "backup-v1")
+    trusted = registry.sign_backup_key_audit_checkpoint(b"a" * 32, "audit-v1")
+    candidate = registry.create_backup_key_audit_checkpoint()
+    report = registry.create_recovery_validation_report(
+        backup, manifest, b"b" * 32, "backup-v1", trusted, b"a" * 32, "audit-v1", candidate
+    )
+    envelope = SQLiteInvitationRegistry.sign_recovery_validation_report(report, b"r" * 32, "report-v1")
+    retained = registry.retain_signed_recovery_report(envelope, b"r" * 32, "report-v1")
+    registry.verify_retained_recovery_report(retained["report_sha256"], b"r" * 32, "report-v1")
+
+    with registry._connect() as db:
+        db.execute(
+            "UPDATE connect_recovery_report_verifications SET key_id=?",
+            ("altered-key",),
+        )
+    with pytest.raises(sqlite3.DatabaseError, match="verification history integrity failure"):
+        registry.verify_recovery_report_verification_history()
