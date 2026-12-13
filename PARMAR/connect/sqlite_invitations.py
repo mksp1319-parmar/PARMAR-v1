@@ -1323,7 +1323,17 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                 db.rollback()
                 raise ValueError("CONNECT consent anchor receipt checkpoint binding mismatch.")
             if outbox["status"] == "acknowledged":
-                if outbox["receipt_id"] == receipt_id:
+                stored = db.execute(
+                    "SELECT receipt_json FROM connect_consent_revocation_anchor_receipts WHERE receipt_id=?",
+                    (receipt_id,),
+                ).fetchone() if outbox["receipt_id"] == receipt_id else None
+                supplied_json = json.dumps(
+                    receipt, sort_keys=True, separators=(",", ":"),
+                    ensure_ascii=True, allow_nan=False,
+                )
+                if stored is not None and hmac.compare_digest(
+                    str(stored["receipt_json"]), supplied_json
+                ):
                     db.commit()
                     return {
                         "receipt_id": receipt_id, "checkpoint_sha256": checkpoint_digest,
@@ -1399,6 +1409,11 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                 FROM connect_consent_revocation_checkpoint_outbox"""
             ).fetchall()
         outbox = {row["checkpoint_sha256"]: row for row in outbox_rows}
+        acknowledged_count = sum(1 for row in outbox_rows if row["status"] == "acknowledged")
+        if acknowledged_count != len(rows):
+            raise sqlite3.DatabaseError(
+                "CONNECT consent anchor receipt history does not match acknowledged outbox records."
+            )
         previous_hash = "0" * 64
         seen_ids, seen_nonces, last_sequences = set(), set(), {}
         for row in rows:
