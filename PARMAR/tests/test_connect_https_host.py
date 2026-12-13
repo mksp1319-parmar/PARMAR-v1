@@ -1460,7 +1460,9 @@ def test_https_host_composes_oauth_pkce_bearer_mcp_and_owner_revocation(
     )
     token_status, _token_headers, token_body = split_response(token_raw)
     assert token_status == 200
-    access_token = json.loads(token_body)["access_token"]
+    initial_tokens = json.loads(token_body)
+    access_token = initial_tokens["access_token"]
+    refresh_token = initial_tokens["refresh_token"]
 
     # The public token endpoint must reject client/resource substitution and
     # an authorization-code replay at the actual HTTPS host boundary.
@@ -1538,6 +1540,32 @@ def test_https_host_composes_oauth_pkce_bearer_mcp_and_owner_revocation(
     assert call_status == 200
     assert b"error" not in call_body.lower()
 
+    # Exercise refresh-token rotation through the same real HTTPS host router.
+    refresh_form = urlencode({
+        "grant_type": "refresh_token",
+        "client_id": client_id,
+        "refresh_token": refresh_token,
+        "resource": resource,
+    }).encode()
+    refresh_raw = request(
+        "POST", "/oauth/token", refresh_form,
+        {"Content-Type": "application/x-www-form-urlencoded"},
+    )
+    refresh_status, _refresh_headers, refresh_body = split_response(refresh_raw)
+    assert refresh_status == 200
+    rotated_tokens = json.loads(refresh_body)
+    assert rotated_tokens["refresh_token"] != refresh_token
+    assert rotated_tokens["access_token"] != access_token
+
+    rotated_bearer_headers = {
+        **bearer_headers,
+        "Authorization": "Bearer " + rotated_tokens["access_token"],
+    }
+    rotated_call_raw = request("POST", "/mcp", call, rotated_bearer_headers)
+    rotated_call_status, _headers, rotated_call_body = split_response(rotated_call_raw)
+    assert rotated_call_status == 200
+    assert b"error" not in rotated_call_body.lower()
+
     missing_bearer_raw = request(
         "POST", "/mcp", call,
         {
@@ -1560,13 +1588,13 @@ def test_https_host_composes_oauth_pkce_bearer_mcp_and_owner_revocation(
             ("2000-01-01T00:00:00+00:00", family_id),
         )
         db.commit()
-    expired_raw = request("POST", "/mcp", call, bearer_headers)
+    expired_raw = request("POST", "/mcp", call, rotated_bearer_headers)
     expired_status, _expired_headers, _expired_body = split_response(expired_raw)
     assert expired_status == 401
 
     assert registry.revoke_oauth_token_family(
         owner_id="https-owner", family_id=family_id
     )
-    revoked_raw = request("POST", "/mcp", call, bearer_headers)
+    revoked_raw = request("POST", "/mcp", call, rotated_bearer_headers)
     revoked_status, _revoked_headers, _revoked_body = split_response(revoked_raw)
     assert revoked_status == 401
