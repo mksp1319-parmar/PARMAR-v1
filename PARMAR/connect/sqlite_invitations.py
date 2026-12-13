@@ -4994,12 +4994,10 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                     if not isinstance(cert, dict):
                         raise ValueError("CONNECT recovery-authority rotation certificate is invalid.")
                     new_id = cls._backup_key_id(cert.get("new_key_id"))
-                    verified = cls.verify_consent_recovery_authority_rotation(
-                        cert, old_key=entry["old_key"], new_key=entry["new_key"],
-                        expected_authority_id=safe_authority,
-                        expected_old_key_id=active_id, expected_new_key_id=new_id,
-                    )
-                    events.append((verified["effective_sequence"], "rotation", active_id, new_id, entry["new_key"], entry["old_key"]))
+                    sequence = cert.get("effective_sequence")
+                    if isinstance(sequence, bool) or not isinstance(sequence, int) or sequence < 1:
+                        raise ValueError("CONNECT recovery-authority rotation sequence is invalid.")
+                    events.append((sequence, "rotation", entry))
                 events.sort(key=lambda event: event[0])
                 last_sequence = 0
                 for event in events:
@@ -5007,8 +5005,16 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                     if sequence <= last_sequence:
                         raise ValueError("CONNECT recovery-authority incident cutovers must increase strictly.")
                     if kind == "rotation":
-                        _seq, _kind, old_id, new_id, new_key, old_key = event
-                        if old_id != active_id or new_id in seen or not isinstance(old_key, bytes) or not hmac.compare_digest(old_key, active_key):
+                        entry = event[2]
+                        cert = entry["rotation"]
+                        new_id = cls._backup_key_id(cert.get("new_key_id"))
+                        old_key, new_key = entry["old_key"], entry["new_key"]
+                        verified = cls.verify_consent_recovery_authority_rotation(
+                            cert, old_key=old_key, new_key=new_key,
+                            expected_authority_id=safe_authority,
+                            expected_old_key_id=active_id, expected_new_key_id=new_id,
+                        )
+                        if new_id in seen or not isinstance(old_key, bytes) or not hmac.compare_digest(old_key, active_key):
                             raise ValueError("CONNECT recovery-authority rotation history is discontinuous or replays a key ID.")
                         active_id, active_key = new_id, new_key
                     else:
