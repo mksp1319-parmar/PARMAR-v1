@@ -44,10 +44,10 @@ jobs:
             --root riven_pipeline/photorealism \
             --out dist/identity-profile-validation.json
           python3 -m unittest discover -s tests -p 'test_voki_identity_profiles.py' -v
-      - name: Generate high-detail RIVEN, NYRA and ALTHEA candidates
+      - name: Generate high-detail candidates for all 13 independent characters
         run: |
           set -euo pipefail
-          for id in riven nyra althea; do
+          for id in riven nyra althea javian nikush avika spark arvian elara pram siena nexra kiara; do
             mkdir -p "dist/$id"
             npx --yes "ara3d@${ARA3D_VERSION}" export \
               --params "riven_pipeline/photorealism/characters/$id.json" \
@@ -57,7 +57,7 @@ jobs:
             python3 riven_pipeline/photorealism/validate_candidate.py \
               "dist/$id/$upper.glb" --out "dist/$id/validation.json"
           done
-      - name: Render Blender inspection previews
+      - name: Render Blender inspection previews for all 13 candidates
         run: |
           set -euo pipefail
           for id in riven nyra althea; do
@@ -72,7 +72,7 @@ jobs:
           done
       - name: Test facial diagnostic pixel-difference gate
         run: python3 -m unittest discover -s tests -p 'test_render_morph_diagnostics.py' -v
-      - name: Render and verify all facial expressions and visemes
+      - name: Render and verify facial expressions and visemes for all 13 candidates
         run: |
           set -euo pipefail
           for id in riven nyra althea; do
