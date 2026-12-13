@@ -1,12 +1,32 @@
 #!/usr/bin/env python3
 """Structural acceptance gate for PARMAR's high-detail digital-human candidates."""
 from __future__ import annotations
-import argparse, json, struct
+import argparse, json, re, struct
 from pathlib import Path
 
 MAGIC, JSON_CHUNK = 0x46546C67, 0x4E4F534A
 VISEMES = {"viseme_PP","viseme_FF","viseme_TH","viseme_DD","viseme_kk","viseme_CH","viseme_SS","viseme_nn","viseme_RR","viseme_aa","viseme_E","viseme_I","viseme_O","viseme_U"}
 EXPRESSIONS = {"eyeBlinkLeft","eyeBlinkRight","browInnerUp","jawOpen","mouthSmile","mouthFrown","mouthPucker"}
+
+# Semantic aliases tolerate common Mixamo, Blender and Ara3D naming conventions.
+BODY_REGIONS = {
+    "head": ("head",),
+    "torso": ("hips", "pelvis", "spine", "chest"),
+    "left_upper_arm": ("leftarm", "leftupperarm", "upperarm_l", "lupperarm"),
+    "left_forearm": ("leftforearm", "forearm_l", "lforearm"),
+    "left_hand": ("lefthand", "hand_l", "lhand"),
+    "right_upper_arm": ("rightarm", "rightupperarm", "upperarm_r", "rupperarm"),
+    "right_forearm": ("rightforearm", "forearm_r", "rforearm"),
+    "right_hand": ("righthand", "hand_r", "rhand"),
+    "left_thigh": ("leftupleg", "leftupperleg", "leftthigh", "thigh_l", "lthigh"),
+    "left_lower_leg": ("leftleg", "leftcalf", "calf_l", "shin_l", "lcalf"),
+    "left_foot": ("leftfoot", "foot_l", "lfoot"),
+    "left_toes": ("lefttoebase", "lefttoe", "toes_l", "toe_l", "ltoe"),
+    "right_thigh": ("rightupleg", "rightupperleg", "rightthigh", "thigh_r", "rthigh"),
+    "right_lower_leg": ("rightleg", "rightcalf", "calf_r", "shin_r", "rcalf"),
+    "right_foot": ("rightfoot", "foot_r", "rfoot"),
+    "right_toes": ("righttoebase", "righttoe", "toes_r", "toe_r", "rtoe"),
+}
 
 def read_glb(path: Path):
     data=path.read_bytes()
@@ -15,10 +35,11 @@ def read_glb(path: Path):
     if magic!=MAGIC or version!=2 or total!=len(data): raise ValueError("Invalid GLB 2.0 header or length")
     off=12; doc=None
     while off<len(data):
+        if off+8>len(data): raise ValueError("Truncated GLB chunk header")
         size,kind=struct.unpack_from("<II",data,off); off+=8
         chunk=data[off:off+size]
         if len(chunk)!=size: raise ValueError("Truncated GLB chunk")
-        if kind==JSON_CHUNK: doc=json.loads(chunk.decode("utf-8").rstrip(" \0\t\r\n"))
+        if kind==JSON_CHUNK: doc=json.loads(chunk.decode("utf-8").rstrip(" \\0\\t\\r\\n"))
         off+=size
     if doc is None: raise ValueError("GLB JSON chunk missing")
     return doc,len(data)
@@ -38,8 +59,15 @@ def inspect(path: Path):
             elif pos is not None: triangles += accessors[pos].get("count",0)//3
     skins=doc.get("skins",[])
     joints=max((len(s.get("joints",[])) for s in skins),default=0)
+    nodes=doc.get("nodes",[])
+    joint_names=sorted({nodes[i].get("name","") for skin in skins for i in skin.get("joints",[])
+                        if isinstance(i,int) and 0<=i<len(nodes) and nodes[i].get("name")})
+    normalized=[re.sub(r"[^a-z0-9]", "", name.casefold()) for name in joint_names]
+    found_regions={region:sorted(name for name,norm in zip(joint_names,normalized)
+                                 if any(alias in norm for alias in aliases))
+                   for region,aliases in BODY_REGIONS.items()}
+    missing_body_regions=sorted(region for region,matches in found_regions.items() if not matches)
     animations=sorted(a.get("name","") for a in doc.get("animations",[]))
-    # GLB exporters differ in animation-name capitalization; compare normalized names.
     normalized_animations={name.strip().casefold() for name in animations}
     images=len(doc.get("images",[]))
     missing_visemes=sorted(VISEMES-names)
@@ -47,13 +75,15 @@ def inspect(path: Path):
     errors=[]
     if not meshes: errors.append("No mesh exported")
     if joints<40: errors.append(f"Expected humanoid rig with >=40 joints; found {joints}")
+    if missing_body_regions: errors.append("Full-body rig missing semantic regions: "+", ".join(missing_body_regions))
     if triangles<80000: errors.append(f"High-detail gate requires >=80,000 triangles; found {triangles}")
     if images<3: errors.append(f"Expected embedded photo-skin/appearance texture set; found {images} images")
     if missing_visemes: errors.append("Missing speech blend shapes: "+", ".join(missing_visemes))
     if missing_expressions: errors.append("Missing core expression blend shapes: "+", ".join(missing_expressions))
     if not {"idle","walk","run"}.issubset(normalized_animations): errors.append("Expected idle, walk and run animation clips")
     return {"file":str(path),"bytes":size,"mesh_count":len(meshes),"vertex_count":vertices,"triangle_count":triangles,
-      "joint_count":joints,"embedded_image_count":images,"morph_target_count":len(names),
+      "joint_count":joints,"joint_names":joint_names,"full_body_rig_regions":found_regions,
+      "missing_full_body_rig_regions":missing_body_regions,"embedded_image_count":images,"morph_target_count":len(names),
       "expression_shapes_found":sorted(EXPRESSIONS & names),"speech_visemes_found":sorted(VISEMES & names),
       "silence_viseme":"neutral zero-weight mouth state (no separate geometry target)",
       "animation_names":animations,"missing_speech_visemes":missing_visemes,
@@ -62,7 +92,7 @@ def inspect(path: Path):
 def main():
     p=argparse.ArgumentParser(); p.add_argument("glb",type=Path); p.add_argument("--out",type=Path,required=True)
     a=p.parse_args(); report=inspect(a.glb); a.out.parent.mkdir(parents=True,exist_ok=True)
-    a.out.write_text(json.dumps(report,indent=2)+"\n",encoding="utf-8")
+    a.out.write_text(json.dumps(report,indent=2)+"\\n",encoding="utf-8")
     print(json.dumps(report,indent=2))
     if report["status"]!="PASS": raise SystemExit(2)
 if __name__=="__main__": main()
