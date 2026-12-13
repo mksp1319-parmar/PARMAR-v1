@@ -58,6 +58,24 @@ class RenderReadbackTests(unittest.TestCase):
             bpy.data.images.load.assert_called_once_with(str(path), check_existing=False)
             bpy.data.images.remove.assert_called_once_with(image)
 
+    def test_render_rejects_incomplete_pixel_buffer(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "short.png"
+            bpy, image = self._fake_bpy(path, pixels=(0.1, 0.2))
+            scene = SimpleNamespace(render=SimpleNamespace(filepath=""))
+            with self.assertRaisesRegex(RuntimeError, "expected 4"):
+                module._render(bpy, scene, path)
+            bpy.data.images.remove.assert_called_once_with(image)
+
+    def test_render_rejects_non_finite_pixel_values(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "invalid.png"
+            bpy, image = self._fake_bpy(path, pixels=(0.1, float("nan"), 0.3, 1.0))
+            scene = SimpleNamespace(render=SimpleNamespace(filepath=""))
+            with self.assertRaisesRegex(RuntimeError, "non-finite"):
+                module._render(bpy, scene, path)
+            bpy.data.images.remove.assert_called_once_with(image)
+
     def test_render_fails_clearly_when_png_was_not_written(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "missing.png"
