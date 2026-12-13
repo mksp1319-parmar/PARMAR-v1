@@ -6540,8 +6540,16 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                 event_hash TEXT NOT NULL UNIQUE
             )""")
             rows = db.execute("SELECT * FROM connect_anchor_trust_decision_retention_events ORDER BY event_id").fetchall()
-        events = [{"event": json.loads(row["event_json"]), "previous_hash": row["previous_hash"],
-                   "event_hash": row["event_hash"]} for row in rows]
+        events = []
+        for row in rows:
+            event = json.loads(row["event_json"])
+            if (row["directive_id"] != event.get("event_id")
+                or row["decision_id"] != event.get("decision_id")
+                or row["actor_key_id"] != event.get("actor_key_id")
+                or row["actor_sequence"] != event.get("actor_sequence")):
+                raise ValueError("CONNECT retention database metadata does not match signed directive.")
+            events.append({"event": event, "previous_hash": row["previous_hash"],
+                           "event_hash": row["event_hash"]})
         self.verify_consent_recovery_authority_delegation_verification_anchor_trust_decision_retention_history(
             events, actor_keys=actor_keys)
         if len(events) > limit:
