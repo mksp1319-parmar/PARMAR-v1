@@ -4972,7 +4972,7 @@ class SQLiteInvitationRegistry(InvitationRegistry):
             if not hmac.compare_digest(str(cert["delegate_signature"]), hmac.new(delegate_key, canonical, hashlib.sha256).hexdigest()): raise ValueError("CONNECT authority delegation proof of possession failed.")
             if delegate_key_id in seen_key_ids: raise ValueError("CONNECT authority delegation key ID replay detected.")
             seen_key_ids.add(delegate_key_id); resolved[delegate] = delegate_key
-            grants[delegate] = {"key": delegate_key, "delegate_key_id": delegate_key_id, "scope": scope, "min": low, "max": high, "can_delegate": cert["can_delegate"], "depth": depth}
+            grants[delegate] = {"key": delegate_key, "delegate_key_id": delegate_key_id, "scope": scope, "min": low, "max": high, "can_delegate": cert["can_delegate"], "depth": depth, "issuer_authority_id": issuer, "issuer_key_id": issuer_key_id}
         seen_revocations = set()
         for item in revocations or []:
             if not isinstance(item, dict) or set(item) != {"certificate", "issuer_key"}:
