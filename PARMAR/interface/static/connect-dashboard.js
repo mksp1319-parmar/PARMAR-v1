@@ -11,6 +11,9 @@
     consentRefresh: byId('connect-refresh-consents'),
     consentState: byId('connect-consent-state'),
     consentList: byId('connect-consent-list'),
+    revocationRefresh: byId('connect-refresh-revocations'),
+    revocationState: byId('connect-revocation-history-state'),
+    revocationList: byId('connect-revocation-history-list'),
   };
   if (!ui.create || !ui.inbox || !ui.list) return;
   let csrfToken = null, invitationId = null, busy = false;
@@ -70,6 +73,7 @@
     ui.create.disabled = value || Boolean(invitationId);
     ui.refresh.disabled = value;
     if (ui.consentRefresh) ui.consentRefresh.disabled = value;
+    if (ui.revocationRefresh) ui.revocationRefresh.disabled = value;
     ui.copy.disabled = value;
     ui.revoke.disabled = value;
   }
@@ -218,9 +222,70 @@
     try {
       const data = await api('/api/connect/consents');
       renderConsents(Array.isArray(data.consents) ? data.consents : []);
+      const audit = await api('/api/connect/consent-revocations');
+      renderRevocationHistory(Array.isArray(audit.revocations) ? audit.revocations : []);
     } catch (error) {
       csrfToken = null;
       ui.consentState.textContent = error.message || 'Approved connections are unavailable.';
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function renderRevocationHistory(records) {
+    if (!ui.revocationList || !ui.revocationState) return;
+    ui.revocationList.replaceChildren();
+    ui.revocationState.replaceChildren();
+    const mark = document.createElement('span');
+    mark.className = 'connect-inbox-mark';
+    mark.setAttribute('aria-hidden', 'true');
+    mark.textContent = records.length ? '↺' : '—';
+    const heading = document.createElement('strong');
+    heading.textContent = records.length
+      ? records.length + ' consent revocation event' + (records.length === 1 ? '' : 's')
+      : 'No consent revocations recorded';
+    const detail = document.createElement('p');
+    detail.textContent = 'The local audit chain is verified before events are displayed.';
+    ui.revocationState.append(mark, heading, detail);
+    for (const record of records) {
+      const card = document.createElement('article');
+      card.className = 'connect-request-card';
+      const top = document.createElement('div');
+      top.className = 'connect-request-top';
+      const identity = document.createElement('div');
+      const name = document.createElement('strong');
+      name.textContent = typeof record.client_id === 'string' ? record.client_id : 'Unknown client';
+      const requestId = document.createElement('small');
+      requestId.textContent = 'Request: ' + String(record.request_id || 'unavailable');
+      identity.append(name, document.createElement('br'), requestId);
+      const state = document.createElement('small');
+      state.textContent = 'REVOKED';
+      top.append(identity, state);
+      const reason = document.createElement('p');
+      reason.textContent = 'Reason: ' + String(record.reason_code || 'unspecified');
+      const timestamp = document.createElement('small');
+      timestamp.textContent = 'Occurred: ' + String(record.occurred_at || 'unknown time');
+      const scopes = document.createElement('p');
+      scopes.textContent = 'Withdrawn scopes: ' + (
+        Array.isArray(record.revoked_scopes) ? record.revoked_scopes.join(', ') : 'unavailable'
+      );
+      const digest = document.createElement('small');
+      digest.textContent = 'Event SHA-256: ' + String(record.event_hash || 'unavailable');
+      card.append(top, reason, timestamp, scopes, digest);
+      ui.revocationList.append(card);
+    }
+  }
+
+  async function refreshRevocationHistory() {
+    if (!ui.revocationList || busy) return;
+    setBusy(true);
+    ui.revocationState.textContent = 'Verifying audit history…';
+    try {
+      const data = await api('/api/connect/consent-revocations');
+      renderRevocationHistory(Array.isArray(data.revocations) ? data.revocations : []);
+    } catch (error) {
+      csrfToken = null;
+      ui.revocationState.textContent = error.message || 'Revocation history is unavailable.';
     } finally {
       setBusy(false);
     }
@@ -323,6 +388,7 @@
   ui.create.addEventListener('click', () => { void createInvitation(); });
   ui.refresh.addEventListener('click', () => { void refreshRequests(); });
   if (ui.consentRefresh) ui.consentRefresh.addEventListener('click', () => { void refreshConsents(); });
+  if (ui.revocationRefresh) ui.revocationRefresh.addEventListener('click', () => { void refreshRevocationHistory(); });
   ui.revoke.addEventListener('click', () => { void revokeInvitation(); });
   ui.copy.addEventListener('click', async () => {
     if (!ui.url.value) return;
@@ -334,5 +400,5 @@
       feedback('Clipboard access is unavailable. Copy the selected link manually.', 'error');
     }
   });
-  void refreshRequests().then(() => refreshConsents());
+  void refreshRequests().then(() => refreshConsents()).then(() => refreshRevocationHistory());
 })();
