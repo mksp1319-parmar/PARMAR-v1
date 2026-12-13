@@ -1528,3 +1528,71 @@ def test_consent_recovery_authority_revocation_requires_exactly_one_replacement(
             reason_code="compromised", recovery_authority_id="authority-a",
             recovery_authority_key=root,
         )
+
+
+def test_consent_recovery_authority_delegation_supports_bounded_multilevel_chain():
+    root, first, second = b"r" * 32, b"s" * 32, b"t" * 32
+    first_cert = SQLiteInvitationRegistry.create_consent_recovery_authority_delegation(
+        issuer_authority_id="root-authority", issuer_key_id="root-v1",
+        delegate_authority_id="delegate-one", delegate_key_id="delegate-one-v1",
+        authority_ids=["authority-target", "delegate-two"],
+        min_sequence=5, max_sequence=20, can_delegate=True,
+        issued_at="2026-12-13T01:00:00+00:00", issuer_key=root, delegate_key=first,
+    )
+    second_cert = SQLiteInvitationRegistry.create_consent_recovery_authority_delegation(
+        issuer_authority_id="delegate-one", issuer_key_id="delegate-one-v1",
+        delegate_authority_id="delegate-two", delegate_key_id="delegate-two-v1",
+        authority_ids=["authority-target"], min_sequence=7, max_sequence=15,
+        can_delegate=False, issued_at="2026-12-13T01:01:00+00:00",
+        issuer_key=first, delegate_key=second,
+    )
+    keys, grants = SQLiteInvitationRegistry._verified_consent_recovery_authority_delegations(
+        {"root-authority": root},
+        [{"certificate": first_cert, "issuer_key": root, "delegate_key": first},
+         {"certificate": second_cert, "issuer_key": first, "delegate_key": second}],
+    )
+    assert keys["delegate-two"] == second
+    assert grants["delegate-two"]["scope"] == ["authority-target"]
+    assert grants["delegate-two"]["min"] == 7
+    assert grants["delegate-two"]["max"] == 15
+    assert grants["delegate-two"]["depth"] == 2
+
+
+def test_consent_recovery_authority_delegation_rejects_scope_escalation():
+    root, first, second = b"u" * 32, b"v" * 32, b"w" * 32
+    parent = SQLiteInvitationRegistry.create_consent_recovery_authority_delegation(
+        issuer_authority_id="root-scope", issuer_key_id="root-v1",
+        delegate_authority_id="delegate-scope", delegate_key_id="delegate-v1",
+        authority_ids=["authority-allowed"], min_sequence=3, max_sequence=12,
+        can_delegate=True, issued_at="2026-12-13T01:02:00+00:00",
+        issuer_key=root, delegate_key=first,
+    )
+    child = SQLiteInvitationRegistry.create_consent_recovery_authority_delegation(
+        issuer_authority_id="delegate-scope", issuer_key_id="delegate-v1",
+        delegate_authority_id="child-scope", delegate_key_id="child-v1",
+        authority_ids=["authority-forbidden"], min_sequence=4, max_sequence=10,
+        can_delegate=False, issued_at="2026-12-13T01:03:00+00:00",
+        issuer_key=first, delegate_key=second,
+    )
+    with pytest.raises(ValueError, match="scope"):
+        SQLiteInvitationRegistry._verified_consent_recovery_authority_delegations(
+            {"root-scope": root},
+            [{"certificate": parent, "issuer_key": root, "delegate_key": first},
+             {"certificate": child, "issuer_key": first, "delegate_key": second}],
+        )
+
+
+def test_consent_recovery_authority_delegation_rejects_wrong_delegate_proof():
+    root, delegate = b"x" * 32, b"y" * 32
+    cert = SQLiteInvitationRegistry.create_consent_recovery_authority_delegation(
+        issuer_authority_id="root-proof", issuer_key_id="root-v1",
+        delegate_authority_id="delegate-proof", delegate_key_id="delegate-v1",
+        authority_ids=["authority-proof"], min_sequence=1, max_sequence=8,
+        can_delegate=False, issued_at="2026-12-13T01:04:00+00:00",
+        issuer_key=root, delegate_key=delegate,
+    )
+    with pytest.raises(ValueError, match="proof of possession"):
+        SQLiteInvitationRegistry._verified_consent_recovery_authority_delegations(
+            {"root-proof": root},
+            [{"certificate": cert, "issuer_key": root, "delegate_key": b"z" * 32}],
+        )
