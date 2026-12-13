@@ -6354,13 +6354,13 @@ class SQLiteInvitationRegistry(InvitationRegistry):
         self.verify_consent_recovery_authority_delegation_verification_anchor_trust_decision(
             record, decision_key=decision_keys.get(key_id), expected_decision_key_id=key_id)
         evidence = json.loads(row["evidence_json"])
-        if self._backup_key_id(trusted_initial_key_id) != evidence.get("trusted_initial_key_id"):
-            raise ValueError("CONNECT trust decision replay trusted-root identity mismatch.")
         if (not isinstance(evidence, dict)
             or set(evidence) != {"format", "trusted_initial_key_id", "expected_package_key_id",
                                  "export", "rotations", "revocations"}
             or evidence["format"] != "parmar-connect-anchor-trust-evidence-v1"):
             raise ValueError("CONNECT retained trust decision evidence envelope is invalid.")
+        if self._backup_key_id(trusted_initial_key_id) != evidence["trusted_initial_key_id"]:
+            raise ValueError("CONNECT trust decision replay trusted-root identity mismatch.")
         digests = {
             "receipt_export_sha256": hashlib.sha256(json.dumps(
                 evidence["export"], sort_keys=True, separators=(",", ":"), ensure_ascii=True,
