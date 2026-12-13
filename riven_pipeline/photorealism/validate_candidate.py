@@ -94,14 +94,17 @@ def inspect(path: Path):
     errors=[]
     if not meshes: errors.append("No mesh exported")
     if joints<40: errors.append(f"Expected humanoid rig with >=40 joints; found {joints}")
-    if missing_body_regions: errors.append("Full-body rig missing semantic regions: "+", ".join(missing_body_regions))\n    if missing_finger_regions: errors.append("Hand rig missing named digit chains: "+", ".join(missing_finger_regions))\n    if triangles<80000: errors.append(f"High-detail gate requires >=80,000 triangles; found {triangles}")
+    if missing_body_regions: errors.append("Full-body rig missing semantic regions: "+", ".join(missing_body_regions))
+    if missing_finger_regions: errors.append("Hand rig missing named digit chains: "+", ".join(missing_finger_regions))
+    if triangles<80000: errors.append(f"High-detail gate requires >=80,000 triangles; found {triangles}")
     if images<3: errors.append(f"Expected embedded photo-skin/appearance texture set; found {images} images")
     if missing_visemes: errors.append("Missing speech blend shapes: "+", ".join(missing_visemes))
     if missing_expressions: errors.append("Missing core expression blend shapes: "+", ".join(missing_expressions))
     if not {"idle","walk","run"}.issubset(normalized_animations): errors.append("Expected idle, walk and run animation clips")
     return {"file":str(path),"bytes":size,"mesh_count":len(meshes),"vertex_count":vertices,"triangle_count":triangles,
       "joint_count":joints,"joint_names":joint_names,"full_body_rig_regions":found_regions,
-      "missing_full_body_rig_regions":missing_body_regions,"finger_joint_regions":finger_regions,\n      "missing_finger_joint_regions":missing_finger_regions,"embedded_image_count":images,"morph_target_count":len(names),
+      "missing_full_body_rig_regions":missing_body_regions,"finger_joint_regions":finger_regions,
+      "missing_finger_joint_regions":missing_finger_regions,"embedded_image_count":images,"morph_target_count":len(names),
       "expression_shapes_found":sorted(EXPRESSIONS & names),"speech_visemes_found":sorted(VISEMES & names),
       "silence_viseme":"neutral zero-weight mouth state (no separate geometry target)",
       "animation_names":animations,"missing_speech_visemes":missing_visemes,
