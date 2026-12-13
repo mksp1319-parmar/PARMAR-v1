@@ -1973,3 +1973,42 @@ def test_consent_delegation_verification_history_records_only_success(tmp_path):
             package,forged,**common,verifier_key_id="reviewer-v1")
     history=registry.verify_consent_recovery_authority_delegation_checkpoint_verification_history()
     assert history["verification_count"]==0 and history["valid"] is True
+
+
+def test_consent_delegation_verification_history_portable_export_and_progression(tmp_path):
+    root, delegate, package_key, checkpoint_key, history_key = b"t"*32,b"u"*32,b"v"*32,b"w"*32,b"x"*32
+    cert=SQLiteInvitationRegistry.create_consent_recovery_authority_delegation(
+        issuer_authority_id="root-portable-history",issuer_key_id="root-portable-history-v1",
+        delegate_authority_id="delegate-portable-history",delegate_key_id="delegate-portable-history-v1",
+        authority_ids=["authority-portable-history"],min_sequence=1,max_sequence=24,
+        can_delegate=False,issued_at="2026-12-13T06:02:00+00:00",issuer_key=root,delegate_key=delegate)
+    package=SQLiteInvitationRegistry.create_consent_recovery_authority_delegation_evidence_export(
+        delegations=[{"certificate":cert,"issuer_key":root,"delegate_key":delegate}],
+        package_key_id="portable-history-package-v1",package_key=package_key)
+    args=dict(trusted_roots={"root-portable-history":root},
+        authority_keys={"root-portable-history-v1":root,"delegate-portable-history-v1":delegate},
+        package_key=package_key,expected_package_key_id="portable-history-package-v1",
+        checkpoint_key=checkpoint_key,expected_checkpoint_key_id="portable-history-anchor-v1")
+    checkpoint=SQLiteInvitationRegistry.create_consent_recovery_authority_delegation_checkpoint(
+        package,**{k:v for k,v in args.items() if k not in ("checkpoint_key","expected_checkpoint_key_id")},
+        checkpoint_key_id="portable-history-anchor-v1",checkpoint_key=checkpoint_key)
+    registry=SQLiteInvitationRegistry(str(tmp_path/"portable-history.db"))
+    registry.retain_consent_recovery_authority_delegation_checkpoint(package,checkpoint,**args)
+    registry.verify_and_record_consent_recovery_authority_delegation_checkpoint(
+        package,checkpoint,**args,verifier_key_id="portable-reviewer-v1")
+    older=registry.export_consent_recovery_authority_delegation_verification_history(
+        package_key=history_key,package_key_id="portable-history-export-v1")
+    registry.verify_and_record_consent_recovery_authority_delegation_checkpoint(
+        package,checkpoint,**args,verifier_key_id="portable-reviewer-v2")
+    newer=registry.export_consent_recovery_authority_delegation_verification_history(
+        package_key=history_key,package_key_id="portable-history-export-v1")
+    keys={"portable-history-anchor-v1":checkpoint_key}
+    result=registry.verify_consent_recovery_authority_delegation_verification_history_progression(
+        older,newer,package_key=history_key,expected_package_key_id="portable-history-export-v1",
+        checkpoint_keys=keys)
+    assert result["valid"] and result["candidate_count"]==2
+    forged=dict(newer); forged["signature"]="0"*64
+    with pytest.raises(ValueError,match="signature or digest"):
+        registry.verify_consent_recovery_authority_delegation_verification_history_export(
+            forged,package_key=history_key,expected_package_key_id="portable-history-export-v1",
+            checkpoint_keys=keys)
