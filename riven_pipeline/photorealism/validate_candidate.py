@@ -51,11 +51,23 @@ def inspect(path: Path):
     meshes=doc.get("meshes",[]); accessors=doc.get("accessors",[])
     names=set()
     vertices=triangles=0
+    skinning_issues=[]
     bounds_min=[float('inf')]*3; bounds_max=[float('-inf')]*3; bounds_sources=0
     for mesh in meshes:
         names.update(mesh.get("extras",{}).get("targetNames",[]))
-        for prim in mesh.get("primitives",[]):
-            pos=prim.get("attributes",{}).get("POSITION")
+        for prim_index,prim in enumerate(mesh.get("primitives",[])):
+            attrs=prim.get("attributes",{})
+            pos=attrs.get("POSITION")
+            joints_attr=attrs.get("JOINTS_0")
+            weights_attr=attrs.get("WEIGHTS_0")
+            if joints_attr is None or weights_attr is None:
+                skinning_issues.append(f"mesh[{len(names)}].primitive[{prim_index}] missing JOINTS_0/WEIGHTS_0")
+            elif pos is not None:
+                pos_count=accessors[pos].get("count")
+                joint_count=accessors[joints_attr].get("count") if joints_attr < len(accessors) else None
+                weight_count=accessors[weights_attr].get("count") if weights_attr < len(accessors) else None
+                if joint_count != pos_count or weight_count != pos_count:
+                    skinning_issues.append(f"primitive[{prim_index}] POSITION/JOINTS_0/WEIGHTS_0 vertex counts differ")
             if pos is not None:
                 accessor=accessors[pos]
                 vertices=max(vertices,accessor.get("count",0))
@@ -110,6 +122,7 @@ def inspect(path: Path):
         errors.append("Mesh POSITION accessors lack 3D min/max bounds; full-body geometry cannot be checked")
     elif len(sorted_extents)!=3 or sorted_extents[0]<1.2 or sorted_extents[1]<0.15 or sorted_extents[2]<0.05:
         errors.append("Mesh bounds are degenerate or too small for a full-body human candidate")
+    if skinning_issues: errors.extend("Invalid vertex skinning: "+issue for issue in skinning_issues)
     if joints<40: errors.append(f"Expected humanoid rig with >=40 joints; found {joints}")
     if missing_body_regions: errors.append("Full-body rig missing semantic regions: "+", ".join(missing_body_regions))
     if missing_finger_regions: errors.append("Hand rig missing named digit chains: "+", ".join(missing_finger_regions))
@@ -120,7 +133,7 @@ def inspect(path: Path):
     if not {"idle","walk","run"}.issubset(normalized_animations): errors.append("Expected idle, walk and run animation clips")
     return {"file":str(path),"bytes":size,"mesh_count":len(meshes),"vertex_count":vertices,"triangle_count":triangles,"geometry_bounds_min":bounds_min if bounds_sources else None,
       "geometry_bounds_max":bounds_max if bounds_sources else None,"geometry_axis_extents":geometry_extents,
-      "joint_count":joints,"joint_names":joint_names,"full_body_rig_regions":found_regions,
+      "joint_count":joints,"joint_names":joint_names,"skinning_issues":skinning_issues,"full_body_rig_regions":found_regions,
       "missing_full_body_rig_regions":missing_body_regions,"finger_joint_regions":finger_regions,
       "missing_finger_joint_regions":missing_finger_regions,"embedded_image_count":images,"morph_target_count":len(names),
       "expression_shapes_found":sorted(EXPRESSIONS & names),"speech_visemes_found":sorted(VISEMES & names),
