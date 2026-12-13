@@ -2485,6 +2485,13 @@ def test_connect_140_signed_trust_decisions_retain_allow_and_deny_outcomes(tmp_p
         issued_at="2026-12-14T02:01:00+00:00")
     assert allowed["retained"] is True
     assert allowed["decision"]["outcome"] == "allow"
+    assert allowed["decision"]["policy_version"] == "1.0.0"
+    assert len(allowed["decision"]["policy_ruleset_sha256"]) == 64
+    with pytest.raises(ValueError, match="policy version is unsupported"):
+        registry.evaluate_and_retain_consent_recovery_authority_delegation_verification_anchor_trust_decision(
+            **common, revocations=[], decision_id="unsupported-policy-version",
+            decision_sequence=3, issued_at="2026-12-14T02:01:30+00:00",
+            policy_version="2.0.0")
     assert SQLiteInvitationRegistry.verify_consent_recovery_authority_delegation_verification_anchor_trust_decision(
         allowed["decision"], decision_key=decision_key,
         expected_decision_key_id="offline-decision-authority")["verified"] is True
