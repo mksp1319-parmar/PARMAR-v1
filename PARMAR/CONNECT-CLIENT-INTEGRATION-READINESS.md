@@ -1,64 +1,77 @@
 # PARMAR CONNECT client-integration readiness audit
 
-Status: post-foundation engineering audit; no client integration is enabled.
+Status: post-foundation implementation; external redemption route exists as an opt-in adapter capability. No production client integration is enabled or vendor-verified.
 
-Audited branch: `parmar/connect-protocol-foundation`
-Audited HEAD: `1ad0ff6b830dd9773e16b59e01fb9f7e6b6635fc`
+Audited baseline: CONNECT-150 closure at `1ad0ff6b830dd9773e16b59e01fb9f7e6b6635fc`
+Implementation update: verified redemption adapter + HTTPS host context wiring on the same feature branch.
 
 ## Executive finding
 
-The repository contains substantial offline protocol, invitation, consent, OAuth, MCP, HTTPS-host, and audit primitives. It does **not** yet provide an end-to-end external AI-client connection. A copied invitation URL does not create a connection, and no vendor/client is currently evidenced as verified.
+The repository now has an external invitation-redemption endpoint in `ConnectExternalHTTPAdapter`. When explicitly configured with a `SQLiteInvitationRegistry` and a trusted client-identity resolver, it accepts strict JSON redemption requests and derives the client identity only from a server-supplied transport context. `ConnectHTTPSHost` passes its direct TLS socket to the adapter; the owner browser-session resolver is not used for redemption.
 
-The current state is best described as **owner-side invitation and consent UI plus unmounted external protocol building blocks**, not a production-ready universal connector.
+This closes the previously identified missing route/adapter wiring at the code level. It does **not** establish a deployed mTLS trust configuration, mount or start a listener, provide a browser/client landing experience, or prove any external AI client compatible.
+
+The accurate state is **opt-in external redemption capability with host wiring and regression coverage**, not a production-ready universal connector.
+
+## Implementation update
+
+- Added `POST /api/connect/redemptions` to the isolated external adapter. The route respects the issuer path prefix.
+- Redemption requires exactly `invitation_id`, `invitation_token`, and `requested_scopes`; duplicate JSON members, unknown fields, duplicate scopes, malformed identifiers/tokens, non-JSON content, and oversized bodies fail closed.
+- Client identity is obtained only by invoking the injected resolver with the direct connection context supplied by the HTTPS host. No client identity fields, browser cookies, or forwarded certificate headers are accepted.
+- The registry binds invitation ID and token digest, enforces expiry and allowed scopes, and consumes the invitation transactionally once.
+- The response creates a pending owner-inbox request. It explicitly reports `notification_delivery: not_configured`; no push notification is claimed.
+- HTTPS host passes its TLS socket as a separate connection context. It does not pass owner browser-session context to redemption.
+- Regression tests cover successful adapter redemption, owner inbox visibility, missing configuration, untrusted identity, malformed/duplicate JSON fields, wrong content type, replay, scope escalation, issuer path prefixes, and HTTPS-host socket forwarding.
 
 ## Verified implementation map
 
 | Area | Current repository evidence | Readiness |
 |---|---|---|
-| Owner invitation creation | `web_routes.py` creates one-time invitations in `SQLiteInvitationRegistry`; owner routes are reached through the authenticated PARMAR browser-session/CSRF pipeline in `futuristic_app.py`. | Implemented for owner-side local route |
-| Share-link handling | `invitation_links.py` puts the bearer secret in the URL fragment, not path/query. | Implemented; client must explicitly extract fragment |
-| Owner inbox and consent | `web_routes.py` exposes pending requests and accept/reject decisions; dashboard renders the inbox. | Owner-side UI path exists |
-| External client identity | `client_auth.py` defines a direct TLS peer-certificate resolver and static fingerprint registry. | Primitive only; no deployment identity registry or live client verified |
-| Client redemption | `web_routes.py` contains a redemption handler contract requiring a trusted `VerifiedClientIdentity`. | **Not reachable from the current host dispatch** |
-| OAuth | Validation, code storage, token service, discovery metadata, and HTTP handlers exist. | Building blocks; no production endpoint activation |
-| MCP | Read-only capability/status tools and a stateless Streamable HTTP adapter exist. | Protocol core only; no live authenticated client session |
-| Dedicated HTTPS host | `ConnectHTTPSHost` can serve one bounded request per accepted TLS socket. | Opt-in primitive; no listener is started or mounted by PARMAR |
-| Client compatibility | `compatibility.py` accepts only evidence-backed verified descriptors. | Registry contract only; no vendor/client is verified by default |
+| Owner invitation creation | `web_routes.py` creates one-time invitations through `SQLiteInvitationRegistry`; owner routes use the authenticated PARMAR browser-session/CSRF pipeline. | Owner-side route implemented |
+| Share-link handling | `invitation_links.py` stores the bearer secret in the URL fragment, not path/query. | Implemented; a compatible client must explicitly extract the fragment |
+| Owner inbox and consent | `web_routes.py` exposes pending requests and accept/reject decisions; dashboard renders the inbox. | Owner-side flow implemented |
+| External redemption | `ConnectExternalHTTPAdapter` exposes opt-in `POST /api/connect/redemptions` when registry and resolver are injected. | Implemented; not enabled by default |
+| External client identity | `client_auth.py` defines direct TLS peer-certificate verification and a static fingerprint registry. | Resolver primitive; no production CA/registration operations configured |
+| HTTPS host | `ConnectHTTPSHost` forwards the direct TLS socket to the adapter and remains explicitly opt-in. | Host wiring implemented; no listener is started or mounted by PARMAR |
+| OAuth | Validation, code storage, token service, discovery metadata, and HTTP handlers exist. | Protocol building blocks; no production endpoint activation |
+| MCP | Read-only capability/status tools and a stateless Streamable HTTP adapter exist. | Protocol core; no live external client session verified |
+| Client compatibility | `compatibility.py` accepts only evidence-backed verified descriptors. | No vendor/client is verified by default |
 | Notifications | Owner dashboard refreshes the inbox through authenticated reads. | No push notification delivery |
 | Runtime authority | Approval records are consent evidence; Runtime NO-GO remains. | No runtime activation |
 
-## Concrete integration blockers
+## Remaining integration blockers
 
-### 1. Redemption handler is not connected to a reachable route
+### 1. Production transport identity and trust provisioning
 
-`futuristic_app.py` dispatches CONNECT browser POST requests only for invitation creation and request/invitation subpaths. It does not route `/api/connect/redemptions` into `handle_connect_post`. The redemption branch inside `web_routes.py` therefore remains unreachable through the current browser host.
+The HTTPS-host regression test proves the direct TLS socket is forwarded to the injected resolver. It uses a test resolver and does **not** prove a live client-certificate handshake or production mTLS deployment. The production `MutualTLSClientIdentityResolver` requires a direct server-side TLS socket, TLS 1.2/1.3, `CERT_REQUIRED`, a verified peer certificate, and a registered certificate fingerprint.
 
-This is intentional from a trust perspective: the browser-session/CSRF path must not be reused as external-client authentication. The missing work is a separate external redemption endpoint that accepts only a server-verified client identity and never accepts client ID/name from JSON.
+Still required: deliberate client CA trust configuration, certificate issuance/rotation/revocation operations, fingerprint registration, secure deployment configuration, and a real certificate-authenticated integration test. No forwarded-header identity mode may be added as a fallback.
 
-### 2. The external protocol adapter deliberately omits redemption
+### 2. Client-side invitation redemption experience
 
-`ConnectExternalHTTPAdapter` dispatches discovery documents, OAuth authorization/token requests, and MCP POSTs. It explicitly does not dispatch invitation redemption. A future endpoint must be separately injected and must use the direct authenticated transport context, not browser cookies, forwarded certificate headers, or request-body identity.
+The invitation secret is placed in the URL fragment. Fragments are not sent to the server automatically. A compatible client integration must extract `parmar-connect-token` from the fragment and submit the invitation ID, secret, and requested scopes to the redemption endpoint. Opening or pasting the URL alone is not sufficient.
 
-### 3. No user-facing invitation landing/redeem flow exists on the external host
+No client-specific landing page, browser helper, or supported AI-client flow is claimed yet.
 
-The generated invitation secret is in the URL fragment. Fragments are not sent to the server automatically. A compatible client integration must extract the fragment and submit the invitation ID, secret, and requested scopes through the separately authenticated redemption flow. Opening or pasting the URL alone is not sufficient.
+### 3. Dedicated host deployment and lifecycle
 
-### 4. mTLS identity is a primitive, not a deployed trust configuration
+`ConnectHTTPSHost` is an opt-in, single-request host component. It does not create or bind a listener and is not started by PARMAR application startup. Deployment still needs an explicitly authorized embedding process, TLS configuration, listener lifecycle, rate limiting, operational monitoring, and security review. This implementation has not enabled any network listener.
 
-The resolver requires a direct server-side TLS socket, a TLS 1.2/1.3 peer certificate, `CERT_REQUIRED`, and a registered certificate fingerprint. The repository does not thereby establish a production client CA, certificate issuance/rotation process, vendor identity, or a running listener.
+### 4. OAuth and MCP end-to-end composition
 
-### 5. OAuth approval is not an active MCP connection
+The owner approval record is not itself a live credential or authenticated MCP session. Remaining work is to run the composed host flow through authorization code, PKCE, token issuance/expiry/replay/revocation, bearer validation, and read-only MCP tool calls using test certificates and caller-owned keys. Runtime actions remain outside this scope.
 
-The owner approval record can authorize a bounded scope and an authorization-code flow can be built from it. That approval record alone is not a live credential, authenticated MCP session, or permission to execute PARMAR runtime actions. Tool access remains read-only discovery/status under the current scope.
+### 5. Per-client compatibility verification
 
-## Safe implementation order
+No compatibility is inferred across ChatGPT, Claude, Gemini, or other products. Each client and version needs a documented supported integration mechanism and reproducible end-to-end test. Only then may an evidence-backed `verified` compatibility descriptor be added.
 
-1. **External redemption contract:** add a dedicated, unmounted handler with strict JSON schema, invitation-ID/token binding, one-time transactional consumption, direct transport identity injection, and generic failure responses. Do not add browser-cookie or forwarded-identity fallback.
-2. **Host wiring tests:** prove the dedicated HTTPS host passes the actual TLS connection only to the mTLS resolver, rejects absent/unregistered certificates, and never routes redemption through owner-session context.
-3. **Invitation lifecycle integration tests:** create link → extract fragment → redeem once → owner inbox sees request → owner approves/rejects → replay fails. Keep notification status explicitly `not_configured`.
-4. **OAuth/MCP conformance:** test discovery, authorization code, PKCE, token expiry/replay/revocation, and read-only MCP calls through the composed adapter using test certificates and caller-owned keys.
-5. **Per-client verification:** test one named client/version end-to-end. Only then add an evidence-backed `verified` compatibility descriptor. Repeat separately for each client; do not infer compatibility across ChatGPT, Claude, Gemini, or other products.
-6. **Independent security and governance review:** review TLS/CA operations, OAuth threat model, secret handling, rate limiting, audit retention, monitoring, and account authorization before any production listener or runtime activation.
+## Next safe implementation order
+
+1. Add/verify a real test-certificate mTLS handshake using a dedicated test CA, including rejection of absent, untrusted, and unregistered certificates.
+2. Add a local end-to-end test that creates a share link, extracts its fragment, redeems it over the HTTPS host, observes the owner inbox request, approves/rejects it, and proves replay fails.
+3. Compose OAuth authorization + PKCE + token endpoint + MCP read-only calls through the same HTTPS host and test expiry/revocation.
+4. Add client-specific compatibility evidence only after testing a named client/version against its official supported integration mechanism.
+5. Complete independent TLS/CA, OAuth, secret-handling, rate-limit, audit-retention, monitoring, and account-authorization review before any production listener or runtime activation.
 
 ## Acceptance criteria for a real client connection
 
@@ -79,7 +92,7 @@ The owner approval record can authorize a bounded scope and an authorization-cod
 - No API-key scraping, cookie/session reuse, private provider endpoints, or subscription circumvention.
 - No paid fallback or silent provider routing; preserve Gemini-only Chats and the ₹0/no-paid-fallback policy.
 - No background notification service is claimed.
-- No listener, OAuth endpoint, or MCP runtime is activated by this audit.
+- No listener, OAuth endpoint, or MCP runtime is activated by this implementation.
 - Runtime NO-GO and human approval boundaries remain unchanged.
 - No secrets are stored in this document.
 - No merge to `main` or deployment.
