@@ -31,7 +31,7 @@ def make_glb(path: Path, *, omit_joint=None):
         "meshes":[{"extras":{"targetNames":targets},"primitives":[
             {"attributes":{"POSITION":0},"indices":1}
         ]}],
-        "accessors":[{"count":80001},{"count":240000}],
+        "accessors":[{"count":80001,"min":[-0.4,-0.3,0.0],"max":[0.4,0.3,1.8]},{"count":240000}],
         "images":[{"uri":"skin.png"},{"uri":"hair.png"},{"uri":"fabric.png"}],
         "animations":[{"name":"idle"},{"name":"walk"},{"name":"run"}]
     }
@@ -58,6 +58,23 @@ class CandidateValidationTests(unittest.TestCase):
             self.assertEqual(report["status"],"FAIL")
             self.assertIn("left_foot",report["missing_full_body_rig_regions"])
             self.assertTrue(any("Full-body rig missing semantic regions" in error for error in report["errors"]))
+
+    def test_degenerate_mesh_bounds_fail_full_body_geometry_gate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/"candidate.glb"
+            make_glb(path)
+            data=path.read_bytes()
+            doc_start=20
+            doc_end=struct.unpack_from("<I",data,12)[0]+20
+            doc=json.loads(data[doc_start:doc_end].decode().rstrip(" "))
+            doc["accessors"][0]["min"]=[0.0,0.0,0.0]
+            doc["accessors"][0]["max"]=[0.01,0.01,0.01]
+            payload=json.dumps(doc,separators=(",",":")).encode()
+            payload+=b" " * ((4-len(payload)%4)%4)
+            path.write_bytes(struct.pack("<III",0x46546C67,2,12+8+len(payload))+struct.pack("<II",len(payload),0x4E4F534A)+payload)
+            report=inspect(path)
+            self.assertEqual(report["status"],"FAIL")
+            self.assertTrue(any("Mesh bounds are degenerate" in error for error in report["errors"]))
 
     def test_missing_left_index_finger_fails_hand_gate(self):
         with tempfile.TemporaryDirectory() as tmp:
