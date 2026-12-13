@@ -1,0 +1,51 @@
+{
+  "schema_version": 1,
+  "purpose": "Fictional identity design briefs for VOKKI photorealistic reconstruction. These descriptions guide artist review; they are not claims that current GLBs already contain these features.",
+  "quality_target": "maximum_photorealism",
+  "characters": {
+    "RIVEN": {
+      "seed": 731,
+      "presentation": "masculine",
+      "apparent_age_range": "late_20s_to_early_30s",
+      "face_design": "Distinct angular oval face, defined but naturally proportioned jaw, subtle cheekbone definition, straight nose bridge, balanced lips, slight natural facial asymmetry.",
+      "eyes": "deep brown, anatomically seated eyes, detailed iris fibres, wetline and physically plausible corneal reflections",
+      "hair": "short dark hair with individually groomed strands, natural hairline and subtle variation",
+      "skin": "medium warm-neutral complexion with pore-scale roughness variation, subtle subsurface scattering and non-uniform pigmentation",
+      "body": "athletic adult male anatomy with natural shoulder-to-waist proportions, anatomically correct hands and feet",
+      "wardrobe": "tailored charcoal suit, physically plausible woven fabric, seams, folds and restrained accessories",
+      "signature": "calm, focused, grounded presence"
+    },
+    "NYRA": {
+      "seed": 732,
+      "presentation": "feminine",
+      "apparent_age_range": "late_20s_to_early_30s",
+      "face_design": "Distinct soft-heart face, gently tapered chin, high but natural cheekbones, softly defined jaw, subtly rounded nose tip and naturally full lips.",
+      "eyes": "clear green with realistic iris fibres, limbal ring, wetline and physically plausible corneal reflections",
+      "hair": "long chestnut-brown hair with individual strands, natural parting, flyaways and realistic hairline",
+      "skin": "medium-light warm complexion with pore-scale roughness variation, subtle subsurface scattering and natural tonal variation",
+      "body": "natural adult female anatomy with balanced proportions, anatomically correct hands and feet",
+      "wardrobe": "refined light neutral tailored outfit with realistic fabric weave, seams and folds",
+      "signature": "warm, observant, quietly confident presence"
+    },
+    "ALTHEA": {
+      "seed": 733,
+      "presentation": "feminine",
+      "apparent_age_range": "late_20s_to_early_30s",
+      "face_design": "Distinct long oval face, softly squared jaw, pronounced but natural brow structure, gently prominent nose bridge and defined cupid's bow.",
+      "eyes": "cool grey-blue with realistic iris fibres, limbal ring, wetline and physically plausible corneal reflections",
+      "hair": "short deep-plum dark bob with individually groomed strands, layered silhouette and natural hairline",
+      "skin": "medium neutral-olive complexion with pore-scale roughness variation, subtle subsurface scattering and natural tonal variation",
+      "body": "natural adult female anatomy with balanced proportions, anatomically correct hands and feet",
+      "wardrobe": "structured deep-charcoal tailored outfit with realistic fabric weave, seams and folds",
+      "signature": "composed, analytical, decisive presence"
+    }
+  },
+  "non_negotiable_acceptance": [
+    "No cartoon, anime, game-avatar or wax-figure appearance.",
+    "No face identity cloning between the three characters.",
+    "Full head-to-toe geometry must exist even though VOKKI UI framing remains waist-up.",
+    "Realistic skin, eyes, teeth, hair, hands, feet and physically plausible clothing are required.",
+    "Facial expressions must deform real facial anatomy; do not relabel unrelated morphs.",
+    "No candidate is production-ready based only on a successful export or structural validator."
+  ]
+}
