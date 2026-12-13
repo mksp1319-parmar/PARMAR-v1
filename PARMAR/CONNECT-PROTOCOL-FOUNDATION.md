@@ -721,3 +721,10 @@ Important boundary: the portable package proves integrity and continuity of reco
 Added a dedicated SQLite registry for portable verification-history exports. Each retained export is re-verified against caller-held package and checkpoint keys before insertion; the canonical signed envelope is retained with a digest-keyed idempotency key and append-only local hash-chain event. Added full registry integrity checks and bounded metadata listing.
 
 Added deterministic export-registry checkpoints and caller-held HMAC signing/verification, plus trusted-versus-candidate monotonic checkpoint comparison that rejects count rollback and same-position forks. HMAC remains shared-secret authentication; local hash chains are tamper-evident, not immutable. No secret keys are stored, and no network delivery, worker, import/restore, listener, or runtime activation is introduced. Runtime NO-GO remains.
+
+
+## CONNECT-132 — Independent registry anchor receipts
+
+Added an independent-anchor receipt contract for signed delegation verification-export registry checkpoints. Receipts bind the exact checkpoint digest, registry head, export count, anchor identity, monotonic sequence, nonce, receipt ID, and issue time. The external anchor key signs the receipt; the checkpoint signature is separately verified using its caller-held key before persistence.
+
+Receipts are retained in SQLite with unique receipt IDs/nonces and per-anchor sequence constraints, plus a local append-only hash chain, integrity verification, and bounded listing. This is a local receipt-recording foundation, not a live external anchor service: no outbound network, scheduler, background worker, or runtime activation. HMAC uses shared-secret keys and is not asymmetric non-repudiation. Runtime NO-GO remains.
