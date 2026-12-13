@@ -2268,6 +2268,48 @@ class SQLiteInvitationRegistry(InvitationRegistry):
         return {"verified": True, "report_count": len(reports),
                 "head_hash": head, "package_sha256": digest}
 
+    @classmethod
+    def verify_recovery_delivery_validation_registry_export_progression(
+        cls, package, *, report_keys, checkpoint_key, checkpoint_key_id,
+        package_key, expected_package_key_id, trusted_checkpoint_envelope,
+        trusted_checkpoint_key, trusted_checkpoint_key_id,
+    ):
+        """Verify a portable candidate export extends an independently held trusted checkpoint."""
+        candidate_result = cls.verify_recovery_delivery_validation_registry_export(
+            package, report_keys=report_keys, checkpoint_key=checkpoint_key,
+            checkpoint_key_id=checkpoint_key_id, package_key=package_key,
+            expected_package_key_id=expected_package_key_id,
+        )
+        trusted = cls.verify_signed_recovery_delivery_validation_checkpoint(
+            trusted_checkpoint_envelope, key=trusted_checkpoint_key,
+            expected_key_id=trusted_checkpoint_key_id,
+        )
+        candidate = cls.verify_signed_recovery_delivery_validation_checkpoint(
+            package["checkpoint"], key=checkpoint_key,
+            expected_key_id=checkpoint_key_id,
+        )
+        trusted_count = trusted["report_count"]
+        candidate_count = candidate["report_count"]
+        if candidate_count < trusted_count:
+            raise ValueError("CONNECT portable validation registry rollback detected.")
+        if candidate_count == trusted_count and not hmac.compare_digest(
+            candidate["head_hash"], trusted["head_hash"]
+        ):
+            raise ValueError("CONNECT portable validation registry fork detected.")
+        reports = package["reports"]
+        trusted_head = (
+            reports[trusted_count - 1]["event_hash"] if trusted_count else "0" * 64
+        )
+        if not hmac.compare_digest(trusted_head, trusted["head_hash"]):
+            raise ValueError("CONNECT portable validation registry trusted prefix mismatch.")
+        return {
+            **candidate_result,
+            "trusted_report_count": trusted_count,
+            "candidate_report_count": candidate_count,
+            "advanced": candidate_count > trusted_count,
+            "trusted_prefix_verified": True,
+        }
+
     def verify_recovery_export_delivery_progression(
         self,
         trusted_envelope: dict[str, object],
