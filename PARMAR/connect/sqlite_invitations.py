@@ -6071,6 +6071,74 @@ class SQLiteInvitationRegistry(InvitationRegistry):
             "activation_sequence":payload["activation_sequence"],"issued_at":payload["issued_at"]}
 
     @classmethod
+    def verify_consent_recovery_authority_delegation_verification_anchor_receipt_export_with_trust_history(
+        cls, export, *, trusted_initial_key_id, anchor_keys, rotations, revocations,
+        recovery_authority_keys, checkpoint_keys, package_key, expected_package_key_id,
+    ):
+        """Verify portable receipts against explicit rotation and independent revocation evidence.
+
+        A key is valid from its rotation activation sequence until the next rotation
+        cutover. A revocation is inclusive: receipts using the revoked key at or
+        after its effective sequence are rejected. This function verifies evidence;
+        it does not activate keys or mutate the registry.
+        """
+        base = cls.verify_consent_recovery_authority_delegation_verification_anchor_receipt_export(
+            export, anchor_keys=anchor_keys, checkpoint_keys=checkpoint_keys,
+            package_key=package_key, expected_package_key_id=expected_package_key_id)
+        if not isinstance(revocations, list) or not isinstance(recovery_authority_keys, dict):
+            raise ValueError("CONNECT anchor trust history inputs are invalid.")
+        rotation_result = cls.verify_consent_recovery_authority_delegation_verification_anchor_key_rotation_chain(
+            rotations, trusted_initial_key_id=trusted_initial_key_id, trusted_keys=anchor_keys)
+        timeline = [(trusted_initial_key_id, 1)]
+        timeline.extend((item["new_key_id"], item["activation_sequence"])
+                        for item in rotation_result["timeline"])
+        starts = {key_id: sequence for key_id, sequence in timeline}
+        if len(starts) != len(timeline):
+            raise ValueError("CONNECT anchor trust history reuses a key identity.")
+        verified_revocations = []
+        revoked_ids = set()
+        replacement_ids = set()
+        for certificate in revocations:
+            payload = cls._canonical_delegation_verification_anchor_key_revocation_payload(certificate)
+            revoked_id = payload["revoked_key_id"]
+            replacement_id = payload["replacement_key_id"]
+            authority_id = payload["recovery_authority_key_id"]
+            if revoked_id in revoked_ids or replacement_id in replacement_ids:
+                raise ValueError("CONNECT anchor trust history contains duplicate revocation identities.")
+            cls.verify_consent_recovery_authority_delegation_verification_anchor_key_revocation(
+                certificate,
+                recovery_authority_key=recovery_authority_keys.get(authority_id),
+                replacement_key=anchor_keys.get(replacement_id),
+                expected_revoked_key_id=revoked_id,
+                expected_replacement_key_id=replacement_id,
+                expected_recovery_authority_key_id=authority_id)
+            if revoked_id not in starts:
+                raise ValueError("CONNECT revocation targets a key outside the trusted rotation history.")
+            revoked_ids.add(revoked_id)
+            replacement_ids.add(replacement_id)
+            verified_revocations.append(payload)
+        revocations_by_key = {}
+        for item in verified_revocations:
+            revocations_by_key.setdefault(item["revoked_key_id"], []).append(item)
+        records = export["payload"]["receipts"]
+        for record in records:
+            receipt = record["receipt"]
+            fields = cls._canonical_authority_delegation_verification_anchor_receipt_payload(receipt)
+            key_id = fields["anchor_key_id"]
+            sequence = fields["anchor_sequence"]
+            if key_id not in starts:
+                raise ValueError("CONNECT anchor receipt uses a key outside the trusted rotation history.")
+            next_cutovers = [start for candidate, start in timeline if start > starts[key_id]]
+            if sequence < starts[key_id] or (next_cutovers and sequence >= min(next_cutovers)):
+                raise ValueError("CONNECT anchor receipt sequence is outside its key's authorized rotation interval.")
+            for revocation in revocations_by_key.get(key_id, []):
+                if sequence >= revocation["effective_sequence"]:
+                    raise ValueError("CONNECT anchor receipt uses a revoked key at or after its effective sequence.")
+        return {**base, "trust_history_verified": True,
+                "rotation_count": rotation_result["rotation_count"],
+                "revocation_count": len(verified_revocations)}
+
+    @classmethod
     def verify_consent_recovery_authority_delegation_verification_anchor_key_rotation_chain(
         cls, certificates, *, trusted_initial_key_id, trusted_keys,
     ):
