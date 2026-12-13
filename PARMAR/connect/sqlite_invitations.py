@@ -5774,6 +5774,258 @@ class SQLiteInvitationRegistry(InvitationRegistry):
             "recovery_authority_key_id":payload["recovery_authority_key_id"],
             "effective_sequence":payload["effective_sequence"],"reason_code":payload["reason_code"]}
 
+    @staticmethod
+    def _canonical_anchor_revocation_history_payload(value):
+        return json.dumps(value, sort_keys=True, separators=(",", ":"),
+                          ensure_ascii=True, allow_nan=False).encode("ascii")
+
+    def retain_consent_recovery_authority_delegation_verification_anchor_key_revocation(
+        self, certificate, *, recovery_authority_key, replacement_key,
+        expected_revoked_key_id, expected_replacement_key_id,
+        expected_recovery_authority_key_id, minimum_effective_sequence=None,
+    ):
+        """Verify and retain offline anchor revocation evidence in a local hash chain."""
+        verified = self.verify_consent_recovery_authority_delegation_verification_anchor_key_revocation(
+            certificate, recovery_authority_key=recovery_authority_key,
+            replacement_key=replacement_key,
+            expected_revoked_key_id=expected_revoked_key_id,
+            expected_replacement_key_id=expected_replacement_key_id,
+            expected_recovery_authority_key_id=expected_recovery_authority_key_id,
+            minimum_effective_sequence=minimum_effective_sequence,
+        )
+        canonical = self._canonical_anchor_revocation_history_payload(certificate)
+        digest = hashlib.sha256(canonical).hexdigest()
+        with self._connect() as db:
+            db.execute("""CREATE TABLE IF NOT EXISTS connect_anchor_key_revocation_history (
+                event_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                certificate_sha256 TEXT NOT NULL UNIQUE,
+                revoked_key_id TEXT NOT NULL UNIQUE,
+                replacement_key_id TEXT NOT NULL UNIQUE,
+                recovery_authority_key_id TEXT NOT NULL,
+                effective_sequence INTEGER NOT NULL CHECK(effective_sequence > 0),
+                certificate_json TEXT NOT NULL,
+                retained_at TEXT NOT NULL,
+                previous_hash TEXT NOT NULL,
+                event_hash TEXT NOT NULL UNIQUE
+            )""")
+            existing = db.execute(
+                "SELECT certificate_json FROM connect_anchor_key_revocation_history WHERE certificate_sha256=?",
+                (digest,),
+            ).fetchone()
+            if existing:
+                if existing["certificate_json"] != canonical.decode("ascii"):
+                    raise ValueError("CONNECT anchor revocation digest collision detected.")
+                return {"verified": True, "idempotent": True, "certificate_sha256": digest}
+            conflict = db.execute(
+                "SELECT certificate_sha256 FROM connect_anchor_key_revocation_history "
+                "WHERE revoked_key_id=? OR replacement_key_id=?",
+                (verified["revoked_key_id"], verified["replacement_key_id"]),
+            ).fetchone()
+            if conflict:
+                raise ValueError("CONNECT duplicate revoked or replacement key identity detected.")
+            previous = db.execute(
+                "SELECT event_hash FROM connect_anchor_key_revocation_history ORDER BY event_id DESC LIMIT 1"
+            ).fetchone()
+            previous_hash = previous["event_hash"] if previous else "0" * 64
+            prior = db.execute(
+                "SELECT effective_sequence FROM connect_anchor_key_revocation_history "
+                "WHERE recovery_authority_key_id=? ORDER BY event_id DESC LIMIT 1",
+                (verified["recovery_authority_key_id"],),
+            ).fetchone()
+            if prior and verified["effective_sequence"] <= prior["effective_sequence"]:
+                raise ValueError("CONNECT anchor revocation sequence rollback or replay detected.")
+            retained_at = datetime.now(timezone.utc).isoformat()
+            event = {
+                "certificate_sha256": digest, "revoked_key_id": verified["revoked_key_id"],
+                "replacement_key_id": verified["replacement_key_id"],
+                "recovery_authority_key_id": verified["recovery_authority_key_id"],
+                "effective_sequence": verified["effective_sequence"],
+                "retained_at": retained_at, "previous_hash": previous_hash,
+            }
+            event_hash = hashlib.sha256(self._canonical_anchor_revocation_history_payload(event)).hexdigest()
+            db.execute("""INSERT INTO connect_anchor_key_revocation_history
+                (certificate_sha256, revoked_key_id, replacement_key_id,
+                 recovery_authority_key_id, effective_sequence, certificate_json,
+                 retained_at, previous_hash, event_hash)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (digest, verified["revoked_key_id"], verified["replacement_key_id"],
+                 verified["recovery_authority_key_id"], verified["effective_sequence"],
+                 canonical.decode("ascii"), retained_at, previous_hash, event_hash))
+        return {"verified": True, "idempotent": False, "certificate_sha256": digest,
+                "event_hash": event_hash}
+
+    def verify_consent_recovery_authority_delegation_verification_anchor_key_revocation_history(
+        self, *, recovery_authority_keys, replacement_keys,
+    ):
+        """Verify signatures, unique identities, monotonic authority sequences and the local event chain."""
+        with self._connect() as db:
+            db.execute("""CREATE TABLE IF NOT EXISTS connect_anchor_key_revocation_history (
+                event_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                certificate_sha256 TEXT NOT NULL UNIQUE,
+                revoked_key_id TEXT NOT NULL UNIQUE,
+                replacement_key_id TEXT NOT NULL UNIQUE,
+                recovery_authority_key_id TEXT NOT NULL,
+                effective_sequence INTEGER NOT NULL CHECK(effective_sequence > 0),
+                certificate_json TEXT NOT NULL,
+                retained_at TEXT NOT NULL,
+                previous_hash TEXT NOT NULL,
+                event_hash TEXT NOT NULL UNIQUE
+            )""")
+            rows = db.execute("SELECT * FROM connect_anchor_key_revocation_history ORDER BY event_id").fetchall()
+        previous_hash = "0" * 64
+        seen_revoked, seen_replacements, last_sequence = set(), set(), {}
+        for row in rows:
+            cert = json.loads(row["certificate_json"])
+            authority_id = cert.get("recovery_authority_key_id")
+            revoked_id, replacement_id = cert.get("revoked_key_id"), cert.get("replacement_key_id")
+            authority_key = recovery_authority_keys.get(authority_id)
+            replacement_key = replacement_keys.get(replacement_id)
+            self.verify_consent_recovery_authority_delegation_verification_anchor_key_revocation(
+                cert, recovery_authority_key=authority_key, replacement_key=replacement_key,
+                expected_revoked_key_id=revoked_id, expected_replacement_key_id=replacement_id,
+                expected_recovery_authority_key_id=authority_id,
+            )
+            if revoked_id in seen_revoked or replacement_id in seen_replacements:
+                raise ValueError("CONNECT anchor revocation history contains duplicate key identities.")
+            if authority_id in last_sequence and cert["effective_sequence"] <= last_sequence[authority_id]:
+                raise ValueError("CONNECT anchor revocation history sequence rollback detected.")
+            if row["previous_hash"] != previous_hash:
+                raise ValueError("CONNECT anchor revocation history chain link mismatch.")
+            event = {
+                "certificate_sha256": row["certificate_sha256"], "revoked_key_id": revoked_id,
+                "replacement_key_id": replacement_id, "recovery_authority_key_id": authority_id,
+                "effective_sequence": cert["effective_sequence"], "retained_at": row["retained_at"],
+                "previous_hash": previous_hash,
+            }
+            digest = hashlib.sha256(self._canonical_anchor_revocation_history_payload(cert)).hexdigest()
+            event_hash = hashlib.sha256(self._canonical_anchor_revocation_history_payload(event)).hexdigest()
+            if (digest != row["certificate_sha256"] or row["effective_sequence"] != cert["effective_sequence"]
+                or event_hash != row["event_hash"]):
+                raise ValueError("CONNECT anchor revocation history evidence or event digest mismatch.")
+            seen_revoked.add(revoked_id)
+            seen_replacements.add(replacement_id)
+            last_sequence[authority_id] = cert["effective_sequence"]
+            previous_hash = event_hash
+        return {"verified": True, "revocation_count": len(rows), "head_hash": previous_hash}
+
+    def list_consent_recovery_authority_delegation_verification_anchor_key_revocations(
+        self, *, limit=100, recovery_authority_keys, replacement_keys,
+    ):
+        if type(limit) is not int or not 1 <= limit <= 500:
+            raise ValueError("CONNECT anchor revocation history limit must be between 1 and 500.")
+        self.verify_consent_recovery_authority_delegation_verification_anchor_key_revocation_history(
+            recovery_authority_keys=recovery_authority_keys, replacement_keys=replacement_keys)
+        with self._connect() as db:
+            rows = db.execute("""SELECT certificate_sha256, revoked_key_id, replacement_key_id,
+                recovery_authority_key_id, effective_sequence, retained_at, previous_hash, event_hash
+                FROM connect_anchor_key_revocation_history ORDER BY event_id DESC LIMIT ?""",
+                (limit,)).fetchall()
+        return [dict(row) for row in rows]
+
+    def export_consent_recovery_authority_delegation_verification_anchor_key_revocations(
+        self, *, recovery_authority_keys, replacement_keys, package_key, package_key_id,
+    ):
+        if not isinstance(package_key, bytes) or len(package_key) < 32:
+            raise ValueError("CONNECT revocation export package key must be at least 32 bytes.")
+        safe_key_id = self._backup_key_id(package_key_id)
+        verified = self.verify_consent_recovery_authority_delegation_verification_anchor_key_revocation_history(
+            recovery_authority_keys=recovery_authority_keys, replacement_keys=replacement_keys)
+        with self._connect() as db:
+            rows = db.execute("SELECT * FROM connect_anchor_key_revocation_history ORDER BY event_id").fetchall()
+        records = [{"certificate": json.loads(row["certificate_json"]),
+                    "certificate_sha256": row["certificate_sha256"],
+                    "retained_at": row["retained_at"], "previous_hash": row["previous_hash"],
+                    "event_hash": row["event_hash"]} for row in rows]
+        payload = {"format": "parmar-connect-anchor-revocation-history-export-v1",
+                   "revocation_count": len(records), "head_hash": verified["head_hash"],
+                   "revocations": records, "package_key_id": safe_key_id}
+        canonical = self._canonical_anchor_revocation_history_payload(payload)
+        digest = hashlib.sha256(canonical).hexdigest()
+        signature = hmac.new(package_key, b"PARMAR-CONNECT-ANCHOR-REVOCATION-EXPORT\0" + canonical,
+                             hashlib.sha256).hexdigest()
+        return {**payload, "package_sha256": digest, "package_signature": signature}
+
+    @classmethod
+    def verify_consent_recovery_authority_delegation_verification_anchor_key_revocation_export(
+        cls, package, *, recovery_authority_keys, replacement_keys, package_key,
+        expected_package_key_id,
+    ):
+        required = {"format", "revocation_count", "head_hash", "revocations",
+                    "package_key_id", "package_sha256", "package_signature"}
+        if not isinstance(package, dict) or set(package) != required:
+            raise ValueError("CONNECT anchor revocation export envelope shape is invalid.")
+        payload = {key: package[key] for key in required - {"package_sha256", "package_signature"}}
+        if (payload["format"] != "parmar-connect-anchor-revocation-history-export-v1"
+            or payload["package_key_id"] != cls._backup_key_id(expected_package_key_id)
+            or type(payload["revocation_count"]) is not int
+            or not isinstance(payload["revocations"], list)
+            or payload["revocation_count"] != len(payload["revocations"])
+            or not isinstance(package["package_sha256"], str)
+            or not isinstance(package["package_signature"], str)
+            or not isinstance(package_key, bytes) or len(package_key) < 32):
+            raise ValueError("CONNECT anchor revocation export metadata or trust key is invalid.")
+        canonical = cls._canonical_anchor_revocation_history_payload(payload)
+        digest = hashlib.sha256(canonical).hexdigest()
+        signature = hmac.new(package_key, b"PARMAR-CONNECT-ANCHOR-REVOCATION-EXPORT\0" + canonical,
+                             hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(digest, package["package_sha256"]) or not hmac.compare_digest(
+            signature, package["package_signature"]):
+            raise ValueError("CONNECT anchor revocation export digest or signature is invalid.")
+        previous_hash = "0" * 64
+        seen_revoked, seen_replacements, last_sequence = set(), set(), {}
+        for item in payload["revocations"]:
+            if not isinstance(item, dict) or set(item) != {
+                "certificate", "certificate_sha256", "retained_at", "previous_hash", "event_hash"
+            }:
+                raise ValueError("CONNECT anchor revocation export record shape is invalid.")
+            cert = item["certificate"]
+            revoked_id, replacement_id, authority_id = (
+                cert.get("revoked_key_id"), cert.get("replacement_key_id"),
+                cert.get("recovery_authority_key_id"))
+            cls.verify_consent_recovery_authority_delegation_verification_anchor_key_revocation(
+                cert, recovery_authority_key=recovery_authority_keys.get(authority_id),
+                replacement_key=replacement_keys.get(replacement_id),
+                expected_revoked_key_id=revoked_id, expected_replacement_key_id=replacement_id,
+                expected_recovery_authority_key_id=authority_id)
+            if revoked_id in seen_revoked or replacement_id in seen_replacements:
+                raise ValueError("CONNECT anchor revocation export duplicate key identity detected.")
+            if authority_id in last_sequence and cert["effective_sequence"] <= last_sequence[authority_id]:
+                raise ValueError("CONNECT anchor revocation export sequence rollback detected.")
+            if item["previous_hash"] != previous_hash:
+                raise ValueError("CONNECT anchor revocation export chain link mismatch.")
+            cert_digest = hashlib.sha256(cls._canonical_anchor_revocation_history_payload(cert)).hexdigest()
+            event = {"certificate_sha256": cert_digest, "revoked_key_id": revoked_id,
+                     "replacement_key_id": replacement_id, "recovery_authority_key_id": authority_id,
+                     "effective_sequence": cert["effective_sequence"], "retained_at": item["retained_at"],
+                     "previous_hash": previous_hash}
+            event_hash = hashlib.sha256(cls._canonical_anchor_revocation_history_payload(event)).hexdigest()
+            if cert_digest != item["certificate_sha256"] or event_hash != item["event_hash"]:
+                raise ValueError("CONNECT anchor revocation export event evidence mismatch.")
+            seen_revoked.add(revoked_id)
+            seen_replacements.add(replacement_id)
+            last_sequence[authority_id] = cert["effective_sequence"]
+            previous_hash = event_hash
+        if previous_hash != payload["head_hash"]:
+            raise ValueError("CONNECT anchor revocation export head hash mismatch.")
+        return {"verified": True, "revocation_count": len(payload["revocations"]), "head_hash": previous_hash}
+
+    @classmethod
+    def verify_consent_recovery_authority_delegation_verification_anchor_key_revocation_export_progression(
+        cls, trusted_package, candidate_package, **trust,
+    ):
+        trusted = cls.verify_consent_recovery_authority_delegation_verification_anchor_key_revocation_export(
+            trusted_package, **trust)
+        candidate = cls.verify_consent_recovery_authority_delegation_verification_anchor_key_revocation_export(
+            candidate_package, **trust)
+        old, new = trusted_package["revocations"], candidate_package["revocations"]
+        if len(new) < len(old):
+            raise ValueError("CONNECT anchor revocation export rollback detected.")
+        for index, record in enumerate(old):
+            if record != new[index]:
+                raise ValueError("CONNECT anchor revocation export trusted prefix fork detected.")
+        return {"verified": True, "trusted_count": trusted["revocation_count"],
+                "candidate_count": candidate["revocation_count"], "rollback": False}
+
     @classmethod
     def sign_consent_recovery_authority_delegation_verification_anchor_key_rotation(
         cls, *, old_key_id, new_key_id, activation_sequence, issued_at, old_key, new_key,
