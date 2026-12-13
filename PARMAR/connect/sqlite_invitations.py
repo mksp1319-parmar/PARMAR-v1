@@ -6147,8 +6147,24 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                 "revocation_count": len(verified_revocations)}
 
     @staticmethod
+    def _anchor_trust_policy_descriptor():
+        return {
+            "policy_id": "parmar-anchor-trust-strict",
+            "version": "1.0.0",
+            "rules": [
+                "require-valid-package-signature",
+                "require-valid-receipt-and-checkpoint-signatures",
+                "require-trusted-rotation-chain",
+                "enforce-rotation-activation-and-cutover",
+                "require-independent-revocation-authority",
+                "reject-revoked-key-at-or-after-effective-sequence",
+                "fail-closed-on-missing-or-invalid-evidence",
+            ],
+        }
+
+    @staticmethod
     def _canonical_anchor_trust_decision_payload(record):
-        fields = {"format", "decision_id", "policy_id", "decision_key_id",
+        fields = {"format", "decision_id", "policy_id", "policy_version", "policy_ruleset_sha256", "decision_key_id",
                   "decision_sequence", "issued_at", "outcome", "reason_code",
                   "receipt_export_sha256", "rotation_evidence_sha256",
                   "revocation_evidence_sha256", "receipt_count",
@@ -6158,14 +6174,14 @@ class SQLiteInvitationRegistry(InvitationRegistry):
         payload = {key: record[key] for key in sorted(fields)}
         if (payload["format"] != "parmar-connect-anchor-trust-decision-v1"
             or any(not isinstance(payload[k], str) or not payload[k] for k in
-                   ("decision_id", "policy_id", "decision_key_id", "issued_at", "outcome", "reason_code"))
+                   ("decision_id", "policy_id", "policy_version", "decision_key_id", "issued_at", "outcome", "reason_code"))
             or payload["outcome"] not in {"allow", "deny"}
             or type(payload["decision_sequence"]) is not int or payload["decision_sequence"] < 1
             or any(type(payload[k]) is not int or payload[k] < 0 for k in
                    ("receipt_count", "rotation_count", "revocation_count"))
             or any(not isinstance(payload[k], str) or len(payload[k]) != 64
                    or any(c not in "0123456789abcdef" for c in payload[k])
-                   for k in ("receipt_export_sha256", "rotation_evidence_sha256", "revocation_evidence_sha256"))):
+                   for k in ("receipt_export_sha256", "rotation_evidence_sha256", "revocation_evidence_sha256", "policy_ruleset_sha256"))):
             raise ValueError("CONNECT anchor trust decision record fields are invalid.")
         signature = record["signature"]
         if not isinstance(signature, str) or len(signature) != 64 or any(c not in "0123456789abcdef" for c in signature):
@@ -6193,7 +6209,7 @@ class SQLiteInvitationRegistry(InvitationRegistry):
     def evaluate_and_retain_consent_recovery_authority_delegation_verification_anchor_trust_decision(
         self, export, *, trusted_initial_key_id, anchor_keys, rotations, revocations,
         recovery_authority_keys, checkpoint_keys, package_key, expected_package_key_id,
-        decision_id, policy_id, decision_key_id, decision_sequence, issued_at, decision_key,
+        decision_id, policy_id, decision_key_id, decision_sequence, issued_at, decision_key, policy_version="1.0.0",
     ):
         """Evaluate portable anchor evidence and retain a signed allow/deny audit record."""
         if not isinstance(decision_key, bytes) or len(decision_key) < 32:
@@ -6201,6 +6217,12 @@ class SQLiteInvitationRegistry(InvitationRegistry):
         safe_decision_id = self._backup_key_id(decision_id)
         safe_policy_id = self._backup_key_id(policy_id)
         safe_decision_key_id = self._backup_key_id(decision_key_id)
+        policy_descriptor = self._anchor_trust_policy_descriptor()
+        if policy_version != policy_descriptor["version"]:
+            raise ValueError("CONNECT anchor trust policy version is unsupported.")
+        policy_ruleset_sha256 = hashlib.sha256(json.dumps(
+            policy_descriptor, sort_keys=True, separators=(",", ":"),
+            ensure_ascii=True, allow_nan=False).encode("ascii")).hexdigest()
         if type(decision_sequence) is not int or decision_sequence < 1 or not isinstance(issued_at, str) or not issued_at:
             raise ValueError("CONNECT anchor trust decision sequence or timestamp is invalid.")
         receipt_digest = hashlib.sha256(json.dumps(export, sort_keys=True, separators=(",", ":"),
@@ -6233,6 +6255,7 @@ class SQLiteInvitationRegistry(InvitationRegistry):
         payload = {
             "format": "parmar-connect-anchor-trust-decision-v1",
             "decision_id": safe_decision_id, "policy_id": safe_policy_id,
+            "policy_version": policy_version, "policy_ruleset_sha256": policy_ruleset_sha256,
             "decision_key_id": safe_decision_key_id, "decision_sequence": decision_sequence,
             "issued_at": issued_at, "outcome": outcome, "reason_code": reason_code,
             "receipt_export_sha256": receipt_digest,
@@ -6353,6 +6376,13 @@ class SQLiteInvitationRegistry(InvitationRegistry):
         key_id = record["decision_key_id"]
         self.verify_consent_recovery_authority_delegation_verification_anchor_trust_decision(
             record, decision_key=decision_keys.get(key_id), expected_decision_key_id=key_id)
+        policy_descriptor = self._anchor_trust_policy_descriptor()
+        current_policy_digest = hashlib.sha256(json.dumps(
+            policy_descriptor, sort_keys=True, separators=(",", ":"),
+            ensure_ascii=True, allow_nan=False).encode("ascii")).hexdigest()
+        if (record.get("policy_version") != policy_descriptor["version"]
+            or record.get("policy_ruleset_sha256") != current_policy_digest):
+            raise ValueError("CONNECT trust decision policy version or ruleset is not supported for replay.")
         evidence = json.loads(row["evidence_json"])
         if (not isinstance(evidence, dict)
             or set(evidence) != {"format", "trusted_initial_key_id", "expected_package_key_id",
