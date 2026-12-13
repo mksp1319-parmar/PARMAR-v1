@@ -489,6 +489,147 @@ def test_consent_revocation_checkpoint_progression_rejects_rollback(registry):
         )
 
 
+def make_consent_anchor_receipt(
+    envelope, *, checkpoint_key, anchor_key=b"consent-anchor-key-material-32-bytes!!",
+    anchor_key_id="consent-anchor", sequence=1, receipt_id="receipt-1", nonce="nonce-1",
+):
+    checkpoint = SQLiteInvitationRegistry.verify_signed_consent_revocation_checkpoint(
+        envelope, key=checkpoint_key, expected_key_id="consent-checkpoint"
+    )
+    envelope_json = __import__("json").dumps(
+        envelope, sort_keys=True, separators=(",", ":"),
+        ensure_ascii=True, allow_nan=False,
+    )
+    payload = {
+        "receipt_id": receipt_id,
+        "nonce": nonce,
+        "anchor_key_id": anchor_key_id,
+        "anchor_sequence": sequence,
+        "checkpoint_sha256": hashlib.sha256(envelope_json.encode("ascii")).hexdigest(),
+        "checkpoint_head_hash": checkpoint["head_hash"],
+        "checkpoint_event_count": checkpoint["event_count"],
+        "issued_at": (NOW + timedelta(seconds=10 + sequence)).isoformat(),
+    }
+    return SQLiteInvitationRegistry.sign_consent_revocation_anchor_receipt(
+        payload, key=anchor_key, key_id=anchor_key_id
+    )
+
+
+def test_consent_checkpoint_outbox_is_durable_and_idempotent(registry):
+    approved = approved_request(registry)
+    registry.revoke_consent(
+        owner_id="owner-1", request_id=approved.request_id,
+        now=NOW + timedelta(seconds=1),
+    )
+    key = b"consent-checkpoint-key-material-32-bytes!!"
+    first = registry.enqueue_consent_revocation_checkpoint(
+        checkpoint_key=key, checkpoint_key_id="consent-checkpoint"
+    )
+    second = registry.enqueue_consent_revocation_checkpoint(
+        checkpoint_key=key, checkpoint_key_id="consent-checkpoint"
+    )
+    assert first["checkpoint_sha256"] == second["checkpoint_sha256"]
+    assert first["status"] == second["status"] == "pending"
+    assert len(registry.list_consent_revocation_checkpoint_outbox()) == 1
+
+
+def test_consent_anchor_receipt_is_verified_and_acknowledged_atomically(registry):
+    approved = approved_request(registry)
+    registry.revoke_consent(
+        owner_id="owner-1", request_id=approved.request_id,
+        now=NOW + timedelta(seconds=1),
+    )
+    checkpoint_key = b"consent-checkpoint-key-material-32-bytes!!"
+    anchor_key = b"consent-anchor-key-material-32-bytes!!"
+    envelope = registry.sign_consent_revocation_checkpoint(
+        key=checkpoint_key, key_id="consent-checkpoint"
+    )
+    queued = registry.enqueue_consent_revocation_checkpoint(
+        checkpoint_key=checkpoint_key, checkpoint_key_id="consent-checkpoint"
+    )
+    receipt = make_consent_anchor_receipt(envelope, checkpoint_key=checkpoint_key)
+    result = registry.record_consent_revocation_anchor_receipt(
+        receipt, receipt_key=anchor_key, expected_anchor_key_id="consent-anchor",
+        checkpoint_key=checkpoint_key, expected_checkpoint_key_id="consent-checkpoint",
+    )
+    assert result["verified"] is True
+    assert result["idempotent"] is False
+    assert registry.verify_consent_revocation_anchor_receipt_history()["receipt_count"] == 1
+    assert registry.list_consent_revocation_checkpoint_outbox(status="acknowledged")[0][
+        "checkpoint_sha256"
+    ] == queued["checkpoint_sha256"]
+    assert registry.list_consent_revocation_anchor_receipts()[0]["receipt_id"] == "receipt-1"
+
+
+def test_consent_anchor_receipt_rejects_forgery_without_acknowledging(registry):
+    approved = approved_request(registry)
+    registry.revoke_consent(
+        owner_id="owner-1", request_id=approved.request_id,
+        now=NOW + timedelta(seconds=1),
+    )
+    checkpoint_key = b"consent-checkpoint-key-material-32-bytes!!"
+    envelope = registry.sign_consent_revocation_checkpoint(
+        key=checkpoint_key, key_id="consent-checkpoint"
+    )
+    registry.enqueue_consent_revocation_checkpoint(
+        checkpoint_key=checkpoint_key, checkpoint_key_id="consent-checkpoint"
+    )
+    receipt = make_consent_anchor_receipt(envelope, checkpoint_key=checkpoint_key)
+    forged = {**receipt, "signature": "0" * 64}
+    with pytest.raises(ValueError, match="signature verification failed"):
+        registry.record_consent_revocation_anchor_receipt(
+            forged, receipt_key=b"consent-anchor-key-material-32-bytes!!",
+            expected_anchor_key_id="consent-anchor", checkpoint_key=checkpoint_key,
+            expected_checkpoint_key_id="consent-checkpoint",
+        )
+    assert len(registry.list_consent_revocation_checkpoint_outbox(status="pending")) == 1
+
+
+def test_consent_anchor_receipt_rejects_sequence_rollback(registry):
+    checkpoint_key = b"consent-checkpoint-key-material-32-bytes!!"
+    anchor_key = b"consent-anchor-key-material-32-bytes!!"
+    first = approved_request(registry)
+    registry.revoke_consent(
+        owner_id="owner-1", request_id=first.request_id,
+        now=NOW + timedelta(seconds=1),
+    )
+    envelope_one = registry.sign_consent_revocation_checkpoint(
+        key=checkpoint_key, key_id="consent-checkpoint"
+    )
+    registry.enqueue_consent_revocation_checkpoint(
+        checkpoint_key=checkpoint_key, checkpoint_key_id="consent-checkpoint"
+    )
+    receipt_one = make_consent_anchor_receipt(
+        envelope_one, checkpoint_key=checkpoint_key, sequence=2,
+        receipt_id="receipt-2", nonce="nonce-2",
+    )
+    registry.record_consent_revocation_anchor_receipt(
+        receipt_one, receipt_key=anchor_key, expected_anchor_key_id="consent-anchor",
+        checkpoint_key=checkpoint_key, expected_checkpoint_key_id="consent-checkpoint",
+    )
+    second = approved_request(registry)
+    registry.revoke_consent(
+        owner_id="owner-1", request_id=second.request_id,
+        now=NOW + timedelta(seconds=2),
+    )
+    envelope_two = registry.sign_consent_revocation_checkpoint(
+        key=checkpoint_key, key_id="consent-checkpoint"
+    )
+    registry.enqueue_consent_revocation_checkpoint(
+        checkpoint_key=checkpoint_key, checkpoint_key_id="consent-checkpoint"
+    )
+    receipt_two = make_consent_anchor_receipt(
+        envelope_two, checkpoint_key=checkpoint_key, sequence=1,
+        receipt_id="receipt-1", nonce="nonce-1",
+    )
+    with pytest.raises(ValueError, match="sequence rollback"):
+        registry.record_consent_revocation_anchor_receipt(
+            receipt_two, receipt_key=anchor_key, expected_anchor_key_id="consent-anchor",
+            checkpoint_key=checkpoint_key, expected_checkpoint_key_id="consent-checkpoint",
+        )
+    assert registry.verify_consent_revocation_anchor_receipt_history()["receipt_count"] == 1
+
+
 def test_malformed_unicode_secrets_fail_closed_without_encoding_errors(registry, endpoint):
     bad_code = endpoint.handle(code_form("秘密"), now=NOW)
     assert bad_code.status_code == 400
