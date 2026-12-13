@@ -2266,3 +2266,88 @@ def test_connect_137_anchor_key_revocation_uses_independent_recovery_authority(t
             recovery_authority_key_id="offline-recovery-authority",effective_sequence=41,
             issued_at="2026-12-14T00:00:00+00:00",reason_code="unknown",
             recovery_authority_key=recovery_key,replacement_key=replacement_key)
+
+
+def test_connect_138_anchor_revocation_history_export_and_progression(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "connect-138.db")
+    authority = b"connect-138-recovery-authority-key-0001"
+    replacement_one = b"connect-138-replacement-anchor-key-0001"
+    replacement_two = b"connect-138-replacement-anchor-key-0002"
+
+    def certificate(revoked, replacement, sequence):
+        return SQLiteInvitationRegistry.sign_consent_recovery_authority_delegation_verification_anchor_key_revocation(
+            revoked_key_id=revoked, replacement_key_id=replacement,
+            recovery_authority_key_id="offline-recovery-root",
+            effective_sequence=sequence, issued_at=f"2026-12-14T00:00:{sequence:02d}+00:00",
+            reason_code="confirmed_compromise", recovery_authority_key=authority,
+            replacement_key=replacement_one if replacement == "anchor-replacement-1" else replacement_two)
+
+    first = certificate("anchor-compromised-1", "anchor-replacement-1", 10)
+    second = certificate("anchor-compromised-2", "anchor-replacement-2", 20)
+    trust_authorities = {"offline-recovery-root": authority}
+    trust_replacements = {"anchor-replacement-1": replacement_one,
+                          "anchor-replacement-2": replacement_two}
+    kwargs = {"recovery_authority_keys": trust_authorities,
+              "replacement_keys": trust_replacements}
+
+    retained = registry.retain_consent_recovery_authority_delegation_verification_anchor_key_revocation(
+        first, recovery_authority_key=authority, replacement_key=replacement_one,
+        expected_revoked_key_id="anchor-compromised-1",
+        expected_replacement_key_id="anchor-replacement-1",
+        expected_recovery_authority_key_id="offline-recovery-root")
+    assert retained["verified"] is True and retained["idempotent"] is False
+    duplicate = registry.retain_consent_recovery_authority_delegation_verification_anchor_key_revocation(
+        first, recovery_authority_key=authority, replacement_key=replacement_one,
+        expected_revoked_key_id="anchor-compromised-1",
+        expected_replacement_key_id="anchor-replacement-1",
+        expected_recovery_authority_key_id="offline-recovery-root")
+    assert duplicate["idempotent"] is True
+
+    registry.retain_consent_recovery_authority_delegation_verification_anchor_key_revocation(
+        second, recovery_authority_key=authority, replacement_key=replacement_two,
+        expected_revoked_key_id="anchor-compromised-2",
+        expected_replacement_key_id="anchor-replacement-2",
+        expected_recovery_authority_key_id="offline-recovery-root")
+    assert registry.verify_consent_recovery_authority_delegation_verification_anchor_key_revocation_history(
+        **kwargs)["revocation_count"] == 2
+    assert len(registry.list_consent_recovery_authority_delegation_verification_anchor_key_revocations(
+        limit=10, **kwargs)) == 2
+
+    package_key = b"connect-138-portable-package-signing-key-0001"
+    trust = {**kwargs, "package_key": package_key,
+             "expected_package_key_id": "offline-package-key"}
+    full = registry.export_consent_recovery_authority_delegation_verification_anchor_key_revocations(
+        **kwargs, package_key=package_key, package_key_id="offline-package-key")
+    assert SQLiteInvitationRegistry.verify_consent_recovery_authority_delegation_verification_anchor_key_revocation_export(
+        full, **trust)["revocation_count"] == 2
+
+    prefix_registry = SQLiteInvitationRegistry(tmp_path / "connect-138-prefix.db")
+    prefix_registry.retain_consent_recovery_authority_delegation_verification_anchor_key_revocation(
+        first, recovery_authority_key=authority, replacement_key=replacement_one,
+        expected_revoked_key_id="anchor-compromised-1",
+        expected_replacement_key_id="anchor-replacement-1",
+        expected_recovery_authority_key_id="offline-recovery-root")
+    prefix = prefix_registry.export_consent_recovery_authority_delegation_verification_anchor_key_revocations(
+        **kwargs, package_key=package_key, package_key_id="offline-package-key")
+    progression = SQLiteInvitationRegistry.verify_consent_recovery_authority_delegation_verification_anchor_key_revocation_export_progression(
+        prefix, full, **trust)
+    assert progression["verified"] is True
+    assert progression["candidate_count"] == 2
+
+    tampered = dict(full)
+    tampered["head_hash"] = "f" * 64
+    with pytest.raises(ValueError, match="digest or signature"):
+        SQLiteInvitationRegistry.verify_consent_recovery_authority_delegation_verification_anchor_key_revocation_export(
+            tampered, **trust)
+
+    missing_key = dict(kwargs)
+    missing_key["replacement_keys"] = {"anchor-replacement-1": replacement_one}
+    with pytest.raises(ValueError):
+        SQLiteInvitationRegistry.verify_consent_recovery_authority_delegation_verification_anchor_key_revocation_export(
+            full, **{**missing_key, "package_key": package_key,
+                     "expected_package_key_id": "offline-package-key"})
+
+    rollback = dict(prefix)
+    with pytest.raises(ValueError, match="rollback"):
+        SQLiteInvitationRegistry.verify_consent_recovery_authority_delegation_verification_anchor_key_revocation_export_progression(
+            full, rollback, **trust)
