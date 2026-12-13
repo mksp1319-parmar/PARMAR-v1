@@ -1063,3 +1063,157 @@ def test_consent_receipt_export_recovery_requires_matching_revocation_and_replac
         SQLiteInvitationRegistry.verify_consent_revocation_anchor_receipt_export_with_recovery_history(
             package, **trust
         )
+
+
+def test_consent_receipt_recovery_rejects_revocation_before_key_becomes_active(registry):
+    keys = _consent_receipt_export_fixture(registry, suffix="inactive-revoke")
+    package = registry.export_consent_revocation_anchor_receipts(
+        receipt_keys=keys["receipt_keys"], checkpoint_keys=keys["checkpoint_keys"],
+        package_key=keys["package_key"], package_key_id=keys["package_key_id"],
+    )
+    authority = b"a" * 32
+    replacement = b"b" * 32
+    revocation = SQLiteInvitationRegistry.create_recovery_delivery_anchor_key_revocation(
+        anchor_id="consent-anchor", revoked_key_id="never-active-key",
+        effective_sequence=2, issued_at="2026-12-13T00:05:00+00:00",
+        reason_code="compromised", authority_key_id="authority-1",
+        recovery_authority_key=authority,
+    )
+    recovery = SQLiteInvitationRegistry.create_recovery_delivery_anchor_key_recovery(
+        anchor_id="consent-anchor", revoked_key_id="never-active-key",
+        replacement_key_id="replacement-1", effective_sequence=2,
+        issued_at="2026-12-13T00:05:00+00:00", reason_code="compromised",
+        authority_key_id="authority-1", recovery_authority_key=authority,
+        replacement_key=replacement,
+    )
+    with pytest.raises(ValueError, match="currently active"):
+        SQLiteInvitationRegistry.verify_consent_revocation_anchor_receipt_export_with_recovery_history(
+            package, anchor_id="consent-anchor", initial_key_id="independent-anchor-key",
+            initial_key=keys["receipt_keys"]["independent-anchor-key"], rotations=[],
+            revocations=[{"certificate": revocation, "authority_key": authority}],
+            recoveries=[{"certificate": recovery, "authority_key": authority,
+                         "replacement_key": replacement}],
+            recovery_authority_keys={"authority-1": authority},
+            checkpoint_keys=keys["checkpoint_keys"], package_key=keys["package_key"],
+            expected_package_key_id=keys["package_key_id"],
+        )
+
+
+def test_consent_receipt_recovery_rejects_duplicate_revocation_and_untrusted_authority(registry):
+    keys = _consent_receipt_export_fixture(registry, suffix="duplicate-revoke")
+    package = registry.export_consent_revocation_anchor_receipts(
+        receipt_keys=keys["receipt_keys"], checkpoint_keys=keys["checkpoint_keys"],
+        package_key=keys["package_key"], package_key_id=keys["package_key_id"],
+    )
+    authority = b"a" * 32
+    replacement = b"b" * 32
+    revocation = SQLiteInvitationRegistry.create_recovery_delivery_anchor_key_revocation(
+        anchor_id="consent-anchor", revoked_key_id="independent-anchor-key",
+        effective_sequence=2, issued_at="2026-12-13T00:05:00+00:00",
+        reason_code="compromised", authority_key_id="authority-1",
+        recovery_authority_key=authority,
+    )
+    recovery = SQLiteInvitationRegistry.create_recovery_delivery_anchor_key_recovery(
+        anchor_id="consent-anchor", revoked_key_id="independent-anchor-key",
+        replacement_key_id="replacement-1", effective_sequence=2,
+        issued_at="2026-12-13T00:05:00+00:00", reason_code="compromised",
+        authority_key_id="authority-1", recovery_authority_key=authority,
+        replacement_key=replacement,
+    )
+    args = {
+        "anchor_id": "consent-anchor", "initial_key_id": "independent-anchor-key",
+        "initial_key": keys["receipt_keys"]["independent-anchor-key"], "rotations": [],
+        "recoveries": [{"certificate": recovery, "authority_key": authority,
+                        "replacement_key": replacement}],
+        "recovery_authority_keys": {"authority-1": authority},
+        "checkpoint_keys": keys["checkpoint_keys"], "package_key": keys["package_key"],
+        "expected_package_key_id": keys["package_key_id"],
+    }
+    duplicate = {"certificate": revocation, "authority_key": authority}
+    with pytest.raises(ValueError, match="duplicate"):
+        SQLiteInvitationRegistry.verify_consent_revocation_anchor_receipt_export_with_recovery_history(
+            package, revocations=[duplicate, duplicate], **args
+        )
+    with pytest.raises(ValueError, match="not independently trusted"):
+        SQLiteInvitationRegistry.verify_consent_revocation_anchor_receipt_export_with_recovery_history(
+            package, revocations=[duplicate], **{**args, "recovery_authority_keys": {"authority-1": b"c" * 32}}
+        )
+
+
+def test_consent_receipt_recovery_rejects_wrong_replacement_proof(registry):
+    keys = _consent_receipt_export_fixture(registry, suffix="wrong-replacement")
+    package = registry.export_consent_revocation_anchor_receipts(
+        receipt_keys=keys["receipt_keys"], checkpoint_keys=keys["checkpoint_keys"],
+        package_key=keys["package_key"], package_key_id=keys["package_key_id"],
+    )
+    authority = b"a" * 32
+    replacement = b"b" * 32
+    revocation = SQLiteInvitationRegistry.create_recovery_delivery_anchor_key_revocation(
+        anchor_id="consent-anchor", revoked_key_id="independent-anchor-key",
+        effective_sequence=2, issued_at="2026-12-13T00:05:00+00:00",
+        reason_code="compromised", authority_key_id="authority-1",
+        recovery_authority_key=authority,
+    )
+    recovery = SQLiteInvitationRegistry.create_recovery_delivery_anchor_key_recovery(
+        anchor_id="consent-anchor", revoked_key_id="independent-anchor-key",
+        replacement_key_id="replacement-1", effective_sequence=2,
+        issued_at="2026-12-13T00:05:00+00:00", reason_code="compromised",
+        authority_key_id="authority-1", recovery_authority_key=authority,
+        replacement_key=replacement,
+    )
+    with pytest.raises(ValueError, match="proof-of-possession"):
+        SQLiteInvitationRegistry.verify_consent_revocation_anchor_receipt_export_with_recovery_history(
+            package, anchor_id="consent-anchor", initial_key_id="independent-anchor-key",
+            initial_key=keys["receipt_keys"]["independent-anchor-key"], rotations=[],
+            revocations=[{"certificate": revocation, "authority_key": authority}],
+            recoveries=[{"certificate": recovery, "authority_key": authority,
+                         "replacement_key": b"x" * 32}],
+            recovery_authority_keys={"authority-1": authority},
+            checkpoint_keys=keys["checkpoint_keys"], package_key=keys["package_key"],
+            expected_package_key_id=keys["package_key_id"],
+        )
+
+
+def test_consent_receipt_recovery_accepts_sequential_rotation_then_recovery(registry):
+    keys = _consent_receipt_export_fixture(registry, suffix="rotation-recovery")
+    package = registry.export_consent_revocation_anchor_receipts(
+        receipt_keys=keys["receipt_keys"], checkpoint_keys=keys["checkpoint_keys"],
+        package_key=keys["package_key"], package_key_id=keys["package_key_id"],
+    )
+    first_key = keys["receipt_keys"]["independent-anchor-key"]
+    intermediate_key = b"m" * 32
+    replacement_key = b"n" * 32
+    authority = b"o" * 32
+    rotation = SQLiteInvitationRegistry.create_recovery_delivery_anchor_key_rotation(
+        anchor_id="consent-anchor", old_key_id="independent-anchor-key",
+        new_key_id="intermediate-key", effective_sequence=2,
+        issued_at="2026-12-13T00:05:00+00:00",
+        old_key=first_key, new_key=intermediate_key,
+    )
+    revocation = SQLiteInvitationRegistry.create_recovery_delivery_anchor_key_revocation(
+        anchor_id="consent-anchor", revoked_key_id="intermediate-key",
+        effective_sequence=3, issued_at="2026-12-13T00:06:00+00:00",
+        reason_code="compromised", authority_key_id="authority-1",
+        recovery_authority_key=authority,
+    )
+    recovery = SQLiteInvitationRegistry.create_recovery_delivery_anchor_key_recovery(
+        anchor_id="consent-anchor", revoked_key_id="intermediate-key",
+        replacement_key_id="recovered-key", effective_sequence=3,
+        issued_at="2026-12-13T00:06:00+00:00", reason_code="compromised",
+        authority_key_id="authority-1", recovery_authority_key=authority,
+        replacement_key=replacement_key,
+    )
+    result = SQLiteInvitationRegistry.verify_consent_revocation_anchor_receipt_export_with_recovery_history(
+        package, anchor_id="consent-anchor", initial_key_id="independent-anchor-key",
+        initial_key=first_key,
+        rotations=[{"rotation": rotation, "old_key": first_key, "new_key": intermediate_key}],
+        revocations=[{"certificate": revocation, "authority_key": authority}],
+        recoveries=[{"certificate": recovery, "authority_key": authority,
+                     "replacement_key": replacement_key}],
+        recovery_authority_keys={"authority-1": authority},
+        checkpoint_keys=keys["checkpoint_keys"], package_key=keys["package_key"],
+        expected_package_key_id=keys["package_key_id"],
+    )
+    assert result["verified"] is True
+    assert result["verified_rotation_count"] == 1
+    assert result["verified_recovery_count"] == 1
