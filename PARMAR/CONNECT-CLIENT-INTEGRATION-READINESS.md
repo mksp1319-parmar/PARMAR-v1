@@ -22,7 +22,7 @@ The accurate state is **opt-in external redemption capability with host wiring a
 - The response creates a pending owner-inbox request. It explicitly reports `notification_delivery: not_configured`; no push notification is claimed.
 - HTTPS host passes its TLS socket as a separate connection context. It does not pass owner browser-session context to redemption.
 - Regression tests cover successful adapter redemption, owner inbox visibility, missing configuration, untrusted identity, malformed/duplicate JSON fields, wrong content type, replay, scope escalation, issuer path prefixes, and HTTPS-host socket forwarding.
-- Added a real TLS client-certificate integration test using a generated test CA: the server requires a client certificate, verifies the chain, resolves the registered certificate fingerprint, extracts the token from the invitation URL fragment, redeems it, verifies owner approval, and rejects replay. This is test coverage only; no production CA or listener is configured.
+- Added a real TLS client-certificate integration test using a generated test CA: the server requires a client certificate, verifies the chain, resolves the registered certificate fingerprint, extracts the token from the invitation URL fragment, redeems it, verifies owner approval, and rejects replay. Negative host tests reject absent and untrusted certificates; registry unit tests cover unregistered fingerprints. This is test coverage only; no production CA or listener is configured.
 
 ## Verified implementation map
 
@@ -68,10 +68,9 @@ No compatibility is inferred across ChatGPT, Claude, Gemini, or other products. 
 
 ## Next safe implementation order
 
-1. Extend the mTLS integration test to explicitly reject absent, untrusted, and unregistered client certificates.
-2. Compose OAuth authorization + PKCE + token endpoint + MCP read-only calls through the same HTTPS host and test expiry/revocation.
-3. Add client-specific compatibility evidence only after testing a named client/version against its official supported integration mechanism.
-4. Complete independent TLS/CA, OAuth, secret-handling, rate-limit, audit-retention, monitoring, and account-authorization review before any production listener or runtime activation.
+1. Compose OAuth authorization + PKCE + token endpoint + MCP read-only calls through the same HTTPS host and test expiry/revocation.
+2. Add client-specific compatibility evidence only after testing a named client/version against its official supported integration mechanism.
+3. Complete independent TLS/CA, OAuth, secret-handling, rate-limit, audit-retention, monitoring, and account-authorization review before any production listener or runtime activation.
 
 ## Acceptance criteria for a real client connection
 
