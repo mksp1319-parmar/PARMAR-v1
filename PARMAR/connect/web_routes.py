@@ -73,14 +73,16 @@ def handle_connect_get(
     context: object,
     registry: SQLiteInvitationRegistry,
 ) -> bool:
-    if path not in {"/api/connect/requests", "/api/connect/consents"}:
+    if path not in {"/api/connect/requests", "/api/connect/consents", "/api/connect/consent-revocations"}:
         return False
     try:
         owner = _owner_id(context)
         if path == "/api/connect/requests":
             records = registry.pending_for_owner(owner_id=owner)
-        else:
+        elif path == "/api/connect/consents":
             records = registry.approved_for_owner(owner_id=owner)
+        else:
+            records = registry.list_consent_revocation_events(owner_id=owner, limit=100)
     except PermissionError:
         request.send_error(401, "A trusted authenticated account session is required")
         return True
@@ -89,8 +91,10 @@ def handle_connect_get(
         return True
     if path == "/api/connect/requests":
         _send(request, 200, {"requests": [_public_request(item) for item in records]})
-    else:
+    elif path == "/api/connect/consents":
         _send(request, 200, {"consents": [_public_consent(item) for item in records]})
+    else:
+        _send(request, 200, {"revocations": records})
     return True
 
 
