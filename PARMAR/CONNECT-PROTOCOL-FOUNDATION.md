@@ -836,3 +836,12 @@ Added a read-only retention-status evaluator that consumes the CONNECT-144 porta
 
 The evaluator applies only directives issued at or before the requested evaluation instant, preserving the signed ledger order. It reports unclassified, retained, legal-hold, or retention-expired status and explicitly reports that no destructive purge occurred. It does not need access to the originating SQLite database and does not mutate, import, restore, delete, or activate anything. Missing/invalid trust material or malformed timestamps fail closed. Runtime NO-GO and human approval boundaries remain unchanged.
 
+
+
+### CONNECT-146 — Retention-aware Replay with Cross-bound Portable Evidence
+
+Added a read-only replay operation that composes the signed portable decision-history package with the independently signed portable retention-event package. It verifies both package signatures and complete ledgers, requires the requested decision to appear exactly once in the signed decision history, and rejects any retention directive whose target is absent from that signed decision set.
+
+Before replay, the operation compares the local retained decision and evidence snapshot byte-canonically (canonical JSON) with the selected signed portable record. It then replays the trust decision using fresh caller-held trust keys and evaluates retention status at the caller-supplied timezone-qualified instant from the portable retention package. The result reports replay outcome and retention status separately; legal hold or expiry does not silently rewrite the historical decision or grant runtime authority.
+
+This operation is an audit/replay composition only. It does not purge, restore, import, mutate retention history, or activate runtime authorization. HMAC trust remains shared-secret evidence, not asymmetric non-repudiation. Runtime NO-GO and human approval boundaries remain unchanged.
