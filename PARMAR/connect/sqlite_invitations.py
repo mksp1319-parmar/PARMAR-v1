@@ -5703,6 +5703,77 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                 raise ValueError("CONNECT anchor key rotation proof encoding is invalid.")
         return payload
 
+    @staticmethod
+    def _canonical_delegation_verification_anchor_key_revocation_payload(certificate):
+        fields={"format","revoked_key_id","replacement_key_id","recovery_authority_key_id",
+            "effective_sequence","issued_at","reason_code"}
+        if not isinstance(certificate,dict) or set(certificate)!=(fields|{"recovery_signature","replacement_key_proof"}):
+            raise ValueError("CONNECT anchor key revocation certificate shape is invalid.")
+        payload={key:certificate[key] for key in sorted(fields)}
+        if (payload["format"]!="parmar-connect-anchor-key-revocation-v1"
+            or any(not isinstance(payload[k],str) or not payload[k] for k in
+                ("revoked_key_id","replacement_key_id","recovery_authority_key_id","issued_at","reason_code"))
+            or payload["revoked_key_id"]==payload["replacement_key_id"]
+            or type(payload["effective_sequence"]) is not int or payload["effective_sequence"]<1
+            or payload["reason_code"] not in {"suspected_compromise","confirmed_compromise","lost_key","retired"}):
+            raise ValueError("CONNECT anchor key revocation certificate fields are invalid.")
+        for name in ("recovery_signature","replacement_key_proof"):
+            value=certificate[name]
+            if not isinstance(value,str) or len(value)!=64 or any(c not in "0123456789abcdef" for c in value):
+                raise ValueError("CONNECT anchor key revocation proof encoding is invalid.")
+        return payload
+
+    @classmethod
+    def sign_consent_recovery_authority_delegation_verification_anchor_key_revocation(
+        cls, *, revoked_key_id, replacement_key_id, recovery_authority_key_id,
+        effective_sequence, issued_at, reason_code, recovery_authority_key, replacement_key,
+    ):
+        """Create offline compromise-recovery evidence without requiring the revoked key."""
+        if (not isinstance(recovery_authority_key,bytes) or len(recovery_authority_key)<32
+            or not isinstance(replacement_key,bytes) or len(replacement_key)<32):
+            raise ValueError("CONNECT anchor revocation requires recovery-authority and replacement keys.")
+        payload={"format":"parmar-connect-anchor-key-revocation-v1",
+            "revoked_key_id":cls._backup_key_id(revoked_key_id),
+            "replacement_key_id":cls._backup_key_id(replacement_key_id),
+            "recovery_authority_key_id":cls._backup_key_id(recovery_authority_key_id),
+            "effective_sequence":effective_sequence,"issued_at":issued_at,"reason_code":reason_code}
+        if (payload["revoked_key_id"]==payload["replacement_key_id"]
+            or type(effective_sequence) is not int or effective_sequence<1
+            or reason_code not in {"suspected_compromise","confirmed_compromise","lost_key","retired"}
+            or not isinstance(issued_at,str) or not issued_at):
+            raise ValueError("CONNECT anchor revocation identity, sequence, reason, or timestamp is invalid.")
+        canonical=json.dumps(payload,sort_keys=True,separators=(",",":"),ensure_ascii=True,allow_nan=False).encode("ascii")
+        return {**payload,
+            "recovery_signature":hmac.new(recovery_authority_key,b"PARMAR-CONNECT-ANCHOR-REVOCATION\0"+canonical,hashlib.sha256).hexdigest(),
+            "replacement_key_proof":hmac.new(replacement_key,b"PARMAR-CONNECT-ANCHOR-REVOCATION-POP\0"+canonical,hashlib.sha256).hexdigest()}
+
+    @classmethod
+    def verify_consent_recovery_authority_delegation_verification_anchor_key_revocation(
+        cls, certificate, *, recovery_authority_key, replacement_key,
+        expected_revoked_key_id, expected_replacement_key_id, expected_recovery_authority_key_id,
+        minimum_effective_sequence=None,
+    ):
+        payload=cls._canonical_delegation_verification_anchor_key_revocation_payload(certificate)
+        if (payload["revoked_key_id"]!=cls._backup_key_id(expected_revoked_key_id)
+            or payload["replacement_key_id"]!=cls._backup_key_id(expected_replacement_key_id)
+            or payload["recovery_authority_key_id"]!=cls._backup_key_id(expected_recovery_authority_key_id)
+            or (minimum_effective_sequence is not None
+                and payload["effective_sequence"]<minimum_effective_sequence)):
+            raise ValueError("CONNECT anchor revocation trust identity or effective sequence is invalid.")
+        if (not isinstance(recovery_authority_key,bytes) or len(recovery_authority_key)<32
+            or not isinstance(replacement_key,bytes) or len(replacement_key)<32):
+            raise ValueError("CONNECT anchor revocation requires both caller-held recovery keys.")
+        canonical=json.dumps(payload,sort_keys=True,separators=(",",":"),ensure_ascii=True,allow_nan=False).encode("ascii")
+        expected_recovery=hmac.new(recovery_authority_key,b"PARMAR-CONNECT-ANCHOR-REVOCATION\0"+canonical,hashlib.sha256).hexdigest()
+        expected_replacement=hmac.new(replacement_key,b"PARMAR-CONNECT-ANCHOR-REVOCATION-POP\0"+canonical,hashlib.sha256).hexdigest()
+        if (not hmac.compare_digest(certificate["recovery_signature"],expected_recovery)
+            or not hmac.compare_digest(certificate["replacement_key_proof"],expected_replacement)):
+            raise ValueError("CONNECT anchor revocation recovery authorization or replacement proof is invalid.")
+        return {"valid":True,"revoked_key_id":payload["revoked_key_id"],
+            "replacement_key_id":payload["replacement_key_id"],
+            "recovery_authority_key_id":payload["recovery_authority_key_id"],
+            "effective_sequence":payload["effective_sequence"],"reason_code":payload["reason_code"]}
+
     @classmethod
     def sign_consent_recovery_authority_delegation_verification_anchor_key_rotation(
         cls, *, old_key_id, new_key_id, activation_sequence, issued_at, old_key, new_key,
