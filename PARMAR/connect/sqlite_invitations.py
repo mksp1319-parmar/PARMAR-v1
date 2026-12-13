@@ -6357,6 +6357,140 @@ class SQLiteInvitationRegistry(InvitationRegistry):
             previous_hash = event_hash
         return {"verified": True, "decision_count": len(rows), "head_hash": previous_hash}
 
+    def export_consent_recovery_authority_delegation_verification_anchor_trust_decision_history(
+        self, *, decision_keys, package_key, package_key_id, limit=500,
+    ):
+        """Export a verified, signed portable snapshot of decisions and their retained evidence."""
+        if type(limit) is not int or not 1 <= limit <= 5000:
+            raise ValueError("CONNECT trust decision export limit is invalid.")
+        history = self.verify_consent_recovery_authority_delegation_verification_anchor_trust_decision_history(
+            decision_keys=decision_keys)
+        if not isinstance(package_key, bytes) or len(package_key) < 32:
+            raise ValueError("CONNECT trust decision export requires a caller-held package key.")
+        safe_package_key_id = self._backup_key_id(package_key_id)
+        with self._connect() as db:
+            rows = db.execute(
+                "SELECT * FROM connect_anchor_trust_decision_records ORDER BY event_id LIMIT ?",
+                (limit,)).fetchall()
+        records = []
+        for row in rows:
+            if not row["evidence_json"]:
+                raise ValueError("CONNECT trust decision history contains a non-portable legacy record.")
+            records.append({
+                "decision": json.loads(row["record_json"]),
+                "evidence": json.loads(row["evidence_json"]),
+                "previous_hash": row["previous_hash"],
+                "event_hash": row["event_hash"],
+            })
+        if len(records) != history["decision_count"]:
+            raise ValueError("CONNECT trust decision export limit would truncate verified history.")
+        payload = {
+            "format": "parmar-connect-anchor-trust-decision-history-export-v1",
+            "package_key_id": safe_package_key_id,
+            "decision_count": len(records),
+            "head_hash": history["head_hash"],
+            "records": records,
+        }
+        canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"),
+                               ensure_ascii=True, allow_nan=False).encode("ascii")
+        return {**payload,
+                "package_sha256": hashlib.sha256(canonical).hexdigest(),
+                "signature": hmac.new(
+                    package_key, b"PARMAR-CONNECT-ANCHOR-TRUST-DECISION-EXPORT\\0" + canonical,
+                    hashlib.sha256).hexdigest()}
+
+    @classmethod
+    def verify_consent_recovery_authority_delegation_verification_anchor_trust_decision_history_export(
+        cls, package, *, decision_keys, package_key, expected_package_key_id,
+    ):
+        if not isinstance(package, dict):
+            raise ValueError("CONNECT trust decision history export is invalid.")
+        fields = {"format", "package_key_id", "decision_count", "head_hash", "records",
+                  "package_sha256", "signature"}
+        if set(package) != fields or package["format"] != "parmar-connect-anchor-trust-decision-history-export-v1":
+            raise ValueError("CONNECT trust decision history export shape is invalid.")
+        payload = {key: package[key] for key in
+                   ("format", "package_key_id", "decision_count", "head_hash", "records")}
+        if (payload["package_key_id"] != cls._backup_key_id(expected_package_key_id)
+            or not isinstance(package_key, bytes) or len(package_key) < 32
+            or type(payload["decision_count"]) is not int or payload["decision_count"] < 0
+            or not isinstance(payload["records"], list)
+            or len(payload["records"]) != payload["decision_count"]):
+            raise ValueError("CONNECT trust decision history export identity or count is invalid.")
+        canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"),
+                               ensure_ascii=True, allow_nan=False).encode("ascii")
+        digest = hashlib.sha256(canonical).hexdigest()
+        signature = hmac.new(package_key,
+            b"PARMAR-CONNECT-ANCHOR-TRUST-DECISION-EXPORT\\0" + canonical,
+            hashlib.sha256).hexdigest()
+        if (not hmac.compare_digest(str(package["package_sha256"]), digest)
+            or not hmac.compare_digest(str(package["signature"]), signature)):
+            raise ValueError("CONNECT trust decision history export package signature or digest is invalid.")
+        previous_hash = "0" * 64
+        last_sequences, seen_ids = {}, set()
+        for item in payload["records"]:
+            if not isinstance(item, dict) or set(item) != {"decision", "evidence", "previous_hash", "event_hash"}:
+                raise ValueError("CONNECT trust decision export record shape is invalid.")
+            record, evidence = item["decision"], item["evidence"]
+            key_id = record.get("decision_key_id") if isinstance(record, dict) else None
+            cls.verify_consent_recovery_authority_delegation_verification_anchor_trust_decision(
+                record, decision_key=decision_keys.get(key_id), expected_decision_key_id=key_id)
+            if (not isinstance(evidence, dict)
+                or set(evidence) != {"format", "trusted_initial_key_id", "expected_package_key_id",
+                                     "export", "rotations", "revocations"}
+                or evidence["format"] != "parmar-connect-anchor-trust-evidence-v1"):
+                raise ValueError("CONNECT portable decision evidence envelope is invalid.")
+            digest_fields = {
+                "receipt_export_sha256": evidence["export"],
+                "rotation_evidence_sha256": evidence["rotations"],
+                "revocation_evidence_sha256": evidence["revocations"],
+            }
+            for field, value in digest_fields.items():
+                value_digest = hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":"),
+                    ensure_ascii=True, allow_nan=False).encode("ascii")).hexdigest()
+                if record[field] != value_digest:
+                    raise ValueError("CONNECT portable decision evidence digest mismatch.")
+            if (record["decision_id"] in seen_ids
+                or record["decision_sequence"] <= last_sequences.get(key_id, 0)
+                or item["previous_hash"] != previous_hash):
+                raise ValueError("CONNECT portable decision identity, sequence, or prefix mismatch.")
+            record_json = json.dumps(record, sort_keys=True, separators=(",", ":"),
+                                     ensure_ascii=True, allow_nan=False)
+            event = {"decision_id": record["decision_id"], "decision_key_id": key_id,
+                     "decision_sequence": record["decision_sequence"],
+                     "record_sha256": hashlib.sha256(record_json.encode("ascii")).hexdigest(),
+                     "previous_hash": previous_hash}
+            event_hash = hashlib.sha256(json.dumps(event, sort_keys=True, separators=(",", ":"),
+                ensure_ascii=True, allow_nan=False).encode("ascii")).hexdigest()
+            if event_hash != item["event_hash"]:
+                raise ValueError("CONNECT portable decision event hash mismatch.")
+            seen_ids.add(record["decision_id"])
+            last_sequences[key_id] = record["decision_sequence"]
+            previous_hash = event_hash
+        if previous_hash != payload["head_hash"]:
+            raise ValueError("CONNECT portable decision history head hash mismatch.")
+        return {"verified": True, "decision_count": len(payload["records"]),
+                "head_hash": previous_hash, "package_sha256": digest}
+
+    @classmethod
+    def verify_consent_recovery_authority_delegation_verification_anchor_trust_decision_history_export_progression(
+        cls, trusted_package, candidate_package, *, decision_keys, package_key,
+        expected_package_key_id,
+    ):
+        trusted = cls.verify_consent_recovery_authority_delegation_verification_anchor_trust_decision_history_export(
+            trusted_package, decision_keys=decision_keys, package_key=package_key,
+            expected_package_key_id=expected_package_key_id)
+        candidate = cls.verify_consent_recovery_authority_delegation_verification_anchor_trust_decision_history_export(
+            candidate_package, decision_keys=decision_keys, package_key=package_key,
+            expected_package_key_id=expected_package_key_id)
+        trusted_records, candidate_records = trusted_package["records"], candidate_package["records"]
+        if candidate["decision_count"] < trusted["decision_count"]:
+            raise ValueError("CONNECT portable decision history rollback detected.")
+        if candidate_records[:len(trusted_records)] != trusted_records:
+            raise ValueError("CONNECT portable decision history trusted-prefix fork detected.")
+        return {"verified": True, "progressed": candidate["decision_count"] > trusted["decision_count"],
+                "decision_count": candidate["decision_count"], "head_hash": candidate["head_hash"]}
+
     def replay_consent_recovery_authority_delegation_verification_anchor_trust_decision(
         self, decision_id, *, decision_keys, trusted_initial_key_id, anchor_keys,
         recovery_authority_keys, checkpoint_keys, package_key,
