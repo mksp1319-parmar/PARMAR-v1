@@ -300,6 +300,15 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                 db.execute("ALTER TABLE connect_recovery_delivery_validation_anchor_receipts ADD COLUMN checkpoint_envelope_json TEXT")
 
     @staticmethod
+    def _backup_key_id(value: str) -> str:
+        """Validate a portable, non-secret CONNECT key identifier."""
+        if (not isinstance(value, str) or not value or len(value) > 128
+            or not value.isascii() or not value[0].isalnum()
+            or any(not (char.isalnum() or char in "._:-") for char in value)):
+            raise ValueError("CONNECT key identifier is invalid.")
+        return value
+
+    @staticmethod
     def _append_backup_key_event(
         db: sqlite3.Connection, event_type: str, key_id: str,
         occurred_at: str, details: dict[str, object] | None = None,
