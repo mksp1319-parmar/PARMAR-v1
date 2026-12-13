@@ -1608,6 +1608,54 @@ class SQLiteInvitationRegistry(InvitationRegistry):
             raise ValueError("CONNECT recovery delivery checkpoint digest mismatch.")
         return True
 
+    def verify_recovery_export_delivery_progression(
+        self,
+        trusted_envelope: dict[str, object],
+        trusted_key: bytes,
+        trusted_key_id: str,
+        candidate_envelope: dict[str, object],
+        candidate_key: bytes,
+        candidate_key_id: str,
+    ) -> dict[str, object]:
+        """Reject rollback/fork against an independently retained signed checkpoint.
+
+        The trusted checkpoint must be retained outside this database. The candidate
+        must represent the current local head and extend the trusted prefix.
+        """
+        trusted = self.verify_signed_recovery_export_delivery_checkpoint(
+            trusted_envelope, trusted_key, trusted_key_id
+        )
+        candidate = self.verify_signed_recovery_export_delivery_checkpoint(
+            candidate_envelope, candidate_key, candidate_key_id
+        )
+        trusted_count = int(trusted["event_count"])
+        candidate_count = int(candidate["event_count"])
+        if candidate_count < trusted_count:
+            raise sqlite3.DatabaseError("CONNECT recovery delivery checkpoint rollback detected.")
+        if candidate_count == trusted_count and not hmac.compare_digest(
+            str(candidate["head_hash"]), str(trusted["head_hash"])
+        ):
+            raise sqlite3.DatabaseError("CONNECT recovery delivery checkpoint fork detected.")
+        self.verify_recovery_export_delivery_checkpoint(trusted)
+        self.verify_recovery_export_delivery_checkpoint(candidate)
+        if candidate_count > trusted_count:
+            # The local prefix check above proves the candidate's chain includes
+            # the trusted position only if the trusted head matches that prefix.
+            with self._connect() as db:
+                row = db.execute(
+                    "SELECT event_hash FROM connect_recovery_export_delivery_events "
+                    "ORDER BY delivery_id LIMIT 1 OFFSET ?", (trusted_count - 1,)
+                ).fetchone() if trusted_count else None
+            local_trusted_head = str(row["event_hash"]) if row else "0" * 64
+            if not hmac.compare_digest(local_trusted_head, str(trusted["head_hash"])):
+                raise sqlite3.DatabaseError("CONNECT recovery delivery checkpoint fork detected.")
+        return {
+            "trusted_event_count": trusted_count,
+            "candidate_event_count": candidate_count,
+            "advanced": candidate_count > trusted_count,
+            "verified": True,
+        }
+
     def verify_recovery_export_delivery_checkpoint(
         self, checkpoint: dict[str, object]
     ) -> bool:
