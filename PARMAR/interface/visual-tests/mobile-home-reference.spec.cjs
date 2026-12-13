@@ -111,7 +111,7 @@ for (const viewport of [
     expect(layout.dock.bottom).toBeLessThanOrEqual(viewport.height);
     expect(layout.status.bottom).toBeLessThanOrEqual(layout.composer.top - 3);
     expect(layout.composer.bottom).toBeLessThanOrEqual(layout.dock.top - 3);
-    expect(layout.buttons.map((button) => button.label)).toEqual(['CHATS', 'VOKKI', 'AETHER', 'WORKSPACE']);
+    expect(layout.buttons.map((button) => button.label)).toEqual(['CHATS', 'VOKKI', 'AETHER', 'SETTINGS']);
     expect(layout.controls[0].right).toBeLessThanOrEqual(layout.controls[1].left + 1);
     expect(layout.controls[1].right).toBeLessThanOrEqual(layout.controls[2].left + 1);
     expect(layout.controls[2].right).toBeLessThanOrEqual(layout.controls[3].left + 1);
