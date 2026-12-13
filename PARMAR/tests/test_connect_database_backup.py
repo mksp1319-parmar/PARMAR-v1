@@ -1045,3 +1045,90 @@ def test_recovery_report_registry_export_detects_chain_tampering_after_rehash(tm
     ).hexdigest()
     with pytest.raises(ValueError, match="report event hash mismatch"):
         SQLiteInvitationRegistry.verify_recovery_report_registry_export(changed)
+
+
+
+def test_signed_recovery_registry_export_round_trip_and_metadata_binding(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    exported = registry.export_recovery_report_registry()
+    signed = SQLiteInvitationRegistry.sign_recovery_report_registry_export(
+        exported, b"e" * 32, "registry-anchor-v1"
+    )
+    assert signed["anchor"] == {
+        "export_sha256": exported["export_sha256"],
+        "report_count": 0,
+        "verification_count": 0,
+        "report_head_hash": "0" * 64,
+        "verification_head_hash": "0" * 64,
+    }
+    verified = SQLiteInvitationRegistry.verify_signed_recovery_report_registry_export(
+        signed, b"e" * 32, "registry-anchor-v1"
+    )
+    assert verified == exported
+
+
+def test_signed_recovery_registry_export_rejects_wrong_key_and_key_id(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    signed = SQLiteInvitationRegistry.sign_recovery_report_registry_export(
+        registry.export_recovery_report_registry(), b"e" * 32, "registry-anchor-v1"
+    )
+    with pytest.raises(ValueError, match="signature verification failed"):
+        SQLiteInvitationRegistry.verify_signed_recovery_report_registry_export(
+            signed, b"x" * 32, "registry-anchor-v1"
+        )
+    with pytest.raises(ValueError, match="key ID mismatch"):
+        SQLiteInvitationRegistry.verify_signed_recovery_report_registry_export(
+            signed, b"e" * 32, "different-anchor"
+        )
+
+
+def test_signed_recovery_registry_export_rejects_tampered_export_and_signature(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    signed = SQLiteInvitationRegistry.sign_recovery_report_registry_export(
+        registry.export_recovery_report_registry(), b"e" * 32, "registry-anchor-v1"
+    )
+    changed_export = json.loads(json.dumps(signed))
+    changed_export["export"]["reports"].append({"unexpected": "record"})
+    with pytest.raises(ValueError, match="export digest mismatch"):
+        SQLiteInvitationRegistry.verify_signed_recovery_report_registry_export(
+            changed_export, b"e" * 32, "registry-anchor-v1"
+        )
+    changed_signature = dict(signed, signature="0" * 64)
+    with pytest.raises(ValueError, match="signature verification failed"):
+        SQLiteInvitationRegistry.verify_signed_recovery_report_registry_export(
+            changed_signature, b"e" * 32, "registry-anchor-v1"
+        )
+
+
+def test_signed_recovery_registry_export_rechecks_report_chain_after_outer_rehash(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    registry.register_backup_signing_key("audit-v1")
+    backup = registry.backup_database(tmp_path / "backups" / "connect.sqlite3")
+    manifest = SQLiteInvitationRegistry.sign_database_backup_evidence(
+        backup, b"b" * 32, "backup-v1"
+    )
+    trusted = registry.sign_backup_key_audit_checkpoint(b"a" * 32, "audit-v1")
+    candidate = registry.create_backup_key_audit_checkpoint()
+    report = registry.create_recovery_validation_report(
+        backup, manifest, b"b" * 32, "backup-v1", trusted, b"a" * 32, "audit-v1", candidate
+    )
+    report_envelope = SQLiteInvitationRegistry.sign_recovery_validation_report(
+        report, b"r" * 32, "report-v1"
+    )
+    registry.retain_signed_recovery_report(report_envelope, b"r" * 32, "report-v1")
+    signed = SQLiteInvitationRegistry.sign_recovery_report_registry_export(
+        registry.export_recovery_report_registry(), b"e" * 32, "registry-anchor-v1"
+    )
+    changed = json.loads(json.dumps(signed))
+    changed["export"]["reports"][0]["event_hash"] = "0" * 64
+    payload = {
+        key: changed["export"][key]
+        for key in ("format", "reports", "verifications")
+    }
+    changed["export"]["export_sha256"] = hashlib.sha256(
+        json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("ascii")
+    ).hexdigest()
+    with pytest.raises(ValueError, match="report event hash mismatch"):
+        SQLiteInvitationRegistry.verify_signed_recovery_report_registry_export(
+            changed, b"e" * 32, "registry-anchor-v1"
+        )
