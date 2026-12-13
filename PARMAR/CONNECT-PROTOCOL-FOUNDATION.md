@@ -669,3 +669,10 @@ Added offline authority delegation certificates with a dual HMAC proof: the issu
 The verifier resolves an ordered delegation tree from caller-designated trusted roots. A child can only be issued by a previously verified delegate with onward-delegation permission; child scope and sequence bounds must be subsets of the parent grant. Cycles, reused authority identities/key IDs, unknown issuers, invalid signatures/proof of possession, scope escalation, sequence escalation, and depth greater than four fail closed. Delegated authority signatures are accepted only for a target authority and sequence inside the delegated grant. Directly trusted recovery roots remain backward compatible.
 
 All keys remain caller-held; this is an offline HMAC shared-secret proof model, not PKI, asymmetric non-repudiation, or proof of real-world identity. No delegation registry, network service, worker, listener, import, restore, or runtime activation is introduced. Runtime NO-GO and human approval boundaries remain unchanged.
+
+
+## CONNECT-125 — delegation revocation and bounded trust lifetime
+
+Added issuer-signed delegation revocation certificates binding the exact issuer authority/key, delegate authority/key, inclusive effective sequence, issue time, and reason code. Only the direct issuer key that created a delegation can revoke it. The verifier rejects unknown or duplicate revocations, issuer/key mismatch, invalid signatures, and revocation cutovers outside the grant's sequence lifetime. A revoked delegate cannot authorize authority-recovery events at or after the inclusive revocation sequence; pre-cutover use remains valid. Existing grant maximum sequence remains a hard expiry boundary.
+
+The CONNECT-124 dual-proof delegation and depth/scope restrictions remain in force. Revocation is evaluated offline from caller-supplied evidence; no key material is persisted and no external service, scheduler, worker, listener, or runtime activation is introduced. HMAC remains a shared-secret proof model, not asymmetric non-repudiation. Human approval and Runtime NO-GO remain unchanged.
