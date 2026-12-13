@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Strict structural validation for the generated RIVEN GLB (standard library only)."""
+"""Strict structural validation for generated VOKKI character GLBs (standard library only)."""
 from __future__ import annotations
 import argparse, json, struct
 from pathlib import Path
@@ -60,8 +60,21 @@ def main():
       "Upstream documents generated outputs as CC0-1.0 when derived only from CC0 sources; upstream generator code is GPL-3.0-or-later."
     ]
     a.out.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
-    md = ["# RIVEN GLB validation", "", f"**Status: {report['status']}**", "", f"- File: {a.glb.name} ({len(raw):,} bytes)", f"- Meshes: {len(meshes)}", f"- Skins: {len(skins)}", f"- Joints: {joint_count}", f"- Named morph targets: {len(names)}", f"- Max morph slots: {target_slots}", f"- Animations: {len(anims)}", "", "## Animation clips", *[f"- {x}" for x in sorted(clip_names)], "", "## Speech visemes", f"- Found: {report[\"speech_viseme_count\"]}/15", "", "## Limitations", *[f"- {x}" for x in report["limitations"]], "", "## Errors", *([f"- {x}" for x in errors] or ["- None"])]
+    viseme_count = report["speech_viseme_count"]
+    md = [
+      f"# {a.glb.stem} GLB validation", "",
+      f"**Status: {report['status']}**", "",
+      f"- File: {a.glb.name} ({len(raw):,} bytes)",
+      f"- Meshes: {len(meshes)}", f"- Skins: {len(skins)}",
+      f"- Joints: {joint_count}", f"- Named morph targets: {len(names)}",
+      f"- Max morph slots: {target_slots}", f"- Animations: {len(anims)}", "",
+      "## Animation clips", *[f"- {x}" for x in sorted(clip_names)], "",
+      "## Speech visemes", f"- Found: {viseme_count}/15", "",
+      "## Limitations", *[f"- {x}" for x in report["limitations"]], "",
+      "## Errors", *([f"- {x}" for x in errors] or ["- None"])
+    ]
     a.out.with_suffix(".md").write_text("\n".join(md) + "\n", encoding="utf-8")
     print(json.dumps(report, indent=2))
     if errors: raise SystemExit(2)
+
 if __name__ == "__main__": main()
