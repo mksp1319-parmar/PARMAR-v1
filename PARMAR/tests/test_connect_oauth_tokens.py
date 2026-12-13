@@ -1699,3 +1699,89 @@ def test_consent_recovery_authority_parent_revocation_cascades_to_descendants():
     )
     assert grants["delegate-parent"]["revoked_at"] == 10
     assert grants["delegate-child"]["revoked_at"] == 10
+
+
+def test_consent_delegation_evidence_export_verifies_without_exporting_keys():
+    root, delegate, package_key = b"J" * 32, b"K" * 32, b"L" * 32
+    cert = SQLiteInvitationRegistry.create_consent_recovery_authority_delegation(
+        issuer_authority_id="root-portable", issuer_key_id="root-portable-v1",
+        delegate_authority_id="delegate-portable", delegate_key_id="delegate-portable-v1",
+        authority_ids=["authority-portable"], min_sequence=1, max_sequence=12,
+        can_delegate=False, issued_at="2026-12-13T03:00:00+00:00",
+        issuer_key=root, delegate_key=delegate,
+    )
+    package = SQLiteInvitationRegistry.create_consent_recovery_authority_delegation_evidence_export(
+        delegations=[{"certificate": cert, "issuer_key": root, "delegate_key": delegate}],
+        package_key_id="portable-package-v1", package_key=package_key,
+    )
+    assert "issuer_key" not in str(package)
+    assert "delegate_key" not in str(package)
+    result = SQLiteInvitationRegistry.verify_consent_recovery_authority_delegation_evidence_export(
+        package, trusted_roots={"root-portable": root},
+        authority_keys={"root-portable-v1": root, "delegate-portable-v1": delegate},
+        package_key=package_key, expected_package_key_id="portable-package-v1",
+    )
+    assert result["valid"] is True
+    assert result["delegation_count"] == 1
+    assert result["active_authority_ids"] == ["delegate-portable"]
+
+
+def test_consent_delegation_evidence_export_rejects_tampering_and_missing_keys():
+    root, delegate, package_key = b"M" * 32, b"N" * 32, b"O" * 32
+    cert = SQLiteInvitationRegistry.create_consent_recovery_authority_delegation(
+        issuer_authority_id="root-tamper", issuer_key_id="root-tamper-v1",
+        delegate_authority_id="delegate-tamper", delegate_key_id="delegate-tamper-v1",
+        authority_ids=["authority-tamper"], min_sequence=1, max_sequence=9,
+        can_delegate=False, issued_at="2026-12-13T03:01:00+00:00",
+        issuer_key=root, delegate_key=delegate,
+    )
+    package = SQLiteInvitationRegistry.create_consent_recovery_authority_delegation_evidence_export(
+        delegations=[{"certificate": cert, "issuer_key": root, "delegate_key": delegate}],
+        package_key_id="portable-package-v2", package_key=package_key,
+    )
+    tampered = dict(package)
+    tampered["delegations"] = []
+    with pytest.raises(ValueError, match="digest"):
+        SQLiteInvitationRegistry.verify_consent_recovery_authority_delegation_evidence_export(
+            tampered, trusted_roots={"root-tamper": root},
+            authority_keys={"root-tamper-v1": root, "delegate-tamper-v1": delegate},
+            package_key=package_key, expected_package_key_id="portable-package-v2",
+        )
+    with pytest.raises(ValueError, match="missing caller-held"):
+        SQLiteInvitationRegistry.verify_consent_recovery_authority_delegation_evidence_export(
+            package, trusted_roots={"root-tamper": root},
+            authority_keys={"root-tamper-v1": root},
+            package_key=package_key, expected_package_key_id="portable-package-v2",
+        )
+
+
+def test_consent_delegation_evidence_progression_rejects_rollback_and_accepts_revocation_append():
+    root, delegate, package_key = b"P" * 32, b"Q" * 32, b"S" * 32
+    cert = SQLiteInvitationRegistry.create_consent_recovery_authority_delegation(
+        issuer_authority_id="root-progress", issuer_key_id="root-progress-v1",
+        delegate_authority_id="delegate-progress", delegate_key_id="delegate-progress-v1",
+        authority_ids=["authority-progress"], min_sequence=1, max_sequence=15,
+        can_delegate=False, issued_at="2026-12-13T03:02:00+00:00",
+        issuer_key=root, delegate_key=delegate,
+    )
+    entry = {"certificate": cert, "issuer_key": root, "delegate_key": delegate}
+    revoke = SQLiteInvitationRegistry.create_consent_recovery_authority_delegation_revocation(
+        issuer_authority_id="root-progress", issuer_key_id="root-progress-v1",
+        delegate_authority_id="delegate-progress", delegate_key_id="delegate-progress-v1",
+        effective_sequence=8, issued_at="2026-12-13T03:03:00+00:00",
+        reason_code="key_compromise", issuer_key=root,
+    )
+    old = SQLiteInvitationRegistry.create_consent_recovery_authority_delegation_evidence_export(
+        delegations=[entry], package_key_id="portable-progress-v1", package_key=package_key,
+    )
+    new = SQLiteInvitationRegistry.create_consent_recovery_authority_delegation_evidence_export(
+        delegations=[entry], revocations=[{"certificate": revoke, "issuer_key": root}],
+        package_key_id="portable-progress-v1", package_key=package_key,
+    )
+    kwargs = dict(trusted_roots={"root-progress": root},
+                  authority_keys={"root-progress-v1": root, "delegate-progress-v1": delegate},
+                  package_key=package_key, expected_package_key_id="portable-progress-v1")
+    result = SQLiteInvitationRegistry.verify_consent_recovery_authority_delegation_evidence_progression(old, new, **kwargs)
+    assert result["valid"] is True
+    with pytest.raises(ValueError, match="rollback or fork"):
+        SQLiteInvitationRegistry.verify_consent_recovery_authority_delegation_evidence_progression(new, old, **kwargs)
