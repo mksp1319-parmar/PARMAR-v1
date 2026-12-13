@@ -906,6 +906,13 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                 occurred_at, reason_code, previous_hash, event_hash
                 FROM connect_consent_revocation_events ORDER BY event_id"""
             ).fetchall()
+            revocations = db.execute(
+                """SELECT request_id, owner_id, revoked_at, reason_code
+                FROM connect_consent_revocations"""
+            ).fetchall()
+        revocation_map = {row["request_id"]: row for row in revocations}
+        if len(revocation_map) != len(rows):
+            raise sqlite3.DatabaseError("CONNECT consent revocation history does not match revocation records.")
         previous_hash = "0" * 64
         seen_requests: set[str] = set()
         for row in rows:
@@ -921,6 +928,14 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                 or scopes != sorted(set(scopes))
             ):
                 raise sqlite3.DatabaseError("CONNECT consent revocation history has invalid scope data.")
+            revocation = revocation_map.get(row["request_id"])
+            if (
+                revocation is None
+                or revocation["owner_id"] != row["owner_id"]
+                or revocation["revoked_at"] != row["occurred_at"]
+                or revocation["reason_code"] != row["reason_code"]
+            ):
+                raise sqlite3.DatabaseError("CONNECT consent revocation history does not match revocation records.")
             expected = self._consent_revocation_event_hash(
                 request_id=row["request_id"], owner_id=row["owner_id"],
                 client_id=row["client_id"], revoked_scopes_json=row["revoked_scopes_json"],
