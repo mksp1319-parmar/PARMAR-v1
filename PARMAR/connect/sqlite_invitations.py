@@ -281,6 +281,19 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                 );
                 CREATE INDEX IF NOT EXISTS idx_connect_consent_revocations_owner
                     ON connect_consent_revocations(owner_id, revoked_at);
+                CREATE TABLE IF NOT EXISTS connect_consent_revocation_events (
+                    event_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    request_id TEXT NOT NULL REFERENCES connect_requests(request_id),
+                    owner_id TEXT NOT NULL,
+                    client_id TEXT NOT NULL,
+                    revoked_scopes_json TEXT NOT NULL,
+                    occurred_at TEXT NOT NULL,
+                    reason_code TEXT NOT NULL,
+                    previous_hash TEXT NOT NULL,
+                    event_hash TEXT NOT NULL UNIQUE
+                );
+                CREATE INDEX IF NOT EXISTS idx_connect_consent_revocation_events_owner
+                    ON connect_consent_revocation_events(owner_id, event_id);
                 CREATE TABLE IF NOT EXISTS connect_oauth_access_tokens (
                     token_id TEXT PRIMARY KEY,
                     family_id TEXT NOT NULL REFERENCES connect_oauth_families(family_id),
@@ -867,6 +880,81 @@ class SQLiteInvitationRegistry(InvitationRegistry):
             "expires_at": self._stored_datetime(row["token_expires_at"]),
         }
 
+    @staticmethod
+    def _consent_revocation_event_hash(
+        *, request_id: str, owner_id: str, client_id: str,
+        revoked_scopes_json: str, occurred_at: str, reason_code: str,
+        previous_hash: str,
+    ) -> str:
+        payload = {
+            "request_id": request_id, "owner_id": owner_id,
+            "client_id": client_id, "revoked_scopes_json": revoked_scopes_json,
+            "occurred_at": occurred_at, "reason_code": reason_code,
+            "previous_hash": previous_hash,
+        }
+        canonical = json.dumps(
+            payload, sort_keys=True, separators=(",", ":"),
+            ensure_ascii=True, allow_nan=False,
+        ).encode("ascii")
+        return hashlib.sha256(canonical).hexdigest()
+
+    def verify_consent_revocation_history(self) -> bool:
+        """Verify the local append-only hash chain of consent revocations."""
+        with self._connect() as db:
+            rows = db.execute(
+                """SELECT request_id, owner_id, client_id, revoked_scopes_json,
+                occurred_at, reason_code, previous_hash, event_hash
+                FROM connect_consent_revocation_events ORDER BY event_id"""
+            ).fetchall()
+        previous_hash = "0" * 64
+        seen_requests: set[str] = set()
+        for row in rows:
+            if row["request_id"] in seen_requests:
+                raise sqlite3.DatabaseError("CONNECT consent revocation history contains a duplicate request.")
+            try:
+                scopes = json.loads(row["revoked_scopes_json"])
+            except (TypeError, json.JSONDecodeError) as exc:
+                raise sqlite3.DatabaseError("CONNECT consent revocation history has invalid scope data.") from exc
+            if not isinstance(scopes, list) or scopes != sorted(set(scopes)) or any(
+                not isinstance(scope, str) for scope in scopes
+            ):
+                raise sqlite3.DatabaseError("CONNECT consent revocation history has invalid scope data.")
+            expected = self._consent_revocation_event_hash(
+                request_id=row["request_id"], owner_id=row["owner_id"],
+                client_id=row["client_id"], revoked_scopes_json=row["revoked_scopes_json"],
+                occurred_at=row["occurred_at"], reason_code=row["reason_code"],
+                previous_hash=previous_hash,
+            )
+            if row["previous_hash"] != previous_hash or not hmac.compare_digest(
+                row["event_hash"], expected
+            ):
+                raise sqlite3.DatabaseError("CONNECT consent revocation history integrity failure.")
+            previous_hash = row["event_hash"]
+            seen_requests.add(row["request_id"])
+        return True
+
+    def list_consent_revocation_events(self, *, limit: int = 100) -> list[dict[str, object]]:
+        if type(limit) is not int or not 1 <= limit <= 500:
+            raise ValueError("CONNECT consent revocation history limit must be between 1 and 500.")
+        self.verify_consent_revocation_history()
+        with self._connect() as db:
+            rows = db.execute(
+                """SELECT event_id, request_id, owner_id, client_id, revoked_scopes_json,
+                occurred_at, reason_code, previous_hash, event_hash
+                FROM connect_consent_revocation_events ORDER BY event_id DESC LIMIT ?""",
+                (limit,),
+            ).fetchall()
+        return [
+            {
+                "event_id": row["event_id"], "request_id": row["request_id"],
+                "owner_id": row["owner_id"], "client_id": row["client_id"],
+                "revoked_scopes": json.loads(row["revoked_scopes_json"]),
+                "occurred_at": row["occurred_at"], "reason_code": row["reason_code"],
+                "previous_hash": row["previous_hash"], "event_hash": row["event_hash"],
+            }
+            for row in rows
+        ]
+
     def revoke_consent(
         self, *, owner_id: str, request_id: str,
         reason_code: str = "owner_revoked", now: datetime | None = None,
@@ -884,7 +972,7 @@ class SQLiteInvitationRegistry(InvitationRegistry):
         with self._connect() as db:
             db.execute("BEGIN IMMEDIATE")
             request = db.execute(
-                "SELECT status FROM connect_requests WHERE request_id=? AND owner_id=?",
+                "SELECT status, client_id, approved_scopes_json FROM connect_requests WHERE request_id=? AND owner_id=?",
                 (request_key, owner),
             ).fetchone()
             if request is None:
@@ -904,6 +992,28 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                 """INSERT INTO connect_consent_revocations
                 (request_id, owner_id, revoked_at, reason_code) VALUES (?, ?, ?, ?)""",
                 (request_key, owner, current.isoformat(), reason_code),
+            )
+            revoked_scopes_json = json.dumps(
+                sorted(json.loads(request["approved_scopes_json"])),
+                separators=(",", ":"), ensure_ascii=True, allow_nan=False,
+            )
+            head = db.execute(
+                "SELECT event_hash FROM connect_consent_revocation_events ORDER BY event_id DESC LIMIT 1"
+            ).fetchone()
+            previous_hash = str(head["event_hash"]) if head else "0" * 64
+            occurred_at = current.isoformat()
+            event_hash = self._consent_revocation_event_hash(
+                request_id=request_key, owner_id=owner, client_id=request["client_id"],
+                revoked_scopes_json=revoked_scopes_json, occurred_at=occurred_at,
+                reason_code=reason_code, previous_hash=previous_hash,
+            )
+            db.execute(
+                """INSERT INTO connect_consent_revocation_events
+                (request_id, owner_id, client_id, revoked_scopes_json, occurred_at,
+                 reason_code, previous_hash, event_hash)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                (request_key, owner, request["client_id"], revoked_scopes_json,
+                 occurred_at, reason_code, previous_hash, event_hash),
             )
             db.execute(
                 """UPDATE connect_oauth_codes SET status='revoked'
@@ -1654,6 +1764,11 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                     },
                     "connect_consent_revocations": {
                         "request_id", "owner_id", "revoked_at", "reason_code",
+                    },
+                    "connect_consent_revocation_events": {
+                        "event_id", "request_id", "owner_id", "client_id",
+                        "revoked_scopes_json", "occurred_at", "reason_code",
+                        "previous_hash", "event_hash",
                     },
                     "connect_oauth_access_tokens": {
                         "token_id", "family_id", "token_digest", "created_at", "expires_at", "status",
