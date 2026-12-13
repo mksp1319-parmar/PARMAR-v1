@@ -2520,6 +2520,32 @@ def test_connect_140_signed_trust_decisions_retain_allow_and_deny_outcomes(tmp_p
         "decision-deny-2", **replay_trust)
     assert replayed_deny["verified"] is True and replayed_deny["outcome"] == "deny"
 
+    trusted_package = registry.export_consent_recovery_authority_delegation_verification_anchor_trust_decision_history(
+        decision_keys={"offline-decision-authority": decision_key},
+        package_key=package_key, package_key_id="decision-history-package")
+    verified_package = SQLiteInvitationRegistry.verify_consent_recovery_authority_delegation_verification_anchor_trust_decision_history_export(
+        trusted_package, decision_keys={"offline-decision-authority": decision_key},
+        package_key=package_key, expected_package_key_id="decision-history-package")
+    assert verified_package["verified"] is True and verified_package["decision_count"] == 2
+    third = registry.evaluate_and_retain_consent_recovery_authority_delegation_verification_anchor_trust_decision(
+        **common, revocations=[], decision_id="decision-allow-3", decision_sequence=3,
+        issued_at="2026-12-14T02:03:00+00:00")
+    assert third["decision"]["outcome"] == "allow"
+    candidate_package = registry.export_consent_recovery_authority_delegation_verification_anchor_trust_decision_history(
+        decision_keys={"offline-decision-authority": decision_key},
+        package_key=package_key, package_key_id="decision-history-package")
+    progression = SQLiteInvitationRegistry.verify_consent_recovery_authority_delegation_verification_anchor_trust_decision_history_export_progression(
+        trusted_package, candidate_package,
+        decision_keys={"offline-decision-authority": decision_key},
+        package_key=package_key, expected_package_key_id="decision-history-package")
+    assert progression["verified"] is True and progression["progressed"] is True
+    tampered_package = dict(candidate_package)
+    tampered_package["head_hash"] = "f" * 64
+    with pytest.raises(ValueError, match="signature or digest is invalid"):
+        SQLiteInvitationRegistry.verify_consent_recovery_authority_delegation_verification_anchor_trust_decision_history_export(
+            tampered_package, decision_keys={"offline-decision-authority": decision_key},
+            package_key=package_key, expected_package_key_id="decision-history-package")
+
     with registry._connect() as db:
         db.execute("UPDATE connect_anchor_trust_decision_records SET decision_sequence=9 WHERE decision_id=?",
                    ("decision-allow-1",))
