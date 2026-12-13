@@ -2588,6 +2588,9 @@ def test_connect_140_signed_trust_decisions_retain_allow_and_deny_outcomes(tmp_p
     assert retention_aware_replay["verified"] is True
     assert retention_aware_replay["replay"]["outcome"] == "allow"
     assert retention_aware_replay["retention"]["status"] == "legal_hold"
+    assert retention_aware_replay["retention_policy_id"] == "parmar-decision-retention"
+    assert retention_aware_replay["retention_policy_version"] == "1.0.0"
+    assert len(retention_aware_replay["retention_policy_ruleset_sha256"]) == 64
     altered_decision_package = dict(trusted_package)
     altered_decision_package["head_hash"] = "f" * 64
     with pytest.raises(ValueError, match="package signature or digest is invalid"):
@@ -2611,6 +2614,15 @@ def test_connect_140_signed_trust_decisions_retain_allow_and_deny_outcomes(tmp_p
         decision_id="decision-allow-1", as_of="2027-01-02T00:00:00+00:00")
     assert portable_held["status"] == "legal_hold"
     assert portable_held["expiry_eligible"] is False
+    assert portable_held["policy_id"] == "parmar-decision-retention"
+    assert portable_held["policy_version"] == "1.0.0"
+    assert len(portable_held["policy_ruleset_sha256"]) == 64
+    with pytest.raises(ValueError, match="policy version is not supported"):
+        SQLiteInvitationRegistry.get_consent_recovery_authority_delegation_verification_anchor_trust_decision_retention_status_from_export(
+            retention_trusted, actor_keys=retention_keys, package_key=package_key,
+            expected_package_key_id="retention-history-package",
+            decision_id="decision-allow-1", as_of="2027-01-02T00:00:00+00:00",
+            policy_version="99.0.0")
     portable_before_hold = SQLiteInvitationRegistry.get_consent_recovery_authority_delegation_verification_anchor_trust_decision_retention_status_from_export(
         retention_trusted, actor_keys=retention_keys, package_key=package_key,
         expected_package_key_id="retention-history-package",
