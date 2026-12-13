@@ -5798,7 +5798,9 @@ class SQLiteInvitationRegistry(InvitationRegistry):
             if not item["checkpoint_envelope_json"]:
                 raise ValueError("CONNECT anchor receipt export is missing retained signed checkpoint evidence.")
             checkpoint_envelope=json.loads(item["checkpoint_envelope_json"])
+            checkpoint_envelope_json=json.dumps(checkpoint_envelope,sort_keys=True,separators=(",",":"),ensure_ascii=True,allow_nan=False)
             records.append({"receipt":receipt,"checkpoint_envelope":checkpoint_envelope,
+                "checkpoint_envelope_sha256":hashlib.sha256(checkpoint_envelope_json.encode("ascii")).hexdigest(),
                 "receipt_sha256":item["receipt_sha256"],"previous_hash":item["previous_hash"],"event_hash":item["event_hash"]})
         payload={"format":"parmar-connect-authority-delegation-verification-anchor-receipt-export-v1","receipts":records}
         canonical=json.dumps(payload,sort_keys=True,separators=(",",":"),ensure_ascii=True,allow_nan=False).encode("ascii")
@@ -5825,7 +5827,7 @@ class SQLiteInvitationRegistry(InvitationRegistry):
             raise ValueError("CONNECT anchor receipt export digest or package signature is invalid.")
         previous="0"*64; ids=set(); nonces=set(); seq={}
         for record in payload["receipts"]:
-            if not isinstance(record,dict) or set(record)!={"receipt","checkpoint_envelope","receipt_sha256","previous_hash","event_hash"}:
+            if not isinstance(record,dict) or set(record)!={"receipt","checkpoint_envelope","checkpoint_envelope_sha256","receipt_sha256","previous_hash","event_hash"}:
                 raise ValueError("CONNECT anchor receipt export record shape is invalid.")
             receipt=record["receipt"]; fields=cls._canonical_authority_delegation_verification_anchor_receipt_payload(receipt)
             checkpoint_envelope=record["checkpoint_envelope"]
@@ -5849,9 +5851,16 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                 raise ValueError("CONNECT anchor receipt export anchor signature is invalid.")
             receipt_json=json.dumps(receipt,sort_keys=True,separators=(",",":"),ensure_ascii=True,allow_nan=False)
             receipt_digest=hashlib.sha256(receipt_json.encode("ascii")).hexdigest()
-            event_fields={**fields,"receipt_sha256":record["receipt_sha256"],"previous_hash":record["previous_hash"]}
+            checkpoint_envelope_json=json.dumps(checkpoint_envelope,sort_keys=True,separators=(",",":"),ensure_ascii=True,allow_nan=False)
+            checkpoint_envelope_digest=hashlib.sha256(checkpoint_envelope_json.encode("ascii")).hexdigest()
+            event_fields={**fields,"receipt_sha256":record["receipt_sha256"],
+                "checkpoint_envelope_sha256":record["checkpoint_envelope_sha256"],"previous_hash":record["previous_hash"]}
             event_hash=hashlib.sha256(json.dumps(event_fields,sort_keys=True,separators=(",",":"),ensure_ascii=True,allow_nan=False).encode("ascii")).hexdigest()
-            if not hmac.compare_digest(receipt_digest,str(record["receipt_sha256"])) or fields["receipt_id"] in ids or fields["nonce"] in nonces or fields["anchor_sequence"]<=seq.get(key_id,0) or record["previous_hash"]!=previous or not hmac.compare_digest(event_hash,str(record["event_hash"])):
+            if (not hmac.compare_digest(checkpoint_envelope_digest,str(record["checkpoint_envelope_sha256"]))
+                or not hmac.compare_digest(receipt_digest,str(record["receipt_sha256"]))
+                or fields["receipt_id"] in ids or fields["nonce"] in nonces
+                or fields["anchor_sequence"]<=seq.get(key_id,0) or record["previous_hash"]!=previous
+                or not hmac.compare_digest(event_hash,str(record["event_hash"]))):
                 raise ValueError("CONNECT anchor receipt export chain, replay, or evidence binding is invalid.")
             ids.add(fields["receipt_id"]); nonces.add(fields["nonce"]); seq[key_id]=fields["anchor_sequence"]; previous=record["event_hash"]
         return {"verified":True,"receipt_count":len(payload["receipts"]),"head_hash":previous,"export_sha256":digest}
