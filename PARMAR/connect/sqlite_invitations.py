@@ -8155,7 +8155,6 @@ class SQLiteInvitationRegistry(InvitationRegistry):
         return {"verified": True, **expected, "effective_sequence": sequence,
                 "issued_at": issued_at}
 
-    @classmethod
     @staticmethod
     def _anchor_trust_decision_retention_policy_descriptor(policy_version="1.0.0"):
         """Return the immutable, explicitly versioned retention evaluation rules."""
