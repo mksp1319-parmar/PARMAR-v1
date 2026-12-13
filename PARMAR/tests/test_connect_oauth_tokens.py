@@ -707,3 +707,121 @@ def test_refresh_token_expiry_is_enforced(endpoint):
     }, now=NOW + timedelta(seconds=3602))
     assert expired.status_code == 400
     assert expired.body["error"] == "invalid_grant"
+
+
+def _consent_receipt_export_fixture(registry, *, suffix="a"):
+    approved = approved_request(registry)
+    registry.revoke_consent(owner_id="owner-1", request_id=approved.request_id)
+    checkpoint_key = b"c" * 32
+    receipt_key = b"r" * 32
+    package_key = b"p" * 32
+    checkpoint_key_id = "consent-checkpoint-key"
+    anchor_key_id = "independent-anchor-key"
+    package_key_id = "consent-export-key"
+    outbox = registry.enqueue_consent_revocation_checkpoint(
+        checkpoint_key=checkpoint_key, checkpoint_key_id=checkpoint_key_id
+    )
+    item = registry.get_consent_revocation_checkpoint_outbox_item(outbox["checkpoint_sha256"])
+    envelope = item["checkpoint_envelope"]
+    checkpoint = envelope["checkpoint"]
+    envelope_digest = hashlib.sha256(
+        __import__("json").dumps(envelope, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("ascii")
+    ).hexdigest()
+    receipt = {
+        "receipt_id": f"receipt-{suffix}", "nonce": f"nonce-{suffix}",
+        "anchor_key_id": anchor_key_id, "anchor_sequence": 1,
+        "checkpoint_sha256": envelope_digest,
+        "checkpoint_head_hash": checkpoint["head_hash"],
+        "checkpoint_event_count": checkpoint["event_count"],
+        "issued_at": "2026-12-13T00:00:00+00:00",
+    }
+    signed_receipt = registry.sign_consent_revocation_anchor_receipt(
+        receipt, key=receipt_key, key_id=anchor_key_id
+    )
+    registry.record_consent_revocation_anchor_receipt(
+        signed_receipt, receipt_key=receipt_key, expected_anchor_key_id=anchor_key_id,
+        checkpoint_key=checkpoint_key, expected_checkpoint_key_id=checkpoint_key_id,
+    )
+    keys = {
+        "receipt_keys": {anchor_key_id: receipt_key},
+        "checkpoint_keys": {checkpoint_key_id: checkpoint_key},
+        "package_key": package_key, "package_key_id": package_key_id,
+    }
+    return keys
+
+
+def test_consent_anchor_receipt_export_is_signed_and_detached_verifiable(registry):
+    keys = _consent_receipt_export_fixture(registry)
+    package = registry.export_consent_revocation_anchor_receipts(
+        receipt_keys=keys["receipt_keys"], checkpoint_keys=keys["checkpoint_keys"],
+        package_key=keys["package_key"], package_key_id=keys["package_key_id"],
+    )
+    assert SQLiteInvitationRegistry.verify_consent_revocation_anchor_receipt_export(
+        package, receipt_keys=keys["receipt_keys"], checkpoint_keys=keys["checkpoint_keys"],
+        package_key=keys["package_key"], expected_package_key_id=keys["package_key_id"],
+    )["receipt_count"] == 1
+
+
+def test_consent_anchor_receipt_export_detects_tampering_and_wrong_key(registry):
+    keys = _consent_receipt_export_fixture(registry)
+    package = registry.export_consent_revocation_anchor_receipts(
+        receipt_keys=keys["receipt_keys"], checkpoint_keys=keys["checkpoint_keys"],
+        package_key=keys["package_key"], package_key_id=keys["package_key_id"],
+    )
+    altered = __import__("copy").deepcopy(package)
+    altered["receipts"][0]["event"]["nonce"] = "altered"
+    with pytest.raises(ValueError):
+        SQLiteInvitationRegistry.verify_consent_revocation_anchor_receipt_export(
+            altered, receipt_keys=keys["receipt_keys"], checkpoint_keys=keys["checkpoint_keys"],
+            package_key=keys["package_key"], expected_package_key_id=keys["package_key_id"],
+        )
+    with pytest.raises(ValueError):
+        SQLiteInvitationRegistry.verify_consent_revocation_anchor_receipt_export(
+            package, receipt_keys=keys["receipt_keys"], checkpoint_keys=keys["checkpoint_keys"],
+            package_key=b"x" * 32, expected_package_key_id=keys["package_key_id"],
+        )
+
+
+def test_consent_anchor_receipt_export_progression_requires_exact_prefix(registry):
+    keys = _consent_receipt_export_fixture(registry, suffix="first")
+    trusted = registry.export_consent_revocation_anchor_receipts(
+        receipt_keys=keys["receipt_keys"], checkpoint_keys=keys["checkpoint_keys"],
+        package_key=keys["package_key"], package_key_id=keys["package_key_id"],
+    )
+    # A second independently acknowledged checkpoint extends the same receipt history.
+    checkpoint_key = keys["checkpoint_keys"]["consent-checkpoint-key"]
+    second_outbox = registry.enqueue_consent_revocation_checkpoint(
+        checkpoint_key=checkpoint_key, checkpoint_key_id="consent-checkpoint-key"
+    )
+    second_item = registry.get_consent_revocation_checkpoint_outbox_item(second_outbox["checkpoint_sha256"])
+    envelope = second_item["checkpoint_envelope"]
+    checkpoint = envelope["checkpoint"]
+    envelope_digest = hashlib.sha256(
+        __import__("json").dumps(envelope, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("ascii")
+    ).hexdigest()
+    receipt = registry.sign_consent_revocation_anchor_receipt({
+        "receipt_id": "receipt-second", "nonce": "nonce-second",
+        "anchor_key_id": "independent-anchor-key", "anchor_sequence": 2,
+        "checkpoint_sha256": envelope_digest, "checkpoint_head_hash": checkpoint["head_hash"],
+        "checkpoint_event_count": checkpoint["event_count"],
+        "issued_at": "2026-12-13T00:01:00+00:00",
+    }, key=keys["receipt_keys"]["independent-anchor-key"], key_id="independent-anchor-key")
+    registry.record_consent_revocation_anchor_receipt(
+        receipt, receipt_key=keys["receipt_keys"]["independent-anchor-key"],
+        expected_anchor_key_id="independent-anchor-key", checkpoint_key=checkpoint_key,
+        expected_checkpoint_key_id="consent-checkpoint-key",
+    )
+    candidate = registry.export_consent_revocation_anchor_receipts(
+        receipt_keys=keys["receipt_keys"], checkpoint_keys=keys["checkpoint_keys"],
+        package_key=keys["package_key"], package_key_id=keys["package_key_id"],
+    )
+    result = SQLiteInvitationRegistry.verify_consent_revocation_anchor_receipt_export_progression(
+        trusted, candidate, receipt_keys=keys["receipt_keys"], checkpoint_keys=keys["checkpoint_keys"],
+        package_key=keys["package_key"], expected_package_key_id=keys["package_key_id"],
+    )
+    assert result["advanced"] is True
+    with pytest.raises(ValueError):
+        SQLiteInvitationRegistry.verify_consent_revocation_anchor_receipt_export_progression(
+            candidate, trusted, receipt_keys=keys["receipt_keys"], checkpoint_keys=keys["checkpoint_keys"],
+            package_key=keys["package_key"], expected_package_key_id=keys["package_key_id"],
+        )
