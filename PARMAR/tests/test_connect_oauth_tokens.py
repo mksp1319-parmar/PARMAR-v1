@@ -9,7 +9,7 @@ from PARMAR.connect.oauth import (
     OAuthClientRegistry,
     validate_authorization_request,
 )
-from PARMAR.connect.sqlite_invitations import SQLiteInvitationRegistry
+from PARMAR.connect.sqlite_invitations import AuthorizationCodeError, SQLiteInvitationRegistry
 from PARMAR.connect.tokens import OAuthTokenEndpoint
 
 NOW = datetime(2026, 12, 12, 0, 0, tzinfo=timezone.utc)
@@ -268,7 +268,7 @@ def test_owner_consent_revocation_immediately_invalidates_all_derived_tokens(reg
         access_token=access, issuer=ISSUER, resource=RESOURCE,
         now=NOW + timedelta(seconds=3),
     ) is None
-    with pytest.raises(Exception, match="invalid"):
+    with pytest.raises(AuthorizationCodeError, match="revoked"):
         registry.rotate_refresh_token(
             refresh_token=refresh, client_id=CLIENT.client_id,
             issuer=ISSUER, resource=RESOURCE, now=NOW + timedelta(seconds=3),
