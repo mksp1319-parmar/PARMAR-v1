@@ -303,6 +303,8 @@
       feedback('Consent revoked. Existing authorization codes and tokens are invalidated.', 'success');
       const data = await api('/api/connect/consents');
       renderConsents(Array.isArray(data.consents) ? data.consents : []);
+      const audit = await api('/api/connect/consent-revocations');
+      renderRevocationHistory(Array.isArray(audit.revocations) ? audit.revocations : []);
     } catch (error) {
       csrfToken = null;
       ui.consentState.textContent = error.message || 'Consent could not be revoked.';
