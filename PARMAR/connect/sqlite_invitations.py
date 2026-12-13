@@ -6354,6 +6354,8 @@ class SQLiteInvitationRegistry(InvitationRegistry):
         self.verify_consent_recovery_authority_delegation_verification_anchor_trust_decision(
             record, decision_key=decision_keys.get(key_id), expected_decision_key_id=key_id)
         evidence = json.loads(row["evidence_json"])
+        if self._backup_key_id(trusted_initial_key_id) != evidence.get("trusted_initial_key_id"):
+            raise ValueError("CONNECT trust decision replay trusted-root identity mismatch.")
         if (not isinstance(evidence, dict)
             or set(evidence) != {"format", "trusted_initial_key_id", "expected_package_key_id",
                                  "export", "rotations", "revocations"}
