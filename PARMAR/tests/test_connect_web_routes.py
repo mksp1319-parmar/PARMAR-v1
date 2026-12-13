@@ -185,6 +185,65 @@ def test_owner_can_revoke_pending_invitation(registry):
     assert decode(request)["revoked"] is True
 
 
+def test_owner_can_list_and_revoke_active_approved_consent(registry):
+    created = registry.create(owner_id="owner-1", scopes={"connect.tools.read"})
+    pending = registry.submit_request(
+        invitation_token=created.token,
+        client_id="verified-client-1",
+        client_name="Compatible AI Client",
+        requested_scopes={"connect.tools.read"},
+    )
+    approved = registry.decide(
+        owner_id="owner-1", request_id=pending.request_id,
+        decision="accept", approved_scopes={"connect.tools.read"},
+    )
+    listing = FakeRequest()
+    assert handle_connect_get(
+        listing, path="/api/connect/consents", context=context(), registry=registry,
+    )
+    assert listing.status == 200
+    assert decode(listing)["consents"][0]["request_id"] == approved.request_id
+
+    revoke = FakeRequest()
+    handle_connect_post(
+        revoke,
+        path=f"/api/connect/consents/{approved.request_id}/revoke",
+        payload={"reason_code": "owner_withdrawn"},
+        context=context(),
+        registry=registry,
+        public_base_url="https://parmar.example",
+    )
+    assert revoke.status == 200
+    assert decode(revoke)["revoked"] is True
+    assert decode(revoke)["already_revoked"] is False
+    assert registry.approved_for_owner(owner_id="owner-1") == ()
+
+
+def test_consent_revocation_route_is_owner_scoped(registry):
+    created = registry.create(owner_id="owner-1", scopes={"connect.tools.read"})
+    pending = registry.submit_request(
+        invitation_token=created.token,
+        client_id="verified-client-1",
+        client_name="Compatible AI Client",
+        requested_scopes={"connect.tools.read"},
+    )
+    approved = registry.decide(
+        owner_id="owner-1", request_id=pending.request_id,
+        decision="accept", approved_scopes={"connect.tools.read"},
+    )
+    request = FakeRequest()
+    handle_connect_post(
+        request,
+        path=f"/api/connect/consents/{approved.request_id}/revoke",
+        payload={},
+        context=context("owner-2"),
+        registry=registry,
+        public_base_url="https://parmar.example",
+    )
+    assert request.status == 404
+    assert len(registry.approved_for_owner(owner_id="owner-1")) == 1
+
+
 def test_unmatched_route_is_not_claimed(registry):
     assert not handle_connect_get(
         FakeRequest(),
