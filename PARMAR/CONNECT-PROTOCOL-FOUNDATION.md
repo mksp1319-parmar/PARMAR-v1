@@ -679,3 +679,10 @@ The CONNECT-124 dual-proof delegation and depth/scope restrictions remain in for
 
 
 CONNECT-125 additionally propagates an issuer's revocation cutover to every descendant grant, so a child cannot outlive a revoked parent. A revoked delegate also cannot issue a later revocation against its own child at or after its own cutover. The effective revocation sequence is inclusive throughout the hierarchy.
+
+
+## CONNECT-126 — portable delegation evidence and offline continuity
+
+Added a detached, HMAC-signed delegation evidence package containing the original signed delegation and revocation certificates only. The export omits issuer/delegate key material and enforces bounded record counts and a 2 MiB canonical payload limit. Offline verification requires caller-supplied trusted root keys, authority-key mappings, and the package verification key; it reconstructs the ordered chain and verifies issuer signatures, delegate proof-of-possession, scope/depth/sequence constraints, and issuer-signed revocations. The result reports active and revoked delegate identities without exposing keys.
+
+A progression verifier checks both packages cryptographically and requires the candidate's delegation and revocation lists to preserve the exact trusted prefixes, rejecting rollback and forks. The format is portable evidence, not a trust anchor by itself: keys remain externally caller-held, HMAC is shared-secret authentication rather than asymmetric non-repudiation, and no network, import, restore, worker, listener, or runtime activation is added. Human approval and Runtime NO-GO remain unchanged.
