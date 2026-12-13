@@ -86,6 +86,7 @@ def redeem(registry, code, **overrides):
         "client_id": CLIENT.client_id,
         "redirect_uri": CLIENT.redirect_uris[0],
         "code_verifier": VERIFIER,
+        "resource": "https://parmar.example/mcp",
         "now": NOW + timedelta(seconds=1),
     }
     values.update(overrides)
@@ -120,6 +121,7 @@ def test_issued_code_stores_only_digest_and_is_bound_to_approved_grant(registry)
     assert code not in repr(dict(row))
     assert row["client_id"] == CLIENT.client_id
     assert row["request_id"] == approved.request_id
+    assert row["resource"] == "https://parmar.example/mcp"
     assert row["status"] == "issued"
 
 
@@ -162,6 +164,27 @@ def test_wrong_client_redirect_or_pkce_does_not_redeem_code(registry, field, val
         redeem(registry, code, **{field: value})
     grant = redeem(registry, code)
     assert grant.client_id == CLIENT.client_id
+
+
+def test_code_redemption_requires_exact_protected_resource(registry):
+    approved = approved_request(registry)
+    code = issue(registry, approved)
+    with pytest.raises(AuthorizationCodeError, match="protected-resource mismatch"):
+        redeem(registry, code, resource="https://attacker.example/mcp")
+    grant = redeem(registry, code)
+    assert grant.request_id == approved.request_id
+
+
+def test_legacy_unbound_issued_codes_are_revoked_on_reopen(registry, tmp_path):
+    approved = approved_request(registry)
+    code = issue(registry, approved)
+    with registry._connect() as db:
+        db.execute("UPDATE connect_oauth_codes SET resource=NULL WHERE code_digest=?",
+                   (hashlib.sha256(code.encode()).hexdigest(),))
+    reopened = SQLiteInvitationRegistry(registry.database_path)
+    with reopened._connect() as db:
+        row = db.execute("SELECT status FROM connect_oauth_codes").fetchone()
+    assert row["status"] == "revoked"
 
 
 def test_successful_redemption_is_single_use_and_returns_only_grant_context(registry):
