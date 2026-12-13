@@ -170,7 +170,15 @@
                   <span class="home-avatar-caption" aria-hidden="true"><strong>VOKKI</strong><small id="home-voki-status">LOCAL PRESENCE</small></span>
                 </button>
 
-                <aside class="home-reference-status" aria-label="Human oversight and system status">
+                <aside class="home-reference-status" aria-label="System status and human oversight">
+                  <section class="home-system-status" aria-label="System Status">
+                    <h2><span class="home-system-status-indicator" aria-hidden="true"></span>System Status</h2>
+                    <dl>
+                      <div><dt>Runtime</dt><dd data-home-status-value="runtime">Unavailable</dd></div>
+                      <div><dt>AI Provider</dt><dd data-home-status-value="provider">Unavailable</dd></div>
+                      <div><dt>Human Review</dt><dd data-home-status-value="review">Unavailable</dd></div>
+                    </dl>
+                  </section>
                   <button type="button" data-section="core" class="home-reference-status-item">
                     <span class="home-status-emblem" aria-hidden="true">◇</span>
                     <span><strong>HUMAN OVERSIGHT</strong><small>Authority remains with you</small></span>
