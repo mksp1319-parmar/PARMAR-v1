@@ -112,11 +112,17 @@
         // not cause the mapper to jump to the next consonant.
         cursor += mark.length;
       }
+      // In a multi-grapheme word, keep the initial consonant as the
+      // boundary pose (e.g. भा in भारत). For an isolated syllable, the
+      // attached matra supplies the vowel pose (e.g. भा by itself).
+      if (cursor < text.length && /[\p{L}]/u.test(text[cursor])) {
+        return devanagariVisemes.get(base) || null;
+      }
       return devanagariVisemes.get(vowelSign || base) || null;
     }
     if (locale !== 'en' && !locale.startsWith('en-')) return null;
 
-    const isLetter = (character) => /[\\p{L}\\p{M}]/u.test(character || '');
+    const isLetter = (character) => /[\p{L}\p{M}]/u.test(character || '');
     let index = offset;
     while (index < text.length && !isLetter(text[index])) index += 1;
     if (index >= text.length) return null;
