@@ -728,3 +728,8 @@ Added deterministic export-registry checkpoints and caller-held HMAC signing/ver
 Added an independent-anchor receipt contract for signed delegation verification-export registry checkpoints. Receipts bind the exact checkpoint digest, registry head, export count, anchor identity, monotonic sequence, nonce, receipt ID, and issue time. The external anchor key signs the receipt; the checkpoint signature is separately verified using its caller-held key before persistence.
 
 Receipts are retained in SQLite with unique receipt IDs/nonces and per-anchor sequence constraints, plus a local append-only hash chain, integrity verification, and bounded listing. This is a local receipt-recording foundation, not a live external anchor service: no outbound network, scheduler, background worker, or runtime activation. HMAC uses shared-secret keys and is not asymmetric non-repudiation. Runtime NO-GO remains.
+
+
+### CONNECT-133 — Portable independent-anchor receipt evidence
+
+Extended CONNECT-132 receipts to require the actual signed registry checkpoint envelope during recording. The checkpoint is independently verified and compared field-for-field with the receipt binding; a caller cannot manufacture a checkpoint signature from a digest/head/count claim. Added an adversarial regression test for a forged checkpoint signature.
