@@ -372,7 +372,8 @@ class SQLiteInvitationRegistry(InvitationRegistry):
 
     def submit_request(
         self, *, invitation_token: str, client_id: str, client_name: str,
-        requested_scopes: Iterable[str], now: datetime | None = None,
+        requested_scopes: Iterable[str], invitation_id: str | None = None,
+        now: datetime | None = None,
     ) -> ConnectionRequest:
         current = self._now(now)
         if not isinstance(invitation_token, str) or not invitation_token or len(invitation_token) > 256:
@@ -392,6 +393,15 @@ class SQLiteInvitationRegistry(InvitationRegistry):
             if row is None:
                 db.rollback()
                 raise InvitationNotFound("Invitation is invalid or unavailable.")
+            if invitation_id is not None:
+                try:
+                    expected_invitation_id = self._identity(invitation_id, "invitation_id")
+                except InvalidInvitation:
+                    db.rollback()
+                    raise InvitationNotFound("Invitation is invalid or unavailable.")
+                if not hmac.compare_digest(row["invitation_id"], expected_invitation_id):
+                    db.rollback()
+                    raise InvitationNotFound("Invitation is invalid or unavailable.")
             if row["status"] != "pending":
                 db.rollback()
                 raise InvitationAlreadyUsed("Invitation is no longer available.")
