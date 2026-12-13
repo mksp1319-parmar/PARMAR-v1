@@ -2078,6 +2078,20 @@ def test_consent_delegation_verification_export_anchor_receipt_lifecycle(tmp_pat
             checkpoint_envelope=signed,checkpoint_key=checkpoint_key,expected_checkpoint_key_id="registry-checkpoint-132")
 
 
+    exported=registry.export_consent_recovery_authority_delegation_verification_anchor_receipts(
+        anchor_keys={"independent-anchor-132":anchor_key},
+        package_key=b"anchor-export-package-key-material-32",
+        package_key_id="anchor-export-package")
+    verified=SQLiteInvitationRegistry.verify_consent_recovery_authority_delegation_verification_anchor_receipt_export(
+        exported,anchor_keys={"independent-anchor-132":anchor_key},
+        package_key=b"anchor-export-package-key-material-32",
+        expected_package_key_id="anchor-export-package")
+    assert verified["receipt_count"]==1
+    assert SQLiteInvitationRegistry.verify_consent_recovery_authority_delegation_verification_anchor_receipt_export_progression(
+        exported,exported,anchor_keys={"independent-anchor-132":anchor_key},
+        package_key=b"anchor-export-package-key-material-32",
+        expected_package_key_id="anchor-export-package")["verified"] is True
+
 def test_consent_delegation_verification_anchor_rejects_untrusted_checkpoint_binding(tmp_path):
     registry=SQLiteInvitationRegistry(str(tmp_path/"anchor-receipt-binding.db"))
     checkpoint_key=b"checkpoint-binding-key-material-32bytes"
