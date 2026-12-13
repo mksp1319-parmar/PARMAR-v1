@@ -1951,7 +1951,7 @@ def test_validation_anchor_export_key_history_enforces_rotation_cutover(tmp_path
     )
     old_key, new_key = b"o" * 32, b"n" * 32
     common = dict(
-        expected_anchor_key_id="anchor-main", checkpoint_envelope=checkpoint,
+        expected_anchor_key_id="anchor-key-v1", checkpoint_envelope=checkpoint,
         checkpoint_key=b"c" * 32, expected_checkpoint_key_id="validation-checkpoint-v1",
     )
     first = _make_validation_anchor_receipt(
@@ -2029,4 +2029,84 @@ def test_validation_anchor_export_key_history_rejects_wrong_key_chain_and_cutove
     duplicate["new_key_id"] = "anchor-key-v1"
     args["rotations"] = [{"rotation": duplicate, "old_key": old_key, "new_key": new_key}]
     with pytest.raises(ValueError, match="duplicate key ID"):
+        SQLiteInvitationRegistry.verify_recovery_delivery_validation_anchor_receipt_export_with_key_history(**args)
+
+
+
+def test_validation_anchor_export_key_history_rejects_retired_key_after_cutover(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    checkpoint = registry.sign_recovery_delivery_validation_checkpoint(
+        registry.create_recovery_delivery_validation_checkpoint(),
+        key=b"c" * 32, key_id="validation-checkpoint-v1"
+    )
+    old_key, new_key = b"o" * 32, b"n" * 32
+    retired_receipt = _make_validation_anchor_receipt(
+        registry, checkpoint, key_id="anchor-key-v1", key=old_key,
+        receipt_id="retired-r2", nonce="retired-n2", sequence=2,
+    )
+    registry.record_recovery_delivery_validation_anchor_receipt(
+        retired_receipt, receipt_key=old_key, expected_anchor_key_id="anchor-key-v1",
+        checkpoint_envelope=checkpoint, checkpoint_key=b"c" * 32,
+        expected_checkpoint_key_id="validation-checkpoint-v1",
+    )
+    package = registry.export_recovery_delivery_validation_anchor_receipts(
+        package_key=b"package-export-key-material-32-bytes", package_key_id="receipt-export-v1",
+    )
+    rotation = SQLiteInvitationRegistry.create_recovery_delivery_anchor_key_rotation(
+        anchor_id="anchor-main", old_key_id="anchor-key-v1", new_key_id="anchor-key-v2",
+        effective_sequence=2, issued_at="2026-12-13T00:00:00+00:00",
+        old_key=old_key, new_key=new_key,
+    )
+    with pytest.raises(ValueError, match="cutover"):
+        SQLiteInvitationRegistry.verify_recovery_delivery_validation_anchor_receipt_export_with_key_history(
+            package, anchor_id="anchor-main", initial_key_id="anchor-key-v1",
+            initial_key=old_key,
+            rotations=[{"rotation": rotation, "old_key": old_key, "new_key": new_key}],
+            checkpoint_keys={"validation-checkpoint-v1": b"c" * 32},
+            package_key=b"package-export-key-material-32-bytes",
+            expected_package_key_id="receipt-export-v1",
+        )
+
+
+def test_validation_anchor_export_key_history_rejects_discontinuous_rotation_and_anchor():
+    old_key, new_key, final_key = b"o" * 32, b"n" * 32, b"f" * 32
+    first = SQLiteInvitationRegistry.create_recovery_delivery_anchor_key_rotation(
+        anchor_id="anchor-main", old_key_id="anchor-key-v1", new_key_id="anchor-key-v2",
+        effective_sequence=10, issued_at="2026-12-13T00:00:00+00:00",
+        old_key=old_key, new_key=new_key,
+    )
+    broken = SQLiteInvitationRegistry.create_recovery_delivery_anchor_key_rotation(
+        anchor_id="anchor-main", old_key_id="unexpected-key", new_key_id="anchor-key-v3",
+        effective_sequence=20, issued_at="2026-12-13T00:00:00+00:00",
+        old_key=new_key, new_key=final_key,
+    )
+    empty_package = {
+        "format": "parmar-connect-validation-anchor-receipt-export-v1",
+        "receipts": [], "package_key_id": "receipt-export-v1",
+    }
+    canonical = json.dumps(
+        {key: empty_package[key] for key in ("format", "receipts")},
+        sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False,
+    ).encode("ascii")
+    empty_package["package_sha256"] = hashlib.sha256(canonical).hexdigest()
+    empty_package["package_signature"] = hmac.new(
+        b"package-export-key-material-32-bytes", canonical, hashlib.sha256
+    ).hexdigest()
+    args = dict(
+        package=empty_package, anchor_id="anchor-main", initial_key_id="anchor-key-v1",
+        initial_key=old_key,
+        rotations=[
+            {"rotation": first, "old_key": old_key, "new_key": new_key},
+            {"rotation": broken, "old_key": new_key, "new_key": final_key},
+        ],
+        checkpoint_keys={}, package_key=b"package-export-key-material-32-bytes",
+        expected_package_key_id="receipt-export-v1",
+    )
+    with pytest.raises(ValueError, match="continuity mismatch"):
+        SQLiteInvitationRegistry.verify_recovery_delivery_validation_anchor_receipt_export_with_key_history(**args)
+    args["rotations"] = [
+        {"rotation": first, "old_key": old_key, "new_key": new_key}
+    ]
+    args["anchor_id"] = "different-anchor"
+    with pytest.raises(ValueError, match="identity or continuity mismatch"):
         SQLiteInvitationRegistry.verify_recovery_delivery_validation_anchor_receipt_export_with_key_history(**args)
