@@ -5900,6 +5900,9 @@ class SQLiteInvitationRegistry(InvitationRegistry):
             digest = hashlib.sha256(self._canonical_anchor_revocation_history_payload(cert)).hexdigest()
             event_hash = hashlib.sha256(self._canonical_anchor_revocation_history_payload(event)).hexdigest()
             if (digest != row["certificate_sha256"] or row["effective_sequence"] != cert["effective_sequence"]
+                or row["revoked_key_id"] != revoked_id
+                or row["replacement_key_id"] != replacement_id
+                or row["recovery_authority_key_id"] != authority_id
                 or event_hash != row["event_hash"]):
                 raise ValueError("CONNECT anchor revocation history evidence or event digest mismatch.")
             seen_revoked.add(revoked_id)
