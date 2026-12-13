@@ -978,3 +978,80 @@ def test_response_write_disconnect_still_releases_connection_resources(
     assert followup.startswith(b"HTTP/1.1 200 OK\r\n")
     assert host._active_connections == 0
     assert host.shutdown(wait=True, timeout=0) is True
+
+
+
+@pytestmark_tls
+def test_real_https_host_passes_direct_tls_socket_to_external_redemption_resolver(
+    tmp_path, server_certificate,
+):
+    from PARMAR.connect.client_auth import VerifiedClientIdentity
+
+    cert, key = server_certificate
+    server_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    server_context.minimum_version = ssl.TLSVersion.TLSv1_2
+    server_context.load_cert_chain(str(cert), str(key))
+
+    clients = OAuthClientRegistry((
+        OAuthClientRegistration(
+            client_id="host-redemption-client",
+            redirect_uris=("https://client.example/callback",),
+            allowed_scopes=frozenset({"connect.tools.read"}),
+        ),
+    ))
+    issuer = "https://parmar.example"
+    registry = SQLiteInvitationRegistry(tmp_path / "host-redemption.sqlite3")
+    invitation = registry.create(
+        owner_id="owner-host", scopes={"connect.tools.read"}
+    )
+    discovery = OAuthDiscovery(
+        issuer=issuer, resource=issuer + "/mcp", clients=clients
+    )
+    token_endpoint = OAuthTokenEndpoint(
+        registry=registry, clients=clients,
+        issuer=issuer, resource=issuer + "/mcp",
+    )
+    observed = []
+
+    def resolve_client(connection):
+        observed.append(connection)
+        if not isinstance(connection, ssl.SSLSocket):
+            raise PermissionError("direct TLS socket required")
+        return VerifiedClientIdentity(
+            client_id="host-redemption-client",
+            client_name="Host Redemption Test",
+        )
+
+    adapter = ConnectExternalHTTPAdapter(
+        discovery=discovery,
+        token_handler=OAuthTokenHTTPHandler(endpoint=token_endpoint),
+        mcp_transport=StreamableHTTPTransport(),
+        redemption_registry=registry,
+        client_identity_resolver=resolve_client,
+    )
+    host = make_host(
+        tmp_path, tls_context=server_context, adapter=adapter,
+    )
+    payload = json.dumps({
+        "invitation_id": invitation.invitation_id,
+        "invitation_token": invitation.token,
+        "requested_scopes": ["connect.tools.read"],
+    }).encode()
+    request = (
+        b"POST /api/connect/redemptions HTTP/1.1\\r\\n"
+        b"Host: parmar.example\\r\\n"
+        b"Content-Type: application/json\\r\\n"
+        + f"Content-Length: {len(payload)}\\r\\n".encode()
+        + b"Connection: close\\r\\n\\r\\n"
+        + payload
+    )
+    server_side, client_side = socket.socketpair()
+    response = _serve_tls_request(
+        host, server_side, client_side, request, cert,
+    )
+    assert response.startswith(b"HTTP/1.1 202 Accepted\\r\\n")
+    assert len(observed) == 1
+    assert isinstance(observed[0], ssl.SSLSocket)
+    pending = registry.pending_for_owner(owner_id="owner-host")
+    assert len(pending) == 1
+    assert pending[0].client_id == "host-redemption-client"
