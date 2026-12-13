@@ -80,6 +80,32 @@ def test_registry_rejects_duplicate_ids_and_non_tuple_input():
         ClientCompatibilityRegistry([descriptor()])
 
 
+@pytest.mark.parametrize(
+    "client_id,display_name",
+    [
+        ("openai.chatgpt", "ChatGPT"),
+        ("anthropic.claude", "Claude"),
+    ],
+)
+def test_named_external_clients_stay_unverified_without_end_to_end_evidence(
+    client_id, display_name
+):
+    # Protocol-level support in a vendor product is not evidence that PARMAR
+    # has completed that vendor's OAuth registration and deployed-host flow.
+    client = descriptor(
+        client_id=client_id,
+        display_name=display_name,
+        status="unverified",
+    )
+    registry = ClientCompatibilityRegistry((client,))
+    assert not registry.is_compatible(
+        client_id,
+        protocol="mcp",
+        transport="streamable-http",
+        authentication_method="oauth2-authorization-code-pkce-s256",
+    )
+
+
 def test_unknown_or_disabled_client_fails_closed():
     disabled = descriptor(status="disabled")
     registry = ClientCompatibilityRegistry((disabled,))
