@@ -29,9 +29,9 @@ def make_glb(path: Path, *, omit_joint=None):
         "nodes":nodes,
         "skins":[{"joints":joints}],
         "meshes":[{"extras":{"targetNames":targets},"primitives":[
-            {"attributes":{"POSITION":0},"indices":1}
+            {"attributes":{"POSITION":0,"JOINTS_0":2,"WEIGHTS_0":3},"indices":1}
         ]}],
-        "accessors":[{"count":80001,"min":[-0.4,-0.3,0.0],"max":[0.4,0.3,1.8]},{"count":240000}],
+        "accessors":[{"count":80001,"min":[-0.4,-0.3,0.0],"max":[0.4,0.3,1.8]},{"count":240000},{"count":80001},{"count":80001}],
         "images":[{"uri":"skin.png"},{"uri":"hair.png"},{"uri":"fabric.png"}],
         "animations":[{"name":"idle"},{"name":"walk"},{"name":"run"}]
     }
@@ -49,6 +49,22 @@ class CandidateValidationTests(unittest.TestCase):
             self.assertEqual(report["status"],"PASS",report["errors"])
             self.assertEqual(report["missing_full_body_rig_regions"],[])
             self.assertEqual(len(report["speech_visemes_found"]),14)
+
+    def test_missing_vertex_skinning_attributes_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/"candidate.glb"
+            make_glb(path)
+            data=path.read_bytes()
+            doc_start=20
+            doc_end=struct.unpack_from("<I",data,12)[0]+20
+            doc=json.loads(data[doc_start:doc_end].decode().rstrip(" "))
+            doc["meshes"][0]["primitives"][0]["attributes"].pop("WEIGHTS_0")
+            payload=json.dumps(doc,separators=(",",":")).encode()
+            payload+=b" " * ((4-len(payload)%4)%4)
+            path.write_bytes(struct.pack("<III",0x46546C67,2,12+8+len(payload))+struct.pack("<II",len(payload),0x4E4F534A)+payload)
+            report=inspect(path)
+            self.assertEqual(report["status"],"FAIL")
+            self.assertTrue(any("missing JOINTS_0/WEIGHTS_0" in issue for issue in report["skinning_issues"]))
 
     def test_missing_left_foot_fails_full_body_gate(self):
         with tempfile.TemporaryDirectory() as tmp:
