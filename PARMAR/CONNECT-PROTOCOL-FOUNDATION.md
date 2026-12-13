@@ -707,3 +707,10 @@ Added read-only registry integrity verification and bounded metadata listing. Ve
 Added an append-only SQLite history for successful cryptographic verification of retained delegation checkpoints. A verification event is recorded only after the portable evidence package, checkpoint signature, key IDs, and retained registry binding all validate. Events bind checkpoint/package digests, reviewer key ID, timestamp, previous hash, and event hash in one transaction.
 
 Added full-chain and retained-checkpoint reference verification, bounded metadata listing, deterministic verification-history checkpoints, and caller-key HMAC signing/verification. Failed verification does not create a success event. The audit chain is local and tamper-evident, not immutable; external custody is still required. No keys are persisted, and no network, worker, listener, import/restore, or runtime activation is introduced. Runtime NO-GO remains in force.
+
+
+## CONNECT-130 — Portable verification-history export and continuity
+
+Added a read-only portable export containing retained signed delegation checkpoint envelopes and the append-only successful-verification event chain. The export is canonicalized, SHA-256 digested, and HMAC-signed with a caller-held export key. Detached verification checks the export signature, every retained checkpoint signature using caller-supplied checkpoint-key mappings, checkpoint/package bindings, event hashes, and the complete event chain. Trusted-versus-candidate progression rejects rollback and any changed trusted event prefix.
+
+Important boundary: the portable package proves integrity and continuity of recorded verification events and retained checkpoint signatures; it does not independently replay the original delegation evidence verification because original evidence packages and their trust mappings are not stored in this registry. HMAC remains shared-secret authentication, not asymmetric non-repudiation. No keys are exported, and no network, worker, import/restore, listener, or runtime activation is added. Runtime NO-GO remains.
