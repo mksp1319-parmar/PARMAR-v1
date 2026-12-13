@@ -129,6 +129,17 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                     claim_token TEXT NOT NULL,
                     lease_expires_at TEXT NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS connect_recovery_delivery_validation_events (
+                    validation_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    report_sha256 TEXT NOT NULL,
+                    evidence_sha256 TEXT NOT NULL,
+                    key_id TEXT NOT NULL,
+                    validated_at TEXT NOT NULL,
+                    previous_hash TEXT NOT NULL,
+                    event_hash TEXT NOT NULL UNIQUE
+                );
+                CREATE INDEX IF NOT EXISTS idx_connect_recovery_delivery_validation_time
+                    ON connect_recovery_delivery_validation_events(validated_at, validation_id);
                 CREATE TABLE IF NOT EXISTS connect_recovery_export_delivery_events (
                     delivery_id INTEGER PRIMARY KEY AUTOINCREMENT,
                     export_sha256 TEXT NOT NULL UNIQUE,
@@ -1809,6 +1820,151 @@ class SQLiteInvitationRegistry(InvitationRegistry):
             "event_chain_verified": True,
             "verified": True,
         }
+
+    @staticmethod
+    def _canonical_recovery_delivery_validation_report(report):
+        return json.dumps(
+            {key: report[key] for key in (
+                "format", "created_at", "evidence_sha256", "validation"
+            )},
+            sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False,
+        ).encode("ascii")
+
+    @staticmethod
+    def _recovery_delivery_validation_event_hash(fields):
+        return hashlib.sha256(json.dumps(
+            fields, sort_keys=True, separators=(",", ":"),
+            ensure_ascii=True, allow_nan=False,
+        ).encode("ascii")).hexdigest()
+
+    def create_recovery_delivery_validation_report(
+        self, evidence, *, trusted_key, trusted_key_id, handoff_key, handoff_key_id,
+    ):
+        """Validate portable evidence, sign a concise report, and audit successful validation."""
+        result = self.verify_recovery_delivery_evidence_bundle(
+            evidence, trusted_key=trusted_key, trusted_key_id=trusted_key_id,
+            handoff_key=handoff_key, expected_handoff_key_id=handoff_key_id,
+        )
+        evidence_bytes = self._canonical_recovery_delivery_evidence_payload(evidence)
+        evidence_digest = hashlib.sha256(evidence_bytes).hexdigest()
+        created_at = datetime.now(timezone.utc).isoformat()
+        report = {
+            "format": "parmar-connect-recovery-delivery-validation-report-v1",
+            "created_at": created_at,
+            "evidence_sha256": evidence_digest,
+            "validation": result,
+        }
+        canonical = self._canonical_recovery_delivery_validation_report(report)
+        report_digest = hashlib.sha256(canonical).hexdigest()
+        safe_key_id = self._backup_key_id(handoff_key_id)
+        signature = hmac.new(handoff_key, canonical, hashlib.sha256).hexdigest()
+        envelope = {
+            **report, "report_sha256": report_digest,
+            "key_id": safe_key_id, "signature": signature,
+        }
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            previous = db.execute(
+                "SELECT event_hash FROM connect_recovery_delivery_validation_events "
+                "ORDER BY validation_id DESC LIMIT 1"
+            ).fetchone()
+            previous_hash = str(previous["event_hash"]) if previous else "0" * 64
+            fields = {
+                "report_sha256": report_digest,
+                "evidence_sha256": evidence_digest,
+                "key_id": safe_key_id,
+                "validated_at": created_at,
+                "previous_hash": previous_hash,
+            }
+            event_hash = self._recovery_delivery_validation_event_hash(fields)
+            db.execute(
+                """INSERT INTO connect_recovery_delivery_validation_events
+                   (report_sha256, evidence_sha256, key_id, validated_at, previous_hash, event_hash)
+                   VALUES (?, ?, ?, ?, ?, ?)""",
+                (report_digest, evidence_digest, safe_key_id, created_at, previous_hash, event_hash),
+            )
+            db.commit()
+        return envelope
+
+    @classmethod
+    def verify_recovery_delivery_validation_report(cls, report, *, key, expected_key_id):
+        required = {
+            "format", "created_at", "evidence_sha256", "validation",
+            "report_sha256", "key_id", "signature",
+        }
+        if not isinstance(report, dict) or set(report) != required:
+            raise ValueError("CONNECT recovery delivery validation report shape is invalid.")
+        if report["format"] != "parmar-connect-recovery-delivery-validation-report-v1":
+            raise ValueError("CONNECT recovery delivery validation report format is unsupported.")
+        if not isinstance(key, bytes) or len(key) < 32:
+            raise ValueError("CONNECT recovery delivery validation key must be at least 32 bytes.")
+        safe_key_id = cls._backup_key_id(expected_key_id)
+        if report["key_id"] != safe_key_id:
+            raise ValueError("CONNECT recovery delivery validation key ID mismatch.")
+        for field in ("evidence_sha256", "report_sha256", "signature"):
+            value = report[field]
+            if not isinstance(value, str) or len(value) != 64 or any(ch not in "0123456789abcdef" for ch in value):
+                raise ValueError("CONNECT recovery delivery validation digest is invalid.")
+        validation = report["validation"]
+        if not isinstance(validation, dict) or validation.get("verified") is not True or validation.get("event_chain_verified") is not True:
+            raise ValueError("CONNECT recovery delivery validation result is invalid.")
+        payload = {key: report[key] for key in (
+            "format", "created_at", "evidence_sha256", "validation"
+        )}
+        canonical = cls._canonical_recovery_delivery_validation_report(payload)
+        digest = hashlib.sha256(canonical).hexdigest()
+        if not hmac.compare_digest(report["report_sha256"], digest):
+            raise ValueError("CONNECT recovery delivery validation report digest mismatch.")
+        expected = hmac.new(key, canonical, hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(report["signature"], expected):
+            raise ValueError("CONNECT recovery delivery validation report signature verification failed.")
+        return {
+            "report_sha256": digest,
+            "evidence_sha256": report["evidence_sha256"],
+            "key_id": safe_key_id,
+            "verified": True,
+        }
+
+    def verify_recovery_delivery_validation_history(self):
+        """Verify the append-only local hash chain of successful evidence validations."""
+        with self._connect() as db:
+            rows = db.execute(
+                """SELECT report_sha256, evidence_sha256, key_id, validated_at,
+                          previous_hash, event_hash
+                   FROM connect_recovery_delivery_validation_events
+                   ORDER BY validation_id"""
+            ).fetchall()
+        previous_hash = "0" * 64
+        for row in rows:
+            fields = {
+                "report_sha256": row["report_sha256"],
+                "evidence_sha256": row["evidence_sha256"],
+                "key_id": row["key_id"],
+                "validated_at": row["validated_at"],
+                "previous_hash": row["previous_hash"],
+            }
+            if (
+                fields["previous_hash"] != previous_hash
+                or not hmac.compare_digest(
+                    str(row["event_hash"]), self._recovery_delivery_validation_event_hash(fields)
+                )
+            ):
+                raise sqlite3.DatabaseError("CONNECT recovery delivery validation history mismatch.")
+            previous_hash = str(row["event_hash"])
+        return True
+
+    def list_recovery_delivery_validation_events(self, *, limit=100):
+        if type(limit) is not int or not 1 <= limit <= 500:
+            raise ValueError("CONNECT recovery delivery validation limit must be between 1 and 500.")
+        self.verify_recovery_delivery_validation_history()
+        with self._connect() as db:
+            rows = db.execute(
+                """SELECT validation_id, report_sha256, evidence_sha256, key_id,
+                          validated_at, previous_hash, event_hash
+                   FROM connect_recovery_delivery_validation_events
+                   ORDER BY validation_id DESC LIMIT ?""", (limit,)
+            ).fetchall()
+        return [dict(row) for row in rows]
 
     def verify_recovery_export_delivery_progression(
         self,
