@@ -1746,6 +1746,167 @@ class SQLiteInvitationRegistry(InvitationRegistry):
         }
 
     @classmethod
+    def verify_consent_revocation_anchor_receipt_export_with_key_history_and_revocations(
+        cls, package: dict[str, object], *, anchor_id: str, initial_key_id: str,
+        initial_key: bytes, rotations: list[dict[str, object]],
+        revocations: list[dict[str, object]],
+        recovery_authority_keys: dict[str, bytes],
+        checkpoint_keys: dict[str, bytes], package_key: bytes,
+        expected_package_key_id: str,
+    ) -> dict[str, object]:
+        """Verify consent receipt evidence against explicit rotation and revocation trust history."""
+        safe_anchor = cls._backup_key_id(anchor_id)
+        active_id = cls._backup_key_id(initial_key_id)
+        if not isinstance(initial_key, bytes) or len(initial_key) < 32:
+            raise ValueError("CONNECT initial trusted anchor key must be at least 32 bytes.")
+        if not isinstance(rotations, list) or not isinstance(revocations, list):
+            raise ValueError("CONNECT anchor trust history must use rotation and revocation lists.")
+        if not isinstance(recovery_authority_keys, dict):
+            raise ValueError("CONNECT recovery-authority trust mapping is invalid.")
+        active_key = initial_key
+        trusted_keys = {active_id: initial_key}
+        seen_ids = {active_id}
+        verified_rotations = []
+        last_cutover = 0
+        for item in rotations:
+            if not isinstance(item, dict) or set(item) != {"rotation", "old_key", "new_key"}:
+                raise ValueError("CONNECT consent anchor rotation entry shape is invalid.")
+            cert = item["rotation"]
+            if not isinstance(cert, dict):
+                raise ValueError("CONNECT consent anchor rotation certificate is invalid.")
+            old_id = cls._backup_key_id(cert.get("old_key_id"))
+            new_id = cls._backup_key_id(cert.get("new_key_id"))
+            sequence = cert.get("effective_sequence")
+            if (
+                cert.get("anchor_id") != safe_anchor or old_id != active_id
+                or new_id in seen_ids or isinstance(sequence, bool)
+                or not isinstance(sequence, int) or sequence <= last_cutover
+            ):
+                raise ValueError("CONNECT consent anchor rotation identity, replay, or cutover is invalid.")
+            old_key, new_key = item["old_key"], item["new_key"]
+            if not isinstance(old_key, bytes) or not hmac.compare_digest(old_key, active_key):
+                raise ValueError("CONNECT consent anchor rotation does not continue the trusted key.")
+            cls.verify_recovery_delivery_anchor_key_rotation(
+                cert, old_key=old_key, new_key=new_key,
+                expected_anchor_id=safe_anchor, expected_old_key_id=active_id,
+                expected_new_key_id=new_id,
+            )
+            trusted_keys[new_id] = new_key
+            seen_ids.add(new_id)
+            verified_rotations.append({
+                "old_key_id": active_id, "new_key_id": new_id,
+                "effective_sequence": sequence,
+            })
+            active_id, active_key, last_cutover = new_id, new_key, sequence
+
+        verified_revocations = []
+        revoked_ids = set()
+        last_revocation_cutover = 0
+        for item in revocations:
+            if not isinstance(item, dict) or set(item) != {"certificate", "authority_key"}:
+                raise ValueError("CONNECT consent anchor revocation entry shape is invalid.")
+            cert = item["certificate"]
+            if not isinstance(cert, dict):
+                raise ValueError("CONNECT consent anchor revocation certificate is invalid.")
+            authority_id = cls._backup_key_id(cert.get("authority_key_id"))
+            trusted_authority = recovery_authority_keys.get(authority_id)
+            authority_key = item["authority_key"]
+            if (
+                not isinstance(trusted_authority, bytes)
+                or not isinstance(authority_key, bytes)
+                or not hmac.compare_digest(trusted_authority, authority_key)
+            ):
+                raise ValueError("CONNECT recovery authority is not independently trusted.")
+            revoked_id = cls._backup_key_id(cert.get("revoked_key_id"))
+            sequence = cert.get("effective_sequence")
+            if (
+                revoked_id in revoked_ids or revoked_id not in trusted_keys
+                or isinstance(sequence, bool) or not isinstance(sequence, int)
+                or sequence <= last_revocation_cutover
+            ):
+                raise ValueError("CONNECT consent anchor revocation identity, replay, or cutover is invalid.")
+            verified = cls.verify_recovery_delivery_anchor_key_revocation(
+                cert, recovery_authority_key=authority_key,
+                expected_anchor_id=safe_anchor, expected_revoked_key_id=revoked_id,
+                expected_authority_key_id=authority_id,
+            )
+            revoked_ids.add(revoked_id)
+            last_revocation_cutover = sequence
+            verified_revocations.append(verified)
+
+        base = cls.verify_consent_revocation_anchor_receipt_export(
+            package, receipt_keys=trusted_keys, checkpoint_keys=checkpoint_keys,
+            package_key=package_key, expected_package_key_id=expected_package_key_id,
+        )
+        for entry in package["receipts"]:
+            receipt = entry["receipt"]
+            sequence = receipt["anchor_sequence"]
+            expected_id = cls._backup_key_id(initial_key_id)
+            for rotation in verified_rotations:
+                if sequence >= rotation["effective_sequence"]:
+                    expected_id = rotation["new_key_id"]
+                else:
+                    break
+            if receipt["anchor_key_id"] != expected_id:
+                raise ValueError("CONNECT consent receipt key ID violates the verified rotation cutover.")
+            for revocation in verified_revocations:
+                if (
+                    receipt["anchor_key_id"] == revocation["revoked_key_id"]
+                    and sequence >= revocation["effective_sequence"]
+                ):
+                    raise ValueError("CONNECT consent receipt uses a revoked key at or after its cutover.")
+        return {
+            **base, "anchor_id": safe_anchor,
+            "verified_key_ids": list(trusted_keys),
+            "verified_rotation_count": len(verified_rotations),
+            "verified_revocation_count": len(verified_revocations),
+            "revoked_key_ids": [item["revoked_key_id"] for item in verified_revocations],
+        }
+
+    @classmethod
+    def verify_consent_revocation_anchor_receipt_export_progression_with_key_history(
+        cls, trusted_package: dict[str, object], candidate_package: dict[str, object], *,
+        anchor_id: str, initial_key_id: str, initial_key: bytes,
+        rotations: list[dict[str, object]], revocations: list[dict[str, object]],
+        recovery_authority_keys: dict[str, bytes],
+        checkpoint_keys: dict[str, bytes], package_key: bytes,
+        expected_package_key_id: str,
+    ) -> dict[str, object]:
+        """Apply one identical externally trusted key history to both receipt exports."""
+        common = {
+            "anchor_id": anchor_id, "initial_key_id": initial_key_id,
+            "initial_key": initial_key, "rotations": rotations,
+            "revocations": revocations,
+            "recovery_authority_keys": recovery_authority_keys,
+            "checkpoint_keys": checkpoint_keys, "package_key": package_key,
+            "expected_package_key_id": expected_package_key_id,
+        }
+        trusted = cls.verify_consent_revocation_anchor_receipt_export_with_key_history_and_revocations(
+            trusted_package, **common
+        )
+        candidate = cls.verify_consent_revocation_anchor_receipt_export_with_key_history_and_revocations(
+            candidate_package, **common
+        )
+        trusted_records = trusted_package["receipts"]
+        candidate_records = candidate_package["receipts"]
+        if len(candidate_records) < len(trusted_records):
+            raise ValueError("CONNECT consent receipt export rollback detected.")
+        for index, record in enumerate(trusted_records):
+            if candidate_records[index]["event"] != record["event"]:
+                raise ValueError("CONNECT consent receipt export trusted-prefix mismatch or fork detected.")
+        return {
+            "verified": True, "trusted_receipt_count": trusted["receipt_count"],
+            "candidate_receipt_count": candidate["receipt_count"],
+            "advanced": candidate["receipt_count"] > trusted["receipt_count"],
+            "trusted_prefix_head_hash": trusted["head_hash"],
+            "candidate_head_hash": candidate["head_hash"],
+            "candidate_package_sha256": candidate["package_sha256"],
+            "verified_rotation_count": candidate["verified_rotation_count"],
+            "verified_revocation_count": candidate["verified_revocation_count"],
+            "verified_key_ids": candidate["verified_key_ids"],
+        }
+
+    @classmethod
     def verify_consent_revocation_anchor_receipt_export_progression(
         cls, trusted_package: dict[str, object], candidate_package: dict[str, object], *,
         receipt_keys: dict[str, bytes], checkpoint_keys: dict[str, bytes],
