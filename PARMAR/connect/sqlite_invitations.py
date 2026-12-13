@@ -6603,6 +6603,82 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                 "expiry_eligible": bool(expired and not held),
                 "destructive_purge_performed": False}
 
+    def export_consent_recovery_authority_delegation_verification_anchor_trust_decision_retention_history(
+        self, *, actor_keys, package_key, package_key_id, limit=500,
+    ):
+        """Export verified signed retention directives without exporting authority keys."""
+        if type(limit) is not int or not 1 <= limit <= 5000:
+            raise ValueError("CONNECT retention export limit is invalid.")
+        events = self.list_consent_recovery_authority_delegation_verification_anchor_trust_decision_retention_events(
+            actor_keys=actor_keys, limit=limit)
+        if not isinstance(package_key, bytes) or len(package_key) < 32:
+            raise ValueError("CONNECT retention export requires a caller-held package key.")
+        payload = {
+            "format": "parmar-connect-anchor-trust-decision-retention-export-v1",
+            "package_key_id": self._backup_key_id(package_key_id),
+            "event_count": len(events),
+            "head_hash": events[-1]["event_hash"] if events else "0" * 64,
+            "events": events,
+        }
+        canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"),
+                               ensure_ascii=True, allow_nan=False).encode("ascii")
+        return {**payload,
+                "package_sha256": hashlib.sha256(canonical).hexdigest(),
+                "signature": hmac.new(
+                    package_key, b"PARMAR-CONNECT-RETENTION-EXPORT\\0" + canonical,
+                    hashlib.sha256).hexdigest()}
+
+    @classmethod
+    def verify_consent_recovery_authority_delegation_verification_anchor_trust_decision_retention_history_export(
+        cls, package, *, actor_keys, package_key, expected_package_key_id,
+    ):
+        fields = {"format", "package_key_id", "event_count", "head_hash", "events",
+                  "package_sha256", "signature"}
+        if not isinstance(package, dict) or set(package) != fields:
+            raise ValueError("CONNECT retention export package shape is invalid.")
+        payload = {key: package[key] for key in
+                   ("format", "package_key_id", "event_count", "head_hash", "events")}
+        if (payload["format"] != "parmar-connect-anchor-trust-decision-retention-export-v1"
+            or payload["package_key_id"] != cls._backup_key_id(expected_package_key_id)
+            or not isinstance(package_key, bytes) or len(package_key) < 32
+            or type(payload["event_count"]) is not int or payload["event_count"] < 0
+            or not isinstance(payload["events"], list)
+            or len(payload["events"]) != payload["event_count"]):
+            raise ValueError("CONNECT retention export identity or count is invalid.")
+        canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"),
+                               ensure_ascii=True, allow_nan=False).encode("ascii")
+        digest = hashlib.sha256(canonical).hexdigest()
+        signature = hmac.new(package_key, b"PARMAR-CONNECT-RETENTION-EXPORT\\0" + canonical,
+                             hashlib.sha256).hexdigest()
+        if (not hmac.compare_digest(str(package["package_sha256"]), digest)
+            or not hmac.compare_digest(str(package["signature"]), signature)):
+            raise ValueError("CONNECT retention export package signature or digest is invalid.")
+        verified = cls.verify_consent_recovery_authority_delegation_verification_anchor_trust_decision_retention_history(
+            payload["events"], actor_keys=actor_keys)
+        if verified["head_hash"] != payload["head_hash"]:
+            raise ValueError("CONNECT retention export head hash mismatch.")
+        return {"verified": True, "event_count": verified["event_count"],
+                "head_hash": verified["head_hash"], "package_sha256": digest}
+
+    @classmethod
+    def verify_consent_recovery_authority_delegation_verification_anchor_trust_decision_retention_history_export_progression(
+        cls, trusted_package, candidate_package, *, actor_keys, package_key,
+        expected_package_key_id,
+    ):
+        trusted = cls.verify_consent_recovery_authority_delegation_verification_anchor_trust_decision_retention_history_export(
+            trusted_package, actor_keys=actor_keys, package_key=package_key,
+            expected_package_key_id=expected_package_key_id)
+        candidate = cls.verify_consent_recovery_authority_delegation_verification_anchor_trust_decision_retention_history_export(
+            candidate_package, actor_keys=actor_keys, package_key=package_key,
+            expected_package_key_id=expected_package_key_id)
+        trusted_events, candidate_events = trusted_package["events"], candidate_package["events"]
+        if candidate["event_count"] < trusted["event_count"]:
+            raise ValueError("CONNECT retention export rollback detected.")
+        if candidate_events[:len(trusted_events)] != trusted_events:
+            raise ValueError("CONNECT retention export trusted-prefix fork detected.")
+        return {"verified": True, "progressed": candidate["event_count"] > trusted["event_count"],
+                "event_count": candidate["event_count"], "head_hash": candidate["head_hash"]}
+
     def export_consent_recovery_authority_delegation_verification_anchor_trust_decision_history(
         self, *, decision_keys, package_key, package_key_id, limit=500,
     ):
