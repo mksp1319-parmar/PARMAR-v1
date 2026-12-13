@@ -1905,3 +1905,38 @@ def test_validation_anchor_receipt_export_progression_rejects_rollback_and_fork(
         SQLiteInvitationRegistry.verify_recovery_delivery_validation_anchor_receipt_export_progression(
             trusted, fork, **verify
         )
+
+
+def test_validation_anchor_key_rotation_requires_old_and_new_signatures():
+    rotation = SQLiteInvitationRegistry.create_recovery_delivery_anchor_key_rotation(
+        anchor_id="anchor-main", old_key_id="anchor-key-v1", new_key_id="anchor-key-v2",
+        effective_sequence=12, issued_at="2026-12-13T00:00:00+00:00",
+        old_key=b"o" * 32, new_key=b"n" * 32,
+    )
+    result = SQLiteInvitationRegistry.verify_recovery_delivery_anchor_key_rotation(
+        rotation, old_key=b"o" * 32, new_key=b"n" * 32,
+        expected_anchor_id="anchor-main", expected_old_key_id="anchor-key-v1",
+        expected_new_key_id="anchor-key-v2",
+    )
+    assert result["verified"] is True
+    assert result["effective_sequence"] == 12
+
+
+def test_validation_anchor_key_rotation_rejects_wrong_key_and_identity():
+    rotation = SQLiteInvitationRegistry.create_recovery_delivery_anchor_key_rotation(
+        anchor_id="anchor-main", old_key_id="anchor-key-v1", new_key_id="anchor-key-v2",
+        effective_sequence=12, issued_at="2026-12-13T00:00:00+00:00",
+        old_key=b"o" * 32, new_key=b"n" * 32,
+    )
+    with pytest.raises(ValueError, match="dual signature"):
+        SQLiteInvitationRegistry.verify_recovery_delivery_anchor_key_rotation(
+            rotation, old_key=b"x" * 32, new_key=b"n" * 32,
+            expected_anchor_id="anchor-main", expected_old_key_id="anchor-key-v1",
+            expected_new_key_id="anchor-key-v2",
+        )
+    with pytest.raises(ValueError, match="identity mismatch"):
+        SQLiteInvitationRegistry.verify_recovery_delivery_anchor_key_rotation(
+            rotation, old_key=b"o" * 32, new_key=b"n" * 32,
+            expected_anchor_id="other-anchor", expected_old_key_id="anchor-key-v1",
+            expected_new_key_id="anchor-key-v2",
+        )
