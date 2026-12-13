@@ -992,3 +992,56 @@ def test_recovery_report_verification_history_detects_tampering(tmp_path):
         )
     with pytest.raises(sqlite3.DatabaseError, match="verification history integrity failure"):
         registry.verify_recovery_report_verification_history()
+
+
+def test_recovery_report_registry_export_is_deterministic_and_independently_verifiable(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    registry.register_backup_signing_key("audit-v1")
+    backup = registry.backup_database(tmp_path / "backups" / "connect.sqlite3")
+    manifest = SQLiteInvitationRegistry.sign_database_backup_evidence(backup, b"b" * 32, "backup-v1")
+    trusted = registry.sign_backup_key_audit_checkpoint(b"a" * 32, "audit-v1")
+    candidate = registry.create_backup_key_audit_checkpoint()
+    report = registry.create_recovery_validation_report(
+        backup, manifest, b"b" * 32, "backup-v1", trusted, b"a" * 32, "audit-v1", candidate
+    )
+    envelope = SQLiteInvitationRegistry.sign_recovery_validation_report(report, b"r" * 32, "report-v1")
+    retained = registry.retain_signed_recovery_report(envelope, b"r" * 32, "report-v1")
+    registry.verify_retained_recovery_report(retained["report_sha256"], b"r" * 32, "report-v1")
+
+    first = registry.export_recovery_report_registry()
+    second = registry.export_recovery_report_registry()
+    assert first == second
+    assert SQLiteInvitationRegistry.verify_recovery_report_registry_export(first) is True
+    assert len(first["reports"]) == 1
+    assert len(first["verifications"]) == 1
+
+
+def test_recovery_report_registry_export_detects_tampering(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    exported = registry.export_recovery_report_registry()
+    tampered = dict(exported, reports=[{"unexpected": "record"}])
+    with pytest.raises(ValueError, match="export digest mismatch"):
+        SQLiteInvitationRegistry.verify_recovery_report_registry_export(tampered)
+
+
+def test_recovery_report_registry_export_detects_chain_tampering_after_rehash(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    registry.register_backup_signing_key("audit-v1")
+    backup = registry.backup_database(tmp_path / "backups" / "connect.sqlite3")
+    manifest = SQLiteInvitationRegistry.sign_database_backup_evidence(backup, b"b" * 32, "backup-v1")
+    trusted = registry.sign_backup_key_audit_checkpoint(b"a" * 32, "audit-v1")
+    candidate = registry.create_backup_key_audit_checkpoint()
+    report = registry.create_recovery_validation_report(
+        backup, manifest, b"b" * 32, "backup-v1", trusted, b"a" * 32, "audit-v1", candidate
+    )
+    envelope = SQLiteInvitationRegistry.sign_recovery_validation_report(report, b"r" * 32, "report-v1")
+    registry.retain_signed_recovery_report(envelope, b"r" * 32, "report-v1")
+    exported = registry.export_recovery_report_registry()
+    changed = json.loads(json.dumps(exported))
+    changed["reports"][0]["event_hash"] = "0" * 64
+    payload = {key: changed[key] for key in ("format", "reports", "verifications")}
+    changed["export_sha256"] = hashlib.sha256(
+        json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("ascii")
+    ).hexdigest()
+    with pytest.raises(ValueError, match="report event hash mismatch"):
+        SQLiteInvitationRegistry.verify_recovery_report_registry_export(changed)
