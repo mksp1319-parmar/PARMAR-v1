@@ -1864,6 +1864,214 @@ class SQLiteInvitationRegistry(InvitationRegistry):
         }
 
     @classmethod
+    def verify_consent_revocation_anchor_receipt_export_with_recovery_history(
+        cls, package: dict[str, object], *, anchor_id: str, initial_key_id: str,
+        initial_key: bytes, rotations: list[dict[str, object]],
+        revocations: list[dict[str, object]], recoveries: list[dict[str, object]],
+        recovery_authority_keys: dict[str, bytes],
+        checkpoint_keys: dict[str, bytes], package_key: bytes,
+        expected_package_key_id: str,
+    ) -> dict[str, object]:
+        """Verify consent receipt evidence under sequential rotations and emergency recoveries."""
+        safe_anchor = cls._backup_key_id(anchor_id)
+        active_id = cls._backup_key_id(initial_key_id)
+        if not isinstance(initial_key, bytes) or len(initial_key) < 32:
+            raise ValueError("CONNECT initial trusted anchor key must be at least 32 bytes.")
+        if not all(isinstance(value, list) for value in (rotations, revocations, recoveries)):
+            raise ValueError("CONNECT recovery key-history inputs must be lists.")
+        if not isinstance(recovery_authority_keys, dict):
+            raise ValueError("CONNECT recovery-authority trust mapping is invalid.")
+
+        trusted_keys = {active_id: initial_key}
+        seen_ids = {active_id}
+        verified_revocations = {}
+        events = []
+        recovered_ids = set()
+        verified_recoveries = []
+
+        for item in revocations:
+            if not isinstance(item, dict) or set(item) != {"certificate", "authority_key"}:
+                raise ValueError("CONNECT recovery revocation entry shape is invalid.")
+            cert = item["certificate"]
+            if not isinstance(cert, dict):
+                raise ValueError("CONNECT recovery revocation certificate is invalid.")
+            authority_id = cls._backup_key_id(cert.get("authority_key_id"))
+            authority_key = item["authority_key"]
+            trusted_authority = recovery_authority_keys.get(authority_id)
+            if (
+                not isinstance(trusted_authority, bytes) or not isinstance(authority_key, bytes)
+                or not hmac.compare_digest(trusted_authority, authority_key)
+            ):
+                raise ValueError("CONNECT recovery authority is not independently trusted.")
+            revoked_id = cls._backup_key_id(cert.get("revoked_key_id"))
+            if revoked_id in verified_revocations:
+                raise ValueError("CONNECT duplicate or replayed recovery revocation detected.")
+            verified = cls.verify_recovery_delivery_anchor_key_revocation(
+                cert, recovery_authority_key=authority_key,
+                expected_anchor_id=safe_anchor, expected_revoked_key_id=revoked_id,
+                expected_authority_key_id=authority_id,
+            )
+            verified_revocations[revoked_id] = {
+                "verified": verified, "authority_key": authority_key,
+            }
+
+        for item in recoveries:
+            if not isinstance(item, dict) or set(item) != {
+                "certificate", "authority_key", "replacement_key"
+            }:
+                raise ValueError("CONNECT recovery certificate entry shape is invalid.")
+            cert = item["certificate"]
+            if not isinstance(cert, dict):
+                raise ValueError("CONNECT recovery certificate is invalid.")
+            authority_id = cls._backup_key_id(cert.get("authority_key_id"))
+            authority_key = item["authority_key"]
+            trusted_authority = recovery_authority_keys.get(authority_id)
+            if (
+                not isinstance(trusted_authority, bytes) or not isinstance(authority_key, bytes)
+                or not hmac.compare_digest(trusted_authority, authority_key)
+            ):
+                raise ValueError("CONNECT recovery authority is not independently trusted.")
+            revoked_id = cls._backup_key_id(cert.get("revoked_key_id"))
+            replacement_id = cls._backup_key_id(cert.get("replacement_key_id"))
+            revocation = verified_revocations.get(revoked_id)
+            if revocation is None or revoked_id in recovered_ids:
+                raise ValueError("CONNECT recovery requires one unique matching revocation certificate.")
+            rev = revocation["verified"]
+            if (
+                rev["effective_sequence"] != cert.get("effective_sequence")
+                or rev["authority_key_id"] != authority_id
+                or rev["reason_code"] != cls._backup_key_id(cert.get("reason_code"))
+                or not hmac.compare_digest(revocation["authority_key"], authority_key)
+            ):
+                raise ValueError("CONNECT recovery and revocation certificates conflict.")
+            replacement_key = item["replacement_key"]
+            verified = cls.verify_recovery_delivery_anchor_key_recovery(
+                cert, recovery_authority_key=authority_key,
+                replacement_key=replacement_key, expected_anchor_id=safe_anchor,
+                expected_revoked_key_id=revoked_id,
+                expected_replacement_key_id=replacement_id,
+                expected_authority_key_id=authority_id,
+            )
+            recovered_ids.add(revoked_id)
+            events.append((verified["effective_sequence"], "recovery", {
+                "verified": verified, "replacement_key": replacement_key,
+            }))
+
+        if recovered_ids != set(verified_revocations):
+            raise ValueError("CONNECT every recovery revocation must have exactly one replacement authorization.")
+
+        for item in rotations:
+            if not isinstance(item, dict) or set(item) != {"rotation", "old_key", "new_key"}:
+                raise ValueError("CONNECT anchor rotation entry shape is invalid.")
+            cert = item["rotation"]
+            if not isinstance(cert, dict):
+                raise ValueError("CONNECT anchor rotation certificate is invalid.")
+            sequence = cert.get("effective_sequence")
+            if isinstance(sequence, bool) or not isinstance(sequence, int) or sequence < 1:
+                raise ValueError("CONNECT anchor rotation cutover is invalid.")
+            events.append((sequence, "rotation", item))
+
+        events.sort(key=lambda event: event[0])
+        active_key = initial_key
+        last_sequence = 0
+        for sequence, kind, item in events:
+            if sequence <= last_sequence:
+                raise ValueError("CONNECT rotation/recovery cutovers must increase strictly.")
+            if kind == "rotation":
+                cert = item["rotation"]
+                old_id = cls._backup_key_id(cert.get("old_key_id"))
+                new_id = cls._backup_key_id(cert.get("new_key_id"))
+                old_key, new_key = item["old_key"], item["new_key"]
+                if cert.get("anchor_id") != safe_anchor or old_id != active_id:
+                    raise ValueError("CONNECT rotation does not continue the active anchor identity.")
+                if new_id in seen_ids:
+                    raise ValueError("CONNECT rotation replacement key ID is duplicate or replayed.")
+                if not isinstance(old_key, bytes) or not hmac.compare_digest(old_key, active_key):
+                    raise ValueError("CONNECT rotation old key does not match active trusted key.")
+                cls.verify_recovery_delivery_anchor_key_rotation(
+                    cert, old_key=old_key, new_key=new_key,
+                    expected_anchor_id=safe_anchor, expected_old_key_id=active_id,
+                    expected_new_key_id=new_id,
+                )
+                active_id, active_key = new_id, new_key
+            else:
+                verified = item["verified"]
+                revoked_id = verified["revoked_key_id"]
+                replacement_id = verified["replacement_key_id"]
+                if revoked_id != active_id:
+                    raise ValueError("CONNECT emergency recovery must revoke the currently active key.")
+                if replacement_id in seen_ids:
+                    raise ValueError("CONNECT recovery replacement key ID is duplicate or replayed.")
+                active_id = replacement_id
+                active_key = item["replacement_key"]
+                verified_recoveries.append({
+                    "revoked_key_id": revoked_id,
+                    "replacement_key_id": replacement_id,
+                    "effective_sequence": sequence,
+                    "authority_key_id": verified["authority_key_id"],
+                })
+            trusted_keys[active_id] = active_key
+            seen_ids.add(active_id)
+            last_sequence = sequence
+
+        verified = cls.verify_consent_revocation_anchor_receipt_export(
+            package, receipt_keys=trusted_keys, checkpoint_keys=checkpoint_keys,
+            package_key=package_key, expected_package_key_id=expected_package_key_id,
+        )
+        for record in package["receipts"]:
+            receipt = record["receipt"]
+            sequence = receipt["anchor_sequence"]
+            expected_id = cls._backup_key_id(initial_key_id)
+            for cutover, kind, item in events:
+                if sequence < cutover:
+                    break
+                expected_id = (
+                    item["verified"]["replacement_key_id"]
+                    if kind == "recovery"
+                    else cls._backup_key_id(item["rotation"].get("new_key_id"))
+                )
+            if receipt["anchor_key_id"] != expected_id:
+                raise ValueError("CONNECT consent receipt key ID violates rotation/recovery cutover.")
+        return {
+            **verified, "anchor_id": safe_anchor,
+            "verified_key_ids": list(trusted_keys),
+            "verified_rotation_count": sum(kind == "rotation" for _, kind, _ in events),
+            "verified_revocation_count": len(verified_revocations),
+            "verified_recovery_count": len(verified_recoveries),
+            "recovered_key_ids": [item["replacement_key_id"] for item in verified_recoveries],
+        }
+
+    @classmethod
+    def verify_consent_revocation_anchor_receipt_export_progression_with_recovery_history(
+        cls, trusted_package: dict[str, object], candidate_package: dict[str, object], **trust,
+    ) -> dict[str, object]:
+        """Verify both portable exports under identical independently authorized recovery history."""
+        trusted = cls.verify_consent_revocation_anchor_receipt_export_with_recovery_history(
+            trusted_package, **trust
+        )
+        candidate = cls.verify_consent_revocation_anchor_receipt_export_with_recovery_history(
+            candidate_package, **trust
+        )
+        trusted_records, candidate_records = trusted_package["receipts"], candidate_package["receipts"]
+        if len(candidate_records) < len(trusted_records):
+            raise ValueError("CONNECT consent receipt export rollback detected.")
+        for index, record in enumerate(trusted_records):
+            if candidate_records[index]["event"] != record["event"]:
+                raise ValueError("CONNECT consent receipt export trusted-prefix mismatch or fork detected.")
+        return {
+            "verified": True, "trusted_receipt_count": trusted["receipt_count"],
+            "candidate_receipt_count": candidate["receipt_count"],
+            "advanced": candidate["receipt_count"] > trusted["receipt_count"],
+            "trusted_prefix_head_hash": trusted["head_hash"],
+            "candidate_head_hash": candidate["head_hash"],
+            "candidate_package_sha256": candidate["package_sha256"],
+            "verified_rotation_count": candidate["verified_rotation_count"],
+            "verified_revocation_count": candidate["verified_revocation_count"],
+            "verified_recovery_count": candidate["verified_recovery_count"],
+            "recovered_key_ids": candidate["recovered_key_ids"],
+        }
+
+    @classmethod
     def verify_consent_revocation_anchor_receipt_export_progression_with_key_history(
         cls, trusted_package: dict[str, object], candidate_package: dict[str, object], *,
         anchor_id: str, initial_key_id: str, initial_key: bytes,
