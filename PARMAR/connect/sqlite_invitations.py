@@ -299,6 +299,519 @@ class SQLiteInvitationRegistry(InvitationRegistry):
             if "checkpoint_envelope_json" not in receipt_columns:
                 db.execute("ALTER TABLE connect_recovery_delivery_validation_anchor_receipts ADD COLUMN checkpoint_envelope_json TEXT")
 
+
+    @staticmethod
+    def _stored_datetime(value: str) -> datetime:
+        parsed = datetime.fromisoformat(value)
+        if parsed.tzinfo is None or parsed.utcoffset() is None:
+            raise ValueError("Stored CONNECT timestamp is not timezone-aware.")
+        return parsed.astimezone(timezone.utc)
+
+    @staticmethod
+    def _secret_digest(value: object) -> str:
+        if not isinstance(value, str) or not value or len(value) > 4096:
+            raise AuthorizationCodeError("Credential is invalid.")
+        try:
+            encoded = value.encode("ascii")
+        except UnicodeEncodeError as exc:
+            raise AuthorizationCodeError("Credential is invalid.") from exc
+        return hashlib.sha256(encoded).hexdigest()
+
+    @staticmethod
+    def _invitation_from_row(row: sqlite3.Row) -> Invitation:
+        return Invitation(
+            invitation_id=row["invitation_id"], owner_id=row["owner_id"],
+            token_digest=row["token_digest"],
+            scopes=frozenset(json.loads(row["scopes_json"])),
+            created_at=SQLiteInvitationRegistry._stored_datetime(row["created_at"]),
+            expires_at=SQLiteInvitationRegistry._stored_datetime(row["expires_at"]),
+            status=row["status"],
+        )
+
+    @staticmethod
+    def _request_from_row(row: sqlite3.Row) -> ConnectionRequest:
+        return ConnectionRequest(
+            request_id=row["request_id"], invitation_id=row["invitation_id"],
+            owner_id=row["owner_id"], client_id=row["client_id"],
+            client_name=row["client_name"],
+            requested_scopes=frozenset(json.loads(row["requested_scopes_json"])),
+            created_at=SQLiteInvitationRegistry._stored_datetime(row["created_at"]),
+            status=row["status"],
+            approved_scopes=frozenset(json.loads(row["approved_scopes_json"])),
+            decided_at=(
+                SQLiteInvitationRegistry._stored_datetime(row["decided_at"])
+                if row["decided_at"] else None
+            ),
+        )
+
+    def create(
+        self, *, owner_id: str, scopes: Iterable[str],
+        ttl_seconds: int = 600, now: datetime | None = None,
+    ) -> CreatedInvitation:
+        owner = self._identity(owner_id, "owner_id")
+        granted = self._scopes(scopes)
+        if isinstance(ttl_seconds, bool) or not isinstance(ttl_seconds, int) or not 30 <= ttl_seconds <= 1800:
+            raise InvalidInvitation("Invitation lifetime must be between 30 and 1800 seconds.")
+        created = self._now(now)
+        token = secrets.token_urlsafe(32)
+        digest = hashlib.sha256(token.encode("ascii")).hexdigest()
+        invitation_id = str(uuid.uuid4())
+        expires = created + timedelta(seconds=ttl_seconds)
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute(
+                """INSERT INTO connect_invitations
+                (invitation_id, owner_id, token_digest, scopes_json, created_at, expires_at, status)
+                VALUES (?, ?, ?, ?, ?, ?, 'pending')""",
+                (invitation_id, owner, digest, json.dumps(sorted(granted)),
+                 created.isoformat(), expires.isoformat()),
+            )
+            db.commit()
+        return CreatedInvitation(invitation_id, token, expires, granted)
+
+    def submit_request(
+        self, *, invitation_token: str, client_id: str, client_name: str,
+        requested_scopes: Iterable[str], now: datetime | None = None,
+    ) -> ConnectionRequest:
+        current = self._now(now)
+        if not isinstance(invitation_token, str) or not invitation_token or len(invitation_token) > 256:
+            raise InvalidInvitation("A valid invitation token is required.")
+        try:
+            digest = hashlib.sha256(invitation_token.encode("ascii")).hexdigest()
+        except UnicodeEncodeError as exc:
+            raise InvalidInvitation("A valid invitation token is required.") from exc
+        client = self._identity(client_id, "client_id")
+        name = self._identity(client_name, "client_name")
+        scopes = self._scopes(requested_scopes)
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute(
+                "SELECT * FROM connect_invitations WHERE token_digest=?", (digest,)
+            ).fetchone()
+            if row is None:
+                db.rollback()
+                raise InvitationNotFound("Invitation is invalid or unavailable.")
+            if row["status"] != "pending":
+                db.rollback()
+                raise InvitationAlreadyUsed("Invitation is no longer available.")
+            if current >= self._stored_datetime(row["expires_at"]):
+                db.execute(
+                    "UPDATE connect_invitations SET status='expired' WHERE invitation_id=? AND status='pending'",
+                    (row["invitation_id"],),
+                )
+                db.commit()
+                raise InvitationExpired("Invitation has expired.")
+            allowed = frozenset(json.loads(row["scopes_json"]))
+            if not scopes.issubset(allowed):
+                db.rollback()
+                raise InvalidInvitation("Requested permissions exceed the invitation's allowed scopes.")
+            request_id = str(uuid.uuid4())
+            db.execute(
+                """INSERT INTO connect_requests
+                (request_id, invitation_id, owner_id, client_id, client_name,
+                 requested_scopes_json, created_at, status, approved_scopes_json)
+                VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', '[]')""",
+                (request_id, row["invitation_id"], row["owner_id"], client, name,
+                 json.dumps(sorted(scopes)), current.isoformat()),
+            )
+            changed = db.execute(
+                "UPDATE connect_invitations SET status='redeemed' WHERE invitation_id=? AND status='pending'",
+                (row["invitation_id"],),
+            ).rowcount
+            if changed != 1:
+                db.rollback()
+                raise InvitationAlreadyUsed("Invitation is no longer available.")
+            db.commit()
+            request_row = db.execute(
+                "SELECT * FROM connect_requests WHERE request_id=?", (request_id,)
+            ).fetchone()
+        return self._request_from_row(request_row)
+
+    def pending_for_owner(
+        self, *, owner_id: str, now: datetime | None = None,
+    ) -> tuple[ConnectionRequest, ...]:
+        owner = self._identity(owner_id, "owner_id")
+        self._now(now)
+        with self._connect() as db:
+            rows = db.execute(
+                """SELECT * FROM connect_requests
+                WHERE owner_id=? AND status='pending'
+                ORDER BY created_at, request_id""", (owner,)
+            ).fetchall()
+        return tuple(self._request_from_row(row) for row in rows)
+
+    def decide(
+        self, *, owner_id: str, request_id: str, decision: str,
+        approved_scopes: Iterable[str] = (), now: datetime | None = None,
+    ) -> ConnectionRequest:
+        owner = self._identity(owner_id, "owner_id")
+        request_key = self._identity(request_id, "request_id")
+        current = self._now(now)
+        if decision not in {"accept", "reject"}:
+            raise InvalidInvitation("Decision must be accept or reject.")
+        granted = frozenset() if decision == "reject" else self._scopes(approved_scopes)
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute(
+                "SELECT * FROM connect_requests WHERE request_id=? AND owner_id=?",
+                (request_key, owner),
+            ).fetchone()
+            if row is None:
+                db.rollback()
+                raise InvitationNotFound("Connection request is unavailable.")
+            if row["status"] != "pending":
+                db.rollback()
+                raise InvitationAlreadyUsed("Connection request has already been decided.")
+            requested = frozenset(json.loads(row["requested_scopes_json"]))
+            if decision == "accept" and (not granted or not granted.issubset(requested)):
+                db.rollback()
+                raise InvalidInvitation("Approved permissions must be a non-empty subset of requested permissions.")
+            status = "approved" if decision == "accept" else "rejected"
+            db.execute(
+                """UPDATE connect_requests SET status=?, approved_scopes_json=?, decided_at=?
+                WHERE request_id=? AND owner_id=? AND status='pending'""",
+                (status, json.dumps(sorted(granted)), current.isoformat(), request_key, owner),
+            )
+            db.commit()
+            updated = db.execute(
+                "SELECT * FROM connect_requests WHERE request_id=?", (request_key,)
+            ).fetchone()
+        return self._request_from_row(updated)
+
+    def revoke_invitation(self, *, owner_id: str, invitation_id: str) -> None:
+        owner = self._identity(owner_id, "owner_id")
+        key = self._identity(invitation_id, "invitation_id")
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute(
+                "SELECT status FROM connect_invitations WHERE invitation_id=? AND owner_id=?",
+                (key, owner),
+            ).fetchone()
+            if row is None:
+                db.rollback()
+                raise InvitationNotFound("Invitation is unavailable.")
+            if row["status"] != "pending":
+                db.rollback()
+                raise InvitationAlreadyUsed("Invitation is no longer pending.")
+            db.execute(
+                "UPDATE connect_invitations SET status='revoked' WHERE invitation_id=? AND owner_id=? AND status='pending'",
+                (key, owner),
+            )
+            db.commit()
+
+    def issue_authorization_code(
+        self, *, owner_id: str, request_id: str,
+        authorization_request: OAuthAuthorizationRequest,
+        clients: OAuthClientRegistry, ttl_seconds: int = 120,
+        now: datetime | None = None,
+    ) -> str:
+        owner = self._identity(owner_id, "owner_id")
+        request_key = self._identity(request_id, "request_id")
+        current = self._now(now)
+        if type(clients) is not OAuthClientRegistry or type(authorization_request) is not OAuthAuthorizationRequest:
+            raise AuthorizationCodeError("A validated OAuth authorization request is required.")
+        if isinstance(ttl_seconds, bool) or not isinstance(ttl_seconds, int) or not 1 <= ttl_seconds <= 600:
+            raise AuthorizationCodeError("Authorization-code lifetime is invalid.")
+        client = clients.get(authorization_request.client_id)
+        if (client is None or authorization_request.redirect_uri not in client.redirect_uris
+            or not authorization_request.scopes
+            or not authorization_request.scopes.issubset(client.allowed_scopes)):
+            raise AuthorizationCodeError("OAuth authorization request is not registered.")
+        code = secrets.token_urlsafe(32)
+        digest = hashlib.sha256(code.encode("ascii")).hexdigest()
+        code_id = str(uuid.uuid4())
+        expires = current + timedelta(seconds=ttl_seconds)
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute(
+                "SELECT * FROM connect_requests WHERE request_id=? AND owner_id=?",
+                (request_key, owner),
+            ).fetchone()
+            if row is None or row["status"] != "approved":
+                db.rollback()
+                raise AuthorizationCodeError("Owner approval is required before issuing a code.")
+            approved = frozenset(json.loads(row["approved_scopes_json"]))
+            if (row["client_id"] != authorization_request.client_id
+                or not authorization_request.scopes.issubset(approved)):
+                db.rollback()
+                raise AuthorizationCodeError("OAuth request does not match the approved consent.")
+            active = db.execute(
+                "SELECT 1 FROM connect_oauth_codes WHERE request_id=? AND status='issued'",
+                (request_key,),
+            ).fetchone()
+            if active:
+                db.rollback()
+                raise AuthorizationCodeAlreadyIssued("An active authorization code already exists.")
+            db.execute(
+                """INSERT INTO connect_oauth_codes
+                (code_id, request_id, owner_id, client_id, redirect_uri, code_digest,
+                 code_challenge, scopes_json, created_at, expires_at, status)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'issued')""",
+                (code_id, request_key, owner, authorization_request.client_id,
+                 authorization_request.redirect_uri, digest,
+                 authorization_request.code_challenge, json.dumps(sorted(authorization_request.scopes)),
+                 current.isoformat(), expires.isoformat()),
+            )
+            db.commit()
+        return code
+
+    def redeem_authorization_code(
+        self, *, code: str, client_id: str, redirect_uri: str,
+        code_verifier: str, now: datetime | None = None,
+    ) -> RedeemedAuthorizationCode:
+        current = self._now(now)
+        digest = self._secret_digest(code)
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute(
+                "SELECT * FROM connect_oauth_codes WHERE code_digest=?", (digest,)
+            ).fetchone()
+            if row is None or row["status"] != "issued":
+                db.rollback()
+                raise AuthorizationCodeError("Authorization code is invalid or already consumed.")
+            if current >= self._stored_datetime(row["expires_at"]):
+                db.execute(
+                    "UPDATE connect_oauth_codes SET status='expired' WHERE code_id=? AND status='issued'",
+                    (row["code_id"],),
+                )
+                db.commit()
+                raise AuthorizationCodeError("Authorization code expired.")
+            if row["client_id"] != client_id or row["redirect_uri"] != redirect_uri:
+                db.rollback()
+                raise AuthorizationCodeError("Authorization code client or redirect URI mismatch.")
+            if not verify_pkce_s256(code_verifier, row["code_challenge"]):
+                db.rollback()
+                raise AuthorizationCodeError("Authorization code PKCE verification failed.")
+            changed = db.execute(
+                "UPDATE connect_oauth_codes SET status='consumed' WHERE code_id=? AND status='issued'",
+                (row["code_id"],),
+            ).rowcount
+            if changed != 1:
+                db.rollback()
+                raise AuthorizationCodeError("Authorization code was already consumed.")
+            db.commit()
+        return RedeemedAuthorizationCode(
+            request_id=row["request_id"], owner_id=row["owner_id"],
+            client_id=row["client_id"], redirect_uri=row["redirect_uri"],
+            scopes=frozenset(json.loads(row["scopes_json"])),
+        )
+
+    def exchange_authorization_code(
+        self, *, code: str, client_id: str, redirect_uri: str,
+        code_verifier: str, issuer: str, resource: str,
+        access_ttl_seconds: int = 900, refresh_ttl_seconds: int = 2592000,
+        now: datetime | None = None,
+    ) -> dict[str, object]:
+        current = self._now(now)
+        if (not isinstance(issuer, str) or not issuer.startswith("https://")
+            or not isinstance(resource, str) or not resource.startswith("https://")):
+            raise AuthorizationCodeError("OAuth issuer and resource must be canonical HTTPS identifiers.")
+        if (isinstance(access_ttl_seconds, bool) or not isinstance(access_ttl_seconds, int)
+            or not 60 <= access_ttl_seconds <= 3600
+            or isinstance(refresh_ttl_seconds, bool) or not isinstance(refresh_ttl_seconds, int)
+            or not 3600 <= refresh_ttl_seconds <= 2592000):
+            raise AuthorizationCodeError("OAuth token lifetime is invalid.")
+        # Keep code consumption and token-family creation in one SQLite transaction.
+        code_digest = self._secret_digest(code)
+        access = secrets.token_urlsafe(32)
+        refresh = secrets.token_urlsafe(48)
+        family_id, access_id, refresh_id = str(uuid.uuid4()), str(uuid.uuid4()), str(uuid.uuid4())
+        access_digest = hashlib.sha256(access.encode("ascii")).hexdigest()
+        refresh_digest = hashlib.sha256(refresh.encode("ascii")).hexdigest()
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute(
+                "SELECT * FROM connect_oauth_codes WHERE code_digest=?", (code_digest,)
+            ).fetchone()
+            if row is None or row["status"] != "issued":
+                db.rollback()
+                raise AuthorizationCodeError("Authorization code is invalid or already consumed.")
+            if current >= self._stored_datetime(row["expires_at"]):
+                db.execute("UPDATE connect_oauth_codes SET status='expired' WHERE code_id=?", (row["code_id"],))
+                db.commit()
+                raise AuthorizationCodeError("Authorization code expired.")
+            if row["client_id"] != client_id or row["redirect_uri"] != redirect_uri:
+                db.rollback()
+                raise AuthorizationCodeError("Authorization code client or redirect URI mismatch.")
+            if not verify_pkce_s256(code_verifier, row["code_challenge"]):
+                db.rollback()
+                raise AuthorizationCodeError("Authorization code PKCE verification failed.")
+            family_expiry = current + timedelta(seconds=refresh_ttl_seconds)
+            access_expiry = min(current + timedelta(seconds=access_ttl_seconds), family_expiry)
+            db.execute(
+                "UPDATE connect_oauth_codes SET status='consumed' WHERE code_id=? AND status='issued'",
+                (row["code_id"],),
+            )
+            db.execute(
+                """INSERT INTO connect_oauth_families
+                (family_id, owner_id, client_id, issuer, resource, scopes_json, created_at, expires_at, status)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active')""",
+                (family_id, row["owner_id"], row["client_id"], issuer, resource,
+                 row["scopes_json"], current.isoformat(), family_expiry.isoformat()),
+            )
+            db.execute(
+                """INSERT INTO connect_oauth_access_tokens
+                (token_id, family_id, token_digest, created_at, expires_at, status)
+                VALUES (?, ?, ?, ?, ?, 'active')""",
+                (access_id, family_id, access_digest, current.isoformat(), access_expiry.isoformat()),
+            )
+            db.execute(
+                """INSERT INTO connect_oauth_refresh_tokens
+                (refresh_id, family_id, token_digest, created_at, expires_at, status)
+                VALUES (?, ?, ?, ?, ?, 'active')""",
+                (refresh_id, family_id, refresh_digest, current.isoformat(), family_expiry.isoformat()),
+            )
+            db.commit()
+        return {
+            "access_token": access, "refresh_token": refresh,
+            "token_type": "Bearer", "expires_in": max(0, int((access_expiry-current).total_seconds())),
+            "scope": " ".join(json.loads(row["scopes_json"])), "resource": resource,
+        }
+
+    def rotate_refresh_token(
+        self, *, refresh_token: str, client_id: str, issuer: str, resource: str,
+        access_ttl_seconds: int = 900, now: datetime | None = None,
+    ) -> dict[str, object]:
+        current = self._now(now)
+        digest = self._secret_digest(refresh_token)
+        if (not isinstance(client_id, str) or not client_id
+            or not isinstance(issuer, str) or not issuer.startswith("https://")
+            or not isinstance(resource, str) or not resource.startswith("https://")
+            or isinstance(access_ttl_seconds, bool) or not isinstance(access_ttl_seconds, int)
+            or not 60 <= access_ttl_seconds <= 3600):
+            raise AuthorizationCodeError("Refresh-token request is invalid.")
+        new_access, new_refresh = secrets.token_urlsafe(32), secrets.token_urlsafe(48)
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute(
+                """SELECT rt.*, f.owner_id, f.client_id, f.issuer, f.resource,
+                    f.scopes_json, f.expires_at AS family_expires_at, f.status AS family_status
+                FROM connect_oauth_refresh_tokens rt
+                JOIN connect_oauth_families f ON f.family_id=rt.family_id
+                WHERE rt.token_digest=?""", (digest,)
+            ).fetchone()
+            if row is None:
+                db.rollback()
+                raise AuthorizationCodeError("Refresh token is invalid.")
+            if row["status"] == "used":
+                db.execute("UPDATE connect_oauth_families SET status='revoked' WHERE family_id=?", (row["family_id"],))
+                db.execute("UPDATE connect_oauth_access_tokens SET status='revoked' WHERE family_id=?", (row["family_id"],))
+                db.execute("UPDATE connect_oauth_refresh_tokens SET status='revoked' WHERE family_id=?", (row["family_id"],))
+                db.commit()
+                raise AuthorizationCodeError("Refresh token reuse detected; token family revoked.")
+            if row["status"] != "active" or row["family_status"] != "active":
+                db.rollback()
+                raise AuthorizationCodeError("Refresh token is invalid or revoked.")
+            if (row["client_id"] != client_id or row["issuer"] != issuer or row["resource"] != resource):
+                db.rollback()
+                raise AuthorizationCodeError("Refresh token client, issuer, or resource mismatch.")
+            family_expiry = self._stored_datetime(row["family_expires_at"])
+            token_expiry = self._stored_datetime(row["expires_at"])
+            if current >= family_expiry or current >= token_expiry:
+                db.execute(
+                    "UPDATE connect_oauth_families SET status='revoked' WHERE family_id=? AND status='active'",
+                    (row["family_id"],),
+                )
+                db.execute(
+                    "UPDATE connect_oauth_refresh_tokens SET status='expired' WHERE family_id=? AND status='active'",
+                    (row["family_id"],),
+                )
+                db.commit()
+                raise AuthorizationCodeError("Refresh token or token family expired.")
+            remaining = (family_expiry-current).total_seconds()
+            lifetime = min(access_ttl_seconds, int(remaining))
+            if lifetime < 60:
+                db.execute(
+                    "UPDATE connect_oauth_refresh_tokens SET status='expired' WHERE family_id=? AND status='active'",
+                    (row["family_id"],),
+                )
+                db.commit()
+                raise AuthorizationCodeError("Insufficient family lifetime remains for a new access token.")
+            access_expiry = current + timedelta(seconds=lifetime)
+            new_access_id, new_refresh_id = str(uuid.uuid4()), str(uuid.uuid4())
+            db.execute(
+                "UPDATE connect_oauth_refresh_tokens SET status='used' WHERE refresh_id=? AND status='active'",
+                (row["refresh_id"],),
+            )
+            db.execute(
+                """INSERT INTO connect_oauth_access_tokens
+                (token_id, family_id, token_digest, created_at, expires_at, status)
+                VALUES (?, ?, ?, ?, ?, 'active')""",
+                (new_access_id, row["family_id"], hashlib.sha256(new_access.encode("ascii")).hexdigest(),
+                 current.isoformat(), access_expiry.isoformat()),
+            )
+            db.execute(
+                """INSERT INTO connect_oauth_refresh_tokens
+                (refresh_id, family_id, token_digest, created_at, expires_at, status)
+                VALUES (?, ?, ?, ?, ?, 'active')""",
+                (new_refresh_id, row["family_id"], hashlib.sha256(new_refresh.encode("ascii")).hexdigest(),
+                 current.isoformat(), family_expiry.isoformat()),
+            )
+            db.commit()
+        return {
+            "access_token": new_access, "refresh_token": new_refresh,
+            "token_type": "Bearer", "expires_in": lifetime,
+            "scope": " ".join(json.loads(row["scopes_json"])), "resource": resource,
+        }
+
+    def resolve_access_token(
+        self, *, access_token: str, issuer: str, resource: str,
+        now: datetime | None = None,
+    ) -> dict[str, object] | None:
+        try:
+            current = self._now(now)
+            digest = self._secret_digest(access_token)
+        except (AuthorizationCodeError, InvalidInvitation, TypeError):
+            return None
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute(
+                """SELECT at.token_id, at.status AS token_status, at.expires_at AS token_expires_at,
+                    f.family_id, f.owner_id, f.client_id, f.issuer, f.resource,
+                    f.scopes_json, f.status AS family_status, f.expires_at AS family_expires_at
+                FROM connect_oauth_access_tokens at
+                JOIN connect_oauth_families f ON f.family_id=at.family_id
+                WHERE at.token_digest=?""", (digest,)
+            ).fetchone()
+            if row is None:
+                db.rollback()
+                return None
+            if (row["token_status"] != "active" or row["family_status"] != "active"
+                or row["issuer"] != issuer or row["resource"] != resource
+                or current >= self._stored_datetime(row["token_expires_at"])
+                or current >= self._stored_datetime(row["family_expires_at"])):
+                if row["token_status"] == "active" and (
+                    current >= self._stored_datetime(row["token_expires_at"])
+                    or current >= self._stored_datetime(row["family_expires_at"])
+                ):
+                    db.execute("UPDATE connect_oauth_access_tokens SET status='expired' WHERE token_id=?", (row["token_id"],))
+                db.commit()
+                return None
+            db.commit()
+        return {
+            "owner_id": row["owner_id"], "client_id": row["client_id"],
+            "scopes": frozenset(json.loads(row["scopes_json"])),
+            "family_id": row["family_id"],
+        }
+
+    def revoke_oauth_token_family(self, *, owner_id: str, family_id: str) -> bool:
+        owner = self._identity(owner_id, "owner_id")
+        family = self._identity(family_id, "family_id")
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute(
+                "SELECT status FROM connect_oauth_families WHERE family_id=? AND owner_id=?",
+                (family, owner),
+            ).fetchone()
+            if row is None or row["status"] != "active":
+                db.rollback()
+                return False
+            db.execute("UPDATE connect_oauth_families SET status='revoked' WHERE family_id=?", (family,))
+            db.execute("UPDATE connect_oauth_access_tokens SET status='revoked' WHERE family_id=?", (family,))
+            db.execute("UPDATE connect_oauth_refresh_tokens SET status='revoked' WHERE family_id=?", (family,))
+            db.commit()
+        return True
+
     @staticmethod
     def _backup_key_id(value: str) -> str:
         """Validate a portable, non-secret CONNECT key identifier."""
