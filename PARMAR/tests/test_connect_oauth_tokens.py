@@ -2399,11 +2399,15 @@ def test_connect_139_anchor_receipts_obey_rotation_and_revocation_cutovers(tmp_p
     exported = registry.export_consent_recovery_authority_delegation_verification_anchor_receipts(
         anchor_keys={"connect-139-anchor-v1": anchor_key},
         package_key=package_key, package_key_id="connect-139-package")
+    rotation = SQLiteInvitationRegistry.sign_consent_recovery_authority_delegation_verification_anchor_key_rotation(
+        old_key_id="connect-139-anchor-v1", new_key_id="connect-139-anchor-v2",
+        activation_sequence=5, issued_at="2026-12-14T01:00:30+00:00",
+        old_key=anchor_key, new_key=replacement_key)
     trust = {
         "trusted_initial_key_id": "connect-139-anchor-v1",
         "anchor_keys": {"connect-139-anchor-v1": anchor_key,
                         "connect-139-anchor-v2": replacement_key},
-        "rotations": [],
+        "rotations": [rotation],
         "recovery_authority_keys": {"connect-139-recovery-root": recovery_key},
         "checkpoint_keys": {"connect-139-checkpoint": checkpoint_key},
         "package_key": package_key,
@@ -2436,3 +2440,12 @@ def test_connect_139_anchor_receipts_obey_rotation_and_revocation_cutovers(tmp_p
     with pytest.raises(ValueError, match="outside the trusted rotation history"):
         SQLiteInvitationRegistry.verify_consent_recovery_authority_delegation_verification_anchor_receipt_export_with_trust_history(
             exported, revocations=[unknown_target], **trust)
+
+    premature_revocation = SQLiteInvitationRegistry.sign_consent_recovery_authority_delegation_verification_anchor_key_revocation(
+        revoked_key_id="connect-139-anchor-v2", replacement_key_id="connect-139-anchor-v1",
+        recovery_authority_key_id="connect-139-recovery-root", effective_sequence=4,
+        issued_at="2026-12-14T01:04:00+00:00", reason_code="lost_key",
+        recovery_authority_key=recovery_key, replacement_key=anchor_key)
+    with pytest.raises(ValueError, match="predates the revoked key"):
+        SQLiteInvitationRegistry.verify_consent_recovery_authority_delegation_verification_anchor_receipt_export_with_trust_history(
+            exported, revocations=[premature_revocation], **trust)
