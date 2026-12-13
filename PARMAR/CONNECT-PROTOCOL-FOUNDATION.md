@@ -811,3 +811,12 @@ Added a bounded portable export for the complete retained trust-decision history
 The detached verifier validates package identity, digest and signature, every decision signature, evidence-envelope shape, receipt/rotation/revocation evidence digests, per-signer sequence monotonicity, unique decision identifiers, event-chain links, and the final head hash. The progression verifier independently verifies both packages, rejects rollback, and requires the candidate to preserve the complete trusted record prefix byte-for-byte at the decoded record level. The export limit is bounded and cannot silently truncate a history.
 
 This is portable integrity evidence under caller-trusted shared HMAC keys, not asymmetric non-repudiation, immutable storage, or real-world identity proof. It does not execute policy actions, activate trust keys, or alter the runtime approval boundary. Runtime NO-GO remains unchanged.
+
+
+### CONNECT-143 — Decision Evidence Retention Governance & Lifecycle Controls
+
+Added a separate append-only retention-directive ledger for signed trust decisions. A caller-held lifecycle authority key signs each directive; the record binds the target decision, directive ID, action, actor key ID and monotonic actor sequence, issue timestamp, reason code, and (for a retain action) a timezone-qualified retention deadline. SQLite stores only signed directive evidence and its hash-chain links; it never stores the signing key.
+
+Supported actions are `retain`, `hold`, and `release`. Retention deadlines cannot be shortened by a later directive. A legal hold cannot be duplicated, and a release requires an active hold. The offline history verifier checks directive signatures, actor identity/sequence, unique IDs, and the complete append-only event chain. The status evaluator distinguishes unclassified, retained, legal-hold, and retention-expired records, and reports expiry eligibility without deleting anything.
+
+This milestone deliberately introduces no purge, compaction, automatic deletion, or evidence mutation. Expiry eligibility is a governance signal only; any future destruction process would require a separately approved policy, authorization boundary, and independently auditable workflow. The controls do not activate runtime authorization or change the existing Runtime NO-GO boundary.
