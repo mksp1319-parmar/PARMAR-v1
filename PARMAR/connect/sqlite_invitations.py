@@ -1684,6 +1684,132 @@ class SQLiteInvitationRegistry(InvitationRegistry):
             raise ValueError("CONNECT recovery delivery handoff signature verification failed.")
         return {"handoff_id": handoff_id, **expected_progression}
 
+    @staticmethod
+    def _canonical_recovery_delivery_evidence_payload(evidence):
+        return json.dumps(
+            {key: evidence[key] for key in (
+                "format", "handoff", "events"
+            )},
+            sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False,
+        ).encode("ascii")
+
+    def create_recovery_delivery_evidence_bundle(
+        self, *, trusted_checkpoint, trusted_key, trusted_key_id,
+        handoff_key, handoff_key_id,
+    ):
+        """Export the exact receipt-event prefix backing a signed recovery handoff."""
+        handoff = self.create_recovery_delivery_handoff(
+            trusted_checkpoint=trusted_checkpoint, trusted_key=trusted_key,
+            trusted_key_id=trusted_key_id, handoff_key=handoff_key,
+            handoff_key_id=handoff_key_id,
+        )
+        count = handoff["candidate_checkpoint"]["checkpoint"]["event_count"]
+        with self._connect() as db:
+            rows = db.execute(
+                """SELECT delivery_id, export_sha256, envelope_sha256, receipt_id,
+                          receipt_key_id, acknowledged_at, previous_hash, event_hash
+                   FROM connect_recovery_export_delivery_events
+                   ORDER BY delivery_id LIMIT ?""", (count,)
+            ).fetchall()
+        events = [{
+            "delivery_id": int(row["delivery_id"]),
+            "export_sha256": row["export_sha256"],
+            "envelope_sha256": row["envelope_sha256"],
+            "receipt_id": row["receipt_id"],
+            "receipt_key_id": row["receipt_key_id"],
+            "acknowledged_at": row["acknowledged_at"],
+            "previous_hash": row["previous_hash"],
+            "event_hash": row["event_hash"],
+        } for row in rows]
+        if len(events) != count:
+            raise sqlite3.DatabaseError("CONNECT recovery delivery evidence prefix is incomplete.")
+        evidence = {
+            "format": "parmar-connect-recovery-delivery-evidence-v1",
+            "handoff": handoff,
+            "events": events,
+        }
+        evidence["signature"] = hmac.new(
+            handoff_key, self._canonical_recovery_delivery_evidence_payload(evidence),
+            hashlib.sha256,
+        ).hexdigest()
+        return evidence
+
+    @classmethod
+    def verify_recovery_delivery_evidence_bundle(
+        cls, evidence, *, trusted_key, trusted_key_id, handoff_key, expected_handoff_key_id,
+    ):
+        """Verify portable signed handoff and every receipt event in its included prefix."""
+        if not isinstance(evidence, dict) or set(evidence) != {"format", "handoff", "events", "signature"}:
+            raise ValueError("CONNECT recovery delivery evidence shape is invalid.")
+        if evidence["format"] != "parmar-connect-recovery-delivery-evidence-v1":
+            raise ValueError("CONNECT recovery delivery evidence format is unsupported.")
+        if not isinstance(handoff_key, bytes) or len(handoff_key) < 32:
+            raise ValueError("CONNECT handoff key must be at least 32 bytes.")
+        handoff_result = cls.verify_recovery_delivery_handoff(
+            evidence["handoff"], trusted_key=trusted_key, trusted_key_id=trusted_key_id,
+            handoff_key=handoff_key, expected_handoff_key_id=expected_handoff_key_id,
+        )
+        events = evidence["events"]
+        if not isinstance(events, list) or len(events) != handoff_result["candidate_event_count"]:
+            raise ValueError("CONNECT recovery delivery evidence event count mismatch.")
+        previous_hash = "0" * 64
+        seen_exports = set()
+        previous_delivery_id = 0
+        trusted_count = handoff_result["trusted_event_count"]
+        trusted_head = evidence["handoff"]["trusted_checkpoint"]["checkpoint"]["head_hash"]
+        candidate_checkpoint = evidence["handoff"]["candidate_checkpoint"]["checkpoint"]
+        last_hash = "0" * 64
+        last_delivery_id = 0
+        event_fields = {
+            "delivery_id", "export_sha256", "envelope_sha256", "receipt_id",
+            "receipt_key_id", "acknowledged_at", "previous_hash", "event_hash",
+        }
+        for index, event in enumerate(events):
+            if not isinstance(event, dict) or set(event) != event_fields:
+                raise ValueError("CONNECT recovery delivery evidence event shape is invalid.")
+            delivery_id = event["delivery_id"]
+            if type(delivery_id) is not int or delivery_id <= previous_delivery_id:
+                raise ValueError("CONNECT recovery delivery evidence IDs are not increasing.")
+            fields = {key: event[key] for key in (
+                "export_sha256", "envelope_sha256", "receipt_id",
+                "receipt_key_id", "acknowledged_at", "previous_hash",
+            )}
+            if (
+                not all(isinstance(value, str) and value for value in fields.values())
+                or fields["previous_hash"] != previous_hash
+                or not isinstance(event["event_hash"], str)
+                or not hmac.compare_digest(
+                    event["event_hash"], cls._recovery_export_delivery_event_hash(fields)
+                )
+                or fields["export_sha256"] in seen_exports
+            ):
+                raise ValueError("CONNECT recovery delivery evidence chain mismatch.")
+            if index + 1 == trusted_count and not hmac.compare_digest(event["event_hash"], trusted_head):
+                raise ValueError("CONNECT recovery delivery evidence trusted prefix mismatch.")
+            seen_exports.add(fields["export_sha256"])
+            previous_hash = event["event_hash"]
+            last_hash = event["event_hash"]
+            last_delivery_id = delivery_id
+            previous_delivery_id = delivery_id
+        if (
+            last_delivery_id != candidate_checkpoint["head_delivery_id"]
+            or not hmac.compare_digest(last_hash, candidate_checkpoint["head_hash"])
+        ):
+            raise ValueError("CONNECT recovery delivery evidence candidate head mismatch.")
+        signature = evidence["signature"]
+        expected_signature = hmac.new(
+            handoff_key, cls._canonical_recovery_delivery_evidence_payload(evidence),
+            hashlib.sha256,
+        ).hexdigest()
+        if not isinstance(signature, str) or not hmac.compare_digest(signature, expected_signature):
+            raise ValueError("CONNECT recovery delivery evidence signature verification failed.")
+        return {
+            **handoff_result,
+            "verified_event_count": len(events),
+            "event_chain_verified": True,
+            "verified": True,
+        }
+
     def verify_recovery_export_delivery_progression(
         self,
         trusted_envelope: dict[str, object],
