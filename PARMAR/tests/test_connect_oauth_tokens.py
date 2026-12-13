@@ -2617,6 +2617,23 @@ def test_connect_140_signed_trust_decisions_retain_allow_and_deny_outcomes(tmp_p
     assert portable_held["policy_id"] == "parmar-decision-retention"
     assert portable_held["policy_version"] == "1.0.0"
     assert len(portable_held["policy_ruleset_sha256"]) == 64
+    policy_binding = {
+        "policy_id": portable_held["policy_id"],
+        "policy_version": portable_held["policy_version"],
+        "policy_ruleset_sha256": portable_held["policy_ruleset_sha256"],
+    }
+    verified_policy = SQLiteInvitationRegistry.verify_consent_recovery_authority_delegation_verification_anchor_trust_decision_retention_policy_binding(
+        policy_binding, expected_policy_id="parmar-decision-retention",
+        expected_policy_version="1.0.0",
+        expected_ruleset_sha256=portable_held["policy_ruleset_sha256"])
+    assert verified_policy["verified"] is True
+    altered_policy_binding = {**policy_binding, "policy_ruleset_sha256": "0" * 64}
+    with pytest.raises(ValueError, match="does not match the trusted policy descriptor"):
+        SQLiteInvitationRegistry.verify_consent_recovery_authority_delegation_verification_anchor_trust_decision_retention_policy_binding(
+            altered_policy_binding)
+    with pytest.raises(ValueError, match="does not match the trusted policy descriptor"):
+        SQLiteInvitationRegistry.verify_consent_recovery_authority_delegation_verification_anchor_trust_decision_retention_policy_binding(
+            policy_binding, expected_policy_version="2.0.0")
     with pytest.raises(ValueError, match="policy version is not supported"):
         SQLiteInvitationRegistry.get_consent_recovery_authority_delegation_verification_anchor_trust_decision_retention_status_from_export(
             retention_trusted, actor_keys=retention_keys, package_key=package_key,
