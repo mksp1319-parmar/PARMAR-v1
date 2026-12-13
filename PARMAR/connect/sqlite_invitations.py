@@ -6397,7 +6397,7 @@ class SQLiteInvitationRegistry(InvitationRegistry):
 
     def record_consent_recovery_authority_delegation_verification_anchor_trust_decision_retention_event(
         self, *, event_id, decision_id, action, retention_until, reason_code,
-        actor_key_id, actor_sequence, issued_at, actor_key,
+        actor_key_id, actor_sequence, issued_at, actor_key, actor_keys=None,
     ):
         """Append a signed retention/hold directive; never deletes decision evidence."""
         safe_event_id = self._backup_key_id(event_id)
@@ -6440,12 +6440,28 @@ class SQLiteInvitationRegistry(InvitationRegistry):
             if prior and actor_sequence <= prior["actor_sequence"]:
                 db.rollback()
                 raise ValueError("CONNECT retention actor sequence rollback or replay detected.")
-            prior_events = db.execute(
-                "SELECT event_json FROM connect_anchor_trust_decision_retention_events "
-                "WHERE decision_id=? ORDER BY event_id", (safe_decision_id,)).fetchall()
+            prior_rows = db.execute(
+                "SELECT * FROM connect_anchor_trust_decision_retention_events ORDER BY event_id"
+            ).fetchall()
+            trusted_actor_keys = dict(actor_keys) if isinstance(actor_keys, dict) else {}
+            trusted_actor_keys.setdefault(safe_actor_id, actor_key)
+            prior_history = []
+            for prior_row in prior_rows:
+                prior_event = json.loads(prior_row["event_json"])
+                if (prior_row["directive_id"] != prior_event.get("event_id")
+                    or prior_row["decision_id"] != prior_event.get("decision_id")
+                    or prior_row["actor_key_id"] != prior_event.get("actor_key_id")
+                    or prior_row["actor_sequence"] != prior_event.get("actor_sequence")):
+                    db.rollback()
+                    raise ValueError("CONNECT retention database metadata does not match signed directive.")
+                prior_history.append({"event": prior_event, "previous_hash": prior_row["previous_hash"],
+                                      "event_hash": prior_row["event_hash"]})
+            self.verify_consent_recovery_authority_delegation_verification_anchor_trust_decision_retention_history(
+                prior_history, actor_keys=trusted_actor_keys)
+            prior_events = [item["event"] for item in prior_history
+                            if item["event"]["decision_id"] == safe_decision_id]
             held, prior_deadline = False, None
-            for prior_event_row in prior_events:
-                prior_event = json.loads(prior_event_row["event_json"])
+            for prior_event in prior_events:
                 if prior_event["action"] == "retain":
                     prior_deadline = datetime.fromisoformat(
                         prior_event["retention_until"].replace("Z", "+00:00"))
