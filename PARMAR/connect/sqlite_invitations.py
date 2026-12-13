@@ -305,6 +305,23 @@ class SQLiteInvitationRegistry(InvitationRegistry):
             family_columns = {row["name"] for row in db.execute("PRAGMA table_info(connect_oauth_families)").fetchall()}
             if "request_id" not in family_columns:
                 db.execute("ALTER TABLE connect_oauth_families ADD COLUMN request_id TEXT REFERENCES connect_requests(request_id)")
+            # Legacy token families predate the consent binding. Revoke them fail-closed:
+            # an unbound bearer grant must never survive the migration as active.
+            db.execute("UPDATE connect_oauth_families SET status='revoked' WHERE request_id IS NULL AND status='active'")
+            db.execute(
+                """UPDATE connect_oauth_access_tokens SET status='revoked'
+                WHERE family_id IN (
+                    SELECT family_id FROM connect_oauth_families
+                    WHERE request_id IS NULL AND status='revoked'
+                ) AND status='active'"""
+            )
+            db.execute(
+                """UPDATE connect_oauth_refresh_tokens SET status='revoked'
+                WHERE family_id IN (
+                    SELECT family_id FROM connect_oauth_families
+                    WHERE request_id IS NULL AND status='revoked'
+                ) AND status IN ('active', 'used')"""
+            )
             receipt_columns = {row["name"] for row in db.execute("PRAGMA table_info(connect_recovery_delivery_validation_anchor_receipts)").fetchall()}
             if "receipt_json" not in receipt_columns:
                 db.execute("ALTER TABLE connect_recovery_delivery_validation_anchor_receipts ADD COLUMN receipt_json TEXT")
