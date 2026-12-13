@@ -15,6 +15,10 @@ def make_glb(path: Path, *, omit_joint=None):
             continue
         joints.append(len(nodes))
         nodes.append({"name": name})
+    for side, suffix in (("left","_L"),("right","_R")):
+        for digit in ("thumb","index","middle","ring","pinky"):
+            joints.append(len(nodes))
+            nodes.append({"name": f"{side}_{digit}{suffix}"})
     # Pad to the minimum humanoid joint count without inventing extra semantic regions.
     while len(nodes)<40:
         joints.append(len(nodes))
@@ -54,6 +58,36 @@ class CandidateValidationTests(unittest.TestCase):
             self.assertEqual(report["status"],"FAIL")
             self.assertIn("left_foot",report["missing_full_body_rig_regions"])
             self.assertTrue(any("Full-body rig missing semantic regions" in error for error in report["errors"]))
+
+    def test_missing_left_index_finger_fails_hand_gate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/"candidate.glb"
+            make_glb(path)
+            doc_bytes=path.read_bytes()
+            # Rebuild the tiny fixture with the left index joint omitted.
+            nodes=[]
+            joints=[]
+            for region, aliases in BODY_REGIONS.items():
+                joints.append(len(nodes)); nodes.append({"name":aliases[0]})
+            for side in ("left","right"):
+                for digit in ("thumb","index","middle","ring","pinky"):
+                    if side=="left" and digit=="index":
+                        continue
+                    joints.append(len(nodes)); nodes.append({"name":f"{side}_{digit}_{'L' if side=='left' else 'R'}"})
+            while len(nodes)<40:
+                joints.append(len(nodes)); nodes.append({"name":f"extra_joint_{len(nodes)}"})
+            targets=sorted(VISEMES | EXPRESSIONS)
+            doc={"asset":{"version":"2.0"},"nodes":nodes,"skins":[{"joints":joints}],
+                 "meshes":[{"extras":{"targetNames":targets},"primitives":[{"attributes":{"POSITION":0},"indices":1}]}],
+                 "accessors":[{"count":80001},{"count":240000}],
+                 "images":[{"uri":"skin.png"},{"uri":"hair.png"},{"uri":"fabric.png"}],
+                 "animations":[{"name":"idle"},{"name":"walk"},{"name":"run"}]}
+            payload=json.dumps(doc,separators=(",",":")).encode()
+            payload+=b" " * ((4-len(payload)%4)%4)
+            path.write_bytes(struct.pack("<III",0x46546C67,2,12+8+len(payload))+struct.pack("<II",len(payload),0x4E4F534A)+payload)
+            report=inspect(path)
+            self.assertEqual(report["status"],"FAIL")
+            self.assertIn("left_index_finger",report["missing_finger_joint_regions"])
 
     def test_missing_toes_fails_full_body_gate(self):
         with tempfile.TemporaryDirectory() as tmp:
