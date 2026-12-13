@@ -802,3 +802,12 @@ Added an offline replay operation that loads the retained decision and evidence,
 
 
 CONNECT-141 also versions the strict anchor-trust policy as `1.0.0` and binds every decision to a SHA-256 digest of its explicit ruleset (package/receipt/checkpoint signature validation, trusted rotation continuity, activation/cutover enforcement, independent revocation validation, and fail-closed handling). Unsupported policy versions are rejected rather than silently interpreted using newer rules. Replay checks the recorded policy version and ruleset digest against the verifier's supported descriptor before re-evaluation. This makes policy drift detectable; it does not claim that an old decision automatically remains valid under a future policy.
+
+
+### CONNECT-142 — Portable signed decision-history export and trusted-prefix verification
+
+Added a bounded portable export for the complete retained trust-decision history. Export first verifies the local decision signatures and append-only event chain, rejects legacy decision rows without replay evidence, then packages each signed decision with its retained evidence snapshot and event-chain links. The package binds the ordered record count and history head and is signed with a caller-held package HMAC key; export never includes signing keys.
+
+The detached verifier validates package identity, digest and signature, every decision signature, evidence-envelope shape, receipt/rotation/revocation evidence digests, per-signer sequence monotonicity, unique decision identifiers, event-chain links, and the final head hash. The progression verifier independently verifies both packages, rejects rollback, and requires the candidate to preserve the complete trusted record prefix byte-for-byte at the decoded record level. The export limit is bounded and cannot silently truncate a history.
+
+This is portable integrity evidence under caller-trusted shared HMAC keys, not asymmetric non-repudiation, immutable storage, or real-world identity proof. It does not execute policy actions, activate trust keys, or alter the runtime approval boundary. Runtime NO-GO remains unchanged.
