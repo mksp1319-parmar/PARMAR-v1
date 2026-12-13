@@ -2,7 +2,10 @@ import bpy, sys, json, re
 from mathutils import Vector
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from riven_pipeline.photorealism.viseme_meshes import (\n    CANONICAL_VISEMES, activate_viseme, collect_viseme_meshes,\n    missing_visemes, reset_visemes,\n)\nargv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+from riven_pipeline.photorealism.viseme_meshes import (
+    CANONICAL_VISEMES, activate_viseme, collect_viseme_meshes,
+    missing_visemes, reset_visemes,
+)\nargv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 def arg(k, default=None): return argv[argv.index(k)+1] if k in argv else default
 src, outdir = Path(arg("--input")), Path(arg("--outdir", "dist"))
 name = arg("--name", "Character").upper()
