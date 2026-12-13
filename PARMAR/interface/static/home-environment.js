@@ -101,6 +101,28 @@
     c.beginPath(); c.ellipse(0, 0, r * 1.42, r * .38, 0, 0, Math.PI); c.stroke();
     c.fillStyle = "#a6c9b2"; c.beginPath(); c.arc(Math.cos(angle * 2) * r * 1.42, Math.sin(angle * 2) * r * .38, 2.5, 0, Math.PI * 2); c.fill(); c.restore();
   }
+  const systemStatusSources = {
+    runtime: document.getElementById("home-readiness-state"),
+    provider: document.getElementById("provider-status"),
+    review: document.getElementById("approval-state")
+  };
+  const systemStatusValues = {
+    runtime: root.querySelector('[data-home-status-value="runtime"]'),
+    provider: root.querySelector('[data-home-status-value="provider"]'),
+    review: root.querySelector('[data-home-status-value="review"]')
+  };
+  const syncSystemStatus = () => {
+    for (const key of Object.keys(systemStatusSources)) {
+      const source = systemStatusSources[key];
+      const target = systemStatusValues[key];
+      const value = source?.textContent?.trim();
+      const next = value && value !== "—" ? value : "Unavailable";
+      if (target && target.textContent !== next) target.textContent = next;
+    }
+  };
+  const statusObserver = new MutationObserver(syncSystemStatus);
+  statusObserver.observe(root, { childList: true, subtree: true, characterData: true });
+  syncSystemStatus();
   let observer;
   const start = () => {
     if (frame || reduced || !visible || document.hidden) return;
@@ -121,7 +143,7 @@
   document.addEventListener("visibilitychange", onVisibility);
   resize(); drawOrb(); start();
   window.addEventListener("pagehide", () => {
-    stop(); observer?.disconnect(); resizeObserver?.disconnect();
+    stop(); observer?.disconnect(); resizeObserver?.disconnect(); statusObserver.disconnect();
     window.removeEventListener("resize", resize); document.removeEventListener("visibilitychange", onVisibility);
   }, { once: true });
 })();
