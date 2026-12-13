@@ -1345,13 +1345,19 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                 "SELECT event_hash FROM connect_consent_revocation_anchor_receipts ORDER BY rowid DESC LIMIT 1"
             ).fetchone()
             previous_hash = str(head["event_hash"]) if head else "0" * 64
+            receipt_json = json.dumps(
+                receipt, sort_keys=True, separators=(",", ":"),
+                ensure_ascii=True, allow_nan=False,
+            )
+            receipt_sha256 = hashlib.sha256(receipt_json.encode("ascii")).hexdigest()
             event_fields = {
                 "receipt_id": receipt_id, "nonce": nonce,
                 "anchor_key_id": anchor_key_id, "anchor_sequence": sequence,
                 "checkpoint_sha256": checkpoint_digest,
                 "checkpoint_head_hash": head_hash,
                 "checkpoint_event_count": event_count,
-                "issued_at": issued_at, "previous_hash": previous_hash,
+                "issued_at": issued_at, "receipt_sha256": receipt_sha256,
+                "previous_hash": previous_hash,
             }
             event_hash = hashlib.sha256(json.dumps(
                 event_fields, sort_keys=True, separators=(",", ":"),
@@ -1364,13 +1370,7 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                  receipt_sha256, previous_hash, event_hash)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (receipt_id, nonce, anchor_key_id, sequence, checkpoint_digest,
-                 head_hash, event_count, issued_at,
-                 json.dumps(receipt, sort_keys=True, separators=(",", ":"),
-                            ensure_ascii=True, allow_nan=False),
-                 hashlib.sha256(json.dumps(
-                     receipt, sort_keys=True, separators=(",", ":"),
-                     ensure_ascii=True, allow_nan=False,
-                 ).encode("ascii")).hexdigest(),
+                 head_hash, event_count, issued_at, receipt_json, receipt_sha256,
                  previous_hash, event_hash),
             )
             db.execute(
