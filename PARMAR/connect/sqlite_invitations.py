@@ -6440,6 +6440,30 @@ class SQLiteInvitationRegistry(InvitationRegistry):
             if prior and actor_sequence <= prior["actor_sequence"]:
                 db.rollback()
                 raise ValueError("CONNECT retention actor sequence rollback or replay detected.")
+            prior_events = db.execute(
+                "SELECT event_json FROM connect_anchor_trust_decision_retention_events "
+                "WHERE decision_id=? ORDER BY event_id", (safe_decision_id,)).fetchall()
+            held, prior_deadline = False, None
+            for prior_event_row in prior_events:
+                prior_event = json.loads(prior_event_row["event_json"])
+                if prior_event["action"] == "retain":
+                    prior_deadline = datetime.fromisoformat(
+                        prior_event["retention_until"].replace("Z", "+00:00"))
+                elif prior_event["action"] == "hold":
+                    held = True
+                elif prior_event["action"] == "release":
+                    held = False
+            if action == "retain" and prior_deadline is not None:
+                proposed_deadline = datetime.fromisoformat(retention_until.replace("Z", "+00:00"))
+                if proposed_deadline < prior_deadline:
+                    db.rollback()
+                    raise ValueError("CONNECT retention deadline cannot be shortened.")
+            if action == "hold" and held:
+                db.rollback()
+                raise ValueError("CONNECT decision is already under legal hold.")
+            if action == "release" and not held:
+                db.rollback()
+                raise ValueError("CONNECT decision has no active legal hold to release.")
             previous = db.execute("SELECT event_hash FROM connect_anchor_trust_decision_retention_events "
                                   "ORDER BY event_id DESC LIMIT 1").fetchone()
             previous_hash = previous["event_hash"] if previous else "0" * 64
