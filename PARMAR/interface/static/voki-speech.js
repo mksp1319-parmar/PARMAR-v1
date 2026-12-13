@@ -289,6 +289,9 @@
 
     setState(state) {
       this.state = SPEECH_STATES.includes(state) ? state : 'ERROR';
+      if (['IDLE', 'ENDED', 'ERROR', 'CANCELLED'].includes(this.state)) {
+        this.boundary = null;
+      }
       this.onStateChange({
         state: this.state,
         boundary: this.boundary,
