@@ -359,6 +359,21 @@ def test_consent_revocation_audit_chain_detects_tampering(registry):
         registry.verify_consent_revocation_history()
 
 
+def test_consent_revocation_audit_detects_revocation_record_mismatch(registry):
+    approved = approved_request(registry)
+    registry.revoke_consent(
+        owner_id="owner-1", request_id=approved.request_id,
+        now=NOW + timedelta(seconds=1),
+    )
+    with registry._connect() as db:
+        db.execute(
+            "UPDATE connect_consent_revocations SET reason_code='altered' WHERE request_id=?",
+            (approved.request_id,),
+        )
+    with pytest.raises(Exception, match="does not match revocation records"):
+        registry.verify_consent_revocation_history()
+
+
 def test_consent_revocation_audit_list_is_bounded(registry):
     with pytest.raises(ValueError, match="between 1 and 500"):
         registry.list_consent_revocation_events(owner_id="owner-1", limit=0)
