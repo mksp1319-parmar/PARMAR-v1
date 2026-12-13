@@ -10,8 +10,8 @@
   const hall = document.getElementById("parmar-home-environment");
   const orb = document.getElementById("parmar-home-intelligence-orb");
   if (!root || !architecture || !hall || !orb) return;
-  const hallCtx = hall.getContext("2d"), orbCtx = orb.getContext("2d");
-  if (!hallCtx || !orbCtx) return;
+  const hallCtx = hall.getContext("2d");
+  if (!hallCtx) return;
   const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
   const seeded = (seed) => { let n = seed >>> 0; return () => ((n = (n * 1664525 + 1013904223) >>> 0) / 4294967296); };
   const random = seeded(248273);
@@ -138,30 +138,38 @@
     vignette.addColorStop(.55, "rgba(0,0,0,0)"); vignette.addColorStop(1, "rgba(0,0,0,.42)");
     c.fillStyle = vignette; c.fillRect(0, 0, w, h);
   }
-  function drawOrb() {
-    const c = orbCtx, w = orb.width, h = orb.height, cx = w / 2, cy = h / 2, r = Math.min(w, h) * .32;
-    c.clearRect(0, 0, w, h);
-    const aura = c.createRadialGradient(cx, cy, r * .7, cx, cy, r * 1.5);
-    aura.addColorStop(0, "rgba(185,120,69,.19)"); aura.addColorStop(1, "rgba(158,193,177,0)");
-    c.fillStyle = aura; c.fillRect(0, 0, w, h);
-    c.save(); c.translate(cx, cy); c.rotate(-.38); c.strokeStyle = "rgba(217,208,194,.42)"; c.lineWidth = 1.2;
-    c.beginPath(); c.ellipse(0, 0, r * 1.42, r * .38, 0, Math.PI, Math.PI * 2); c.stroke(); c.restore();
-    const sphere = c.createRadialGradient(cx - r * .35, cy - r * .4, 2, cx, cy, r);
-    sphere.addColorStop(0, "#675044"); sphere.addColorStop(.48, "#211b17"); sphere.addColorStop(1, "#070a0b");
-    c.fillStyle = sphere; c.beginPath(); c.arc(cx, cy, r, 0, Math.PI * 2); c.fill();
-    c.save(); c.beginPath(); c.arc(cx, cy, r, 0, Math.PI * 2); c.clip();
-    for (const p of land) {
-      const lon = p.lon + angle, x = Math.cos(p.lat) * Math.sin(lon), z = Math.cos(p.lat) * Math.cos(lon);
-      if (z <= 0) continue;
-      c.fillStyle = p.land ? "rgba(232,229,223," + (.22 + z * .58) + ")" : "rgba(185,120,69," + (.08 + z * .22) + ")";
-      c.fillRect(cx + x * r * .94, cy - Math.sin(p.lat) * r * .94, p.size, p.size);
-    }
-    c.restore(); c.strokeStyle = "rgba(217,208,194,.44)"; c.lineWidth = 1;
-    c.beginPath(); c.arc(cx, cy, r, 0, Math.PI * 2); c.stroke();
-    c.save(); c.translate(cx, cy); c.rotate(-.38); c.strokeStyle = "rgba(217,208,194,.72)"; c.lineWidth = 1.3;
-    c.beginPath(); c.ellipse(0, 0, r * 1.42, r * .38, 0, 0, Math.PI); c.stroke();
-    c.fillStyle = "#d9a06f"; c.beginPath(); c.arc(Math.cos(angle * 2) * r * 1.42, Math.sin(angle * 2) * r * .38, 2.5, 0, Math.PI * 2); c.fill(); c.restore();
+
+  // NASA Blue Marble texture rendered on a lit WebGL sphere (not a flat SVG map).
+  const earthTextureUrl = "https://assets.science.nasa.gov/dynamicimage/assets/science/psd/solar/earth/assets/images/blue-marble-2048.png";
+  const earthRenderers = [];
+  function createEarthRenderer(canvas) {
+    const gl = canvas.getContext("webgl", { alpha: true, antialias: true, premultipliedAlpha: false }) ||
+      canvas.getContext("experimental-webgl");
+    if (!gl) return null;
+    const vertex = "attribute vec3 p; attribute vec2 uv; uniform mat4 mvp; varying vec2 vUv; varying vec3 vN; void main(){vUv=uv;vN=normalize(p);gl_Position=mvp*vec4(p,1.0);}";
+    const fragment = "precision mediump float; varying vec2 vUv; varying vec3 vN; uniform sampler2D earth; uniform float spin; void main(){vec2 uv=vec2(fract(vUv.x+spin),vUv.y);vec3 tex=texture2D(earth,uv).rgb;vec3 n=normalize(vN);vec3 light=normalize(vec3(-0.55,0.28,0.78));float diffuse=max(dot(n,light),0.0);float night=0.16+0.84*diffuse;float rim=pow(1.0-max(dot(n,vec3(0.0,0.0,1.0)),0.0),3.0);vec3 color=tex*(0.18+0.98*diffuse);color+=vec3(0.12,0.30,0.42)*rim*0.42;color*=night;gl_FragColor=vec4(color,1.0);}";
+    function shader(type,src){const sh=gl.createShader(type);gl.shaderSource(sh,src);gl.compileShader(sh);if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS))throw new Error(gl.getShaderInfoLog(sh));return sh;}
+    const program=gl.createProgram();gl.attachShader(program,shader(gl.VERTEX_SHADER,vertex));gl.attachShader(program,shader(gl.FRAGMENT_SHADER,fragment));gl.linkProgram(program);
+    if(!gl.getProgramParameter(program,gl.LINK_STATUS))return null;
+    const positions=[],uvs=[],indices=[],latBands=48,lonBands=72;
+    for(let y=0;y<=latBands;y++){const v=y/latBands,lat=(v-.5)*Math.PI;for(let x=0;x<=lonBands;x++){const u=x/lonBands,lon=u*Math.PI*2;positions.push(Math.cos(lat)*Math.sin(lon),Math.sin(lat),Math.cos(lat)*Math.cos(lon));uvs.push(u,1-v);}}
+    for(let y=0;y<latBands;y++)for(let x=0;x<lonBands;x++){const a=y*(lonBands+1)+x,b=a+lonBands+1;indices.push(a,b,a+1,b,b+1,a+1);}
+    function buffer(target,data){const b=gl.createBuffer();gl.bindBuffer(target,b);gl.bufferData(target,data,target===gl.ELEMENT_ARRAY_BUFFER?gl.STATIC_DRAW:gl.STATIC_DRAW);return b;}
+    const pb=buffer(gl.ARRAY_BUFFER,new Float32Array(positions)),ub=buffer(gl.ARRAY_BUFFER,new Float32Array(uvs)),ib=buffer(gl.ELEMENT_ARRAY_BUFFER,new Uint16Array(indices));
+    const texture=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,texture);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([12,30,44,255]));
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.REPEAT);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+    const image=new Image();image.crossOrigin="anonymous";image.onload=()=>{gl.bindTexture(gl.TEXTURE_2D,texture);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,image);gl.generateMipmap(gl.TEXTURE_2D);};image.src=earthTextureUrl;
+    const loc={p:gl.getAttribLocation(program,"p"),uv:gl.getAttribLocation(program,"uv"),mvp:gl.getUniformLocation(program,"mvp"),earth:gl.getUniformLocation(program,"earth"),spin:gl.getUniformLocation(program,"spin")};
+    function draw(t){const dpr=Math.min(window.devicePixelRatio||1,1.5),w=Math.max(1,canvas.clientWidth),h=Math.max(1,canvas.clientHeight);if(canvas.width!==Math.round(w*dpr)||canvas.height!==Math.round(h*dpr)){canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);}gl.viewport(0,0,canvas.width,canvas.height);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.enable(gl.DEPTH_TEST);gl.enable(gl.CULL_FACE);gl.useProgram(program);
+      const aspect=w/h,scale=aspect>1?1/aspect:1;const m=new Float32Array([scale,0,0,0,0,1,0,0,0,0,scale,0,0,0,0,1]);gl.uniformMatrix4fv(loc.mvp,false,m);
+      gl.bindBuffer(gl.ARRAY_BUFFER,pb);gl.enableVertexAttribArray(loc.p);gl.vertexAttribPointer(loc.p,3,gl.FLOAT,false,0,0);gl.bindBuffer(gl.ARRAY_BUFFER,ub);gl.enableVertexAttribArray(loc.uv);gl.vertexAttribPointer(loc.uv,2,gl.FLOAT,false,0,0);gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,ib);gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,texture);gl.uniform1i(loc.earth,0);gl.uniform1f(loc.spin,t*.000012);gl.drawElements(gl.TRIANGLES,indices.length,gl.UNSIGNED_SHORT,0);}
+    return {draw};
   }
+  const planetDetail=architecture.querySelector(".home-planet-detail");
+  const planetImage=planetDetail?.querySelector(".home-planet-globe");
+  if(planetDetail&&planetImage){const globe=document.createElement("canvas");globe.className="home-earth-webgl";globe.setAttribute("aria-hidden","true");planetImage.hidden=true;planetDetail.insertBefore(globe,planetImage);const r=createEarthRenderer(globe);if(r)earthRenderers.push(r);}
+  const orbRenderer=createEarthRenderer(orb);if(orbRenderer)earthRenderers.push(orbRenderer);
+  function drawOrb(){for(const r of earthRenderers)r.draw(performance.now());}
   const systemStatusSources = {
     runtime: document.getElementById("home-readiness-state"),
     provider: document.getElementById("provider-status"),
