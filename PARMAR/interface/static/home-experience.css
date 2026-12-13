@@ -2643,3 +2643,41 @@ body[data-active-section="home"] .topbar .global-search {
     transform: translateX(-50%) translateY(2.5%);
   }
 }
+
+
+/* H-14 — NASA Blue Marble sphere presentation.
+   The Earth surface is a WebGL-lit sphere using NASA's equirectangular
+   Blue Marble imagery; atmosphere and orbital overlays remain separate. */
+#section-home.home-5000 .home-earth-webgl {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  filter: drop-shadow(0 10px 28px rgba(0, 0, 0, .52));
+}
+#section-home.home-5000 .home-planet-detail .home-planet-globe[hidden] {
+  display: none !important;
+}
+#section-home.home-5000 .home-planet-detail .home-planet-atmosphere {
+  z-index: 2;
+  pointer-events: none;
+  border-color: rgba(151, 205, 224, .52);
+  box-shadow: 0 0 42px rgba(89, 170, 210, .25), inset 0 0 30px rgba(174, 219, 232, .14);
+}
+#section-home.home-5000 .home-planet-detail .home-planet-clouds {
+  display: none;
+}
+#section-home.home-5000 .home-orb-shell > canvas {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+}
+#section-home.home-5000 .home-orb-shell .home-orb-core {
+  display: none;
+}
