@@ -22,7 +22,7 @@ The accurate state is **opt-in external redemption capability with host wiring a
 - The response creates a pending owner-inbox request. It explicitly reports `notification_delivery: not_configured`; no push notification is claimed.
 - HTTPS host passes its TLS socket as a separate connection context. It does not pass owner browser-session context to redemption.
 - Regression tests cover successful adapter redemption, owner inbox visibility, missing configuration, untrusted identity, malformed/duplicate JSON fields, wrong content type, replay, scope escalation, issuer path prefixes, and HTTPS-host socket forwarding.
-- Added a real TLS client-certificate integration test using a generated test CA: the server requires a client certificate, verifies the chain, resolves the registered certificate fingerprint, extracts the token from the invitation URL fragment, redeems it, verifies owner approval, and rejects replay. Negative host tests reject absent and untrusted certificates; registry unit tests cover unregistered fingerprints. This is test coverage only; no production CA or listener is configured.
+- Added a real TLS client-certificate integration test using a generated test CA: the server requires a client certificate, verifies the chain, resolves the registered certificate fingerprint, extracts the token from the invitation URL fragment, redeems it, verifies owner approval, and rejects replay. Negative host tests reject absent and untrusted certificates; registry unit tests cover unregistered fingerprints. A separate real-HTTPS-host test now composes owner-approved OAuth authorization, PKCE code exchange, bearer-authenticated read-only MCP tool calls, and owner token-family revocation. This is test coverage only; no production CA or listener is configured.
 
 ## Verified implementation map
 
@@ -60,7 +60,7 @@ No client-specific landing page, browser helper, or supported AI-client flow is 
 
 ### 4. OAuth and MCP end-to-end composition
 
-The owner approval record is not itself a live credential or authenticated MCP session. Remaining work is to run the composed host flow through authorization code, PKCE, token issuance/expiry/replay/revocation, bearer validation, and read-only MCP tool calls using test certificates and caller-owned keys. Runtime actions remain outside this scope.
+The owner approval record is not itself a live credential or authenticated MCP session. The composed HTTPS-host test now covers authorization code, PKCE, token exchange, bearer validation, read-only MCP tool calls, and owner token-family revocation. Token expiry/replay and broader negative conformance still need full coverage. Runtime actions remain outside this scope.
 
 ### 5. Per-client compatibility verification
 
@@ -68,7 +68,7 @@ No compatibility is inferred across ChatGPT, Claude, Gemini, or other products. 
 
 ## Next safe implementation order
 
-1. Compose OAuth authorization + PKCE + token endpoint + MCP read-only calls through the same HTTPS host and test expiry/revocation.
+1. Extend OAuth/MCP host tests for token expiry, replay, and remaining negative conformance cases.
 2. Add client-specific compatibility evidence only after testing a named client/version against its official supported integration mechanism.
 3. Complete independent TLS/CA, OAuth, secret-handling, rate-limit, audit-retention, monitoring, and account-authorization review before any production listener or runtime activation.
 
