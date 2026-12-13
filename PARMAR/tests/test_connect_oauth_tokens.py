@@ -332,7 +332,7 @@ def test_consent_revocation_appends_verifiable_audit_event(registry):
         reason_code="owner_withdrawn", now=NOW + timedelta(seconds=1),
     ) is True
     assert registry.verify_consent_revocation_history() is True
-    events = registry.list_consent_revocation_events(limit=10)
+    events = registry.list_consent_revocation_events(owner_id="owner-1", limit=10)
     assert len(events) == 1
     event = events[0]
     assert event["request_id"] == approved.request_id
@@ -361,9 +361,9 @@ def test_consent_revocation_audit_chain_detects_tampering(registry):
 
 def test_consent_revocation_audit_list_is_bounded(registry):
     with pytest.raises(ValueError, match="between 1 and 500"):
-        registry.list_consent_revocation_events(limit=0)
+        registry.list_consent_revocation_events(owner_id="owner-1", limit=0)
     with pytest.raises(ValueError, match="between 1 and 500"):
-        registry.list_consent_revocation_events(limit=501)
+        registry.list_consent_revocation_events(owner_id="owner-1", limit=501)
 
 
 def test_malformed_unicode_secrets_fail_closed_without_encoding_errors(registry, endpoint):
