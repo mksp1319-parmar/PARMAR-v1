@@ -71,10 +71,12 @@ def inspect(path: Path):
     missing_body_regions=sorted(region for region,matches in found_regions.items() if not matches)
     # Require named finger chains on both hands; a hand wrist joint alone is insufficient.
     def side_matches(name, side):
-        n=re.sub(r"[^a-z0-9]", "", name.casefold())
-        side_tokens=("left","l") if side=="left" else ("right","r")
-        side_ok=(n.startswith("left") or n.endswith("left") or "_l" in name.casefold() or name.casefold().endswith("l")) if side=="left" else (n.startswith("right") or n.endswith("right") or "_r" in name.casefold() or name.casefold().endswith("r"))
-        return side_ok
+        # Accept side labels after common armature prefixes (e.g. mixamorig:LeftHandIndex1)
+        # as well as Blender suffixes (e.g. hand.L) and compact L_/R_ conventions.
+        label = "left" if side == "left" else "right"
+        short = "l" if side == "left" else "r"
+        lowered = name.casefold()
+        return label in lowered or bool(re.search(rf"(^|[^a-z]){short}([^a-z]|$)", lowered))
     finger_regions={}
     for side in ("left","right"):
         for digit in FINGER_DIGITS:
