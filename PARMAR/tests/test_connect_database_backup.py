@@ -1478,3 +1478,41 @@ def test_recovery_delivery_evidence_bundle_rejects_event_tampering(tmp_path):
             changed, trusted_key=b"a" * 32, trusted_key_id="delivery-anchor-v1",
             handoff_key=b"h" * 32, expected_handoff_key_id="handoff-key-v1",
         )
+
+
+
+def test_recovery_delivery_validation_report_is_signed_and_audited(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    trusted = registry.sign_recovery_export_delivery_checkpoint(b"a" * 32, "delivery-anchor-v1")
+    bundle = registry.create_recovery_delivery_evidence_bundle(
+        trusted_checkpoint=trusted, trusted_key=b"a" * 32, trusted_key_id="delivery-anchor-v1",
+        handoff_key=b"h" * 32, handoff_key_id="handoff-key-v1",
+    )
+    report = registry.create_recovery_delivery_validation_report(
+        bundle, trusted_key=b"a" * 32, trusted_key_id="delivery-anchor-v1",
+        handoff_key=b"h" * 32, handoff_key_id="handoff-key-v1",
+    )
+    verified = SQLiteInvitationRegistry.verify_recovery_delivery_validation_report(
+        report, key=b"h" * 32, expected_key_id="handoff-key-v1",
+    )
+    assert verified["verified"] is True
+    assert registry.verify_recovery_delivery_validation_history() is True
+    assert len(registry.list_recovery_delivery_validation_events()) == 1
+
+
+def test_recovery_delivery_validation_report_rejects_signature_tampering(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    trusted = registry.sign_recovery_export_delivery_checkpoint(b"a" * 32, "delivery-anchor-v1")
+    bundle = registry.create_recovery_delivery_evidence_bundle(
+        trusted_checkpoint=trusted, trusted_key=b"a" * 32, trusted_key_id="delivery-anchor-v1",
+        handoff_key=b"h" * 32, handoff_key_id="handoff-key-v1",
+    )
+    report = registry.create_recovery_delivery_validation_report(
+        bundle, trusted_key=b"a" * 32, trusted_key_id="delivery-anchor-v1",
+        handoff_key=b"h" * 32, handoff_key_id="handoff-key-v1",
+    )
+    report["validation"]["verified"] = False
+    with pytest.raises(ValueError):
+        SQLiteInvitationRegistry.verify_recovery_delivery_validation_report(
+            report, key=b"h" * 32, expected_key_id="handoff-key-v1",
+        )
