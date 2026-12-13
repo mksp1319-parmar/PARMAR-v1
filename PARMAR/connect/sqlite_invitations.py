@@ -4916,7 +4916,7 @@ class SQLiteInvitationRegistry(InvitationRegistry):
             history = histories.get(safe_authority)
             timeline = []
             if history is not None:
-                if not isinstance(history, dict) or set(history) != {
+                if not isinstance(history, dict) or not {"initial_key_id", "rotations"} <= set(history) or set(history) - {
                     "initial_key_id", "rotations", "revocations", "recoveries"
                 }:
                     raise ValueError("CONNECT recovery-authority history shape is invalid.")
@@ -4926,7 +4926,7 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                 events = []
                 revocations = {}
                 recovered = set()
-                for item in history["revocations"]:
+                for item in history.get("revocations", []):
                     if not isinstance(item, dict) or set(item) != {"certificate", "recovery_authority_key"}:
                         raise ValueError("CONNECT authority revocation entry shape is invalid.")
                     cert = item["certificate"]
@@ -4950,7 +4950,7 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                     if not hmac.compare_digest(str(cert.get("signature", "")), expected):
                         raise ValueError("CONNECT authority revocation signature failed.")
                     revocations[revoked_id] = cert
-                for item in history["recoveries"]:
+                for item in history.get("recoveries", []):
                     if not isinstance(item, dict) or set(item) != {
                         "certificate", "recovery_authority_key", "replacement_key"
                     }:
