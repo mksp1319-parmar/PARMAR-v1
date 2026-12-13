@@ -2065,14 +2065,33 @@ def test_consent_delegation_verification_export_anchor_receipt_lifecycle(tmp_pat
         cp,key=checkpoint_key,key_id="registry-checkpoint-132")
     receipt=registry.sign_consent_recovery_authority_delegation_verification_anchor_receipt(
         receipt_id="anchor-receipt-132",nonce="anchor-nonce-132",anchor_key_id="independent-anchor-132",
-        anchor_sequence=1,checkpoint=signed,issued_at="2026-12-14T00:00:00+00:00",anchor_key=anchor_key)
+        anchor_sequence=1,checkpoint_envelope=signed,issued_at="2026-12-14T00:00:00+00:00",anchor_key=anchor_key)
     result=registry.record_consent_recovery_authority_delegation_verification_anchor_receipt(
         receipt,anchor_key=anchor_key,expected_anchor_key_id="independent-anchor-132",
-        checkpoint_key=checkpoint_key,expected_checkpoint_key_id="registry-checkpoint-132")
+        checkpoint_envelope=signed,checkpoint_key=checkpoint_key,expected_checkpoint_key_id="registry-checkpoint-132")
     assert result["recorded"] is True
     assert registry.verify_consent_recovery_authority_delegation_verification_anchor_receipt_history()["receipt_count"]==1
     assert len(registry.list_consent_recovery_authority_delegation_verification_anchor_receipts())==1
     with pytest.raises(ValueError,match="rollback or replay"):
         registry.record_consent_recovery_authority_delegation_verification_anchor_receipt(
             receipt,anchor_key=anchor_key,expected_anchor_key_id="independent-anchor-132",
-            checkpoint_key=checkpoint_key,expected_checkpoint_key_id="registry-checkpoint-132")
+            checkpoint_envelope=signed,checkpoint_key=checkpoint_key,expected_checkpoint_key_id="registry-checkpoint-132")
+
+
+def test_consent_delegation_verification_anchor_rejects_untrusted_checkpoint_binding(tmp_path):
+    registry=SQLiteInvitationRegistry(str(tmp_path/"anchor-receipt-binding.db"))
+    checkpoint_key=b"checkpoint-binding-key-material-32bytes"
+    anchor_key=b"anchor-binding-key-material-32bytes!!"
+    cp=registry.create_consent_recovery_authority_delegation_verification_export_registry_checkpoint()
+    signed=registry.sign_consent_recovery_authority_delegation_verification_export_registry_checkpoint(
+        cp,key=checkpoint_key,key_id="checkpoint-binding")
+    receipt=registry.sign_consent_recovery_authority_delegation_verification_anchor_receipt(
+        receipt_id="receipt-binding",nonce="nonce-binding",anchor_key_id="anchor-binding",
+        anchor_sequence=1,checkpoint_envelope=signed,issued_at="2026-12-14T00:01:00+00:00",
+        anchor_key=anchor_key)
+    tampered=dict(signed); tampered["signature"]="0"*64
+    with pytest.raises(ValueError,match="signature or digest is invalid"):
+        registry.record_consent_recovery_authority_delegation_verification_anchor_receipt(
+            receipt,anchor_key=anchor_key,expected_anchor_key_id="anchor-binding",
+            checkpoint_envelope=tampered,checkpoint_key=checkpoint_key,
+            expected_checkpoint_key_id="checkpoint-binding")
