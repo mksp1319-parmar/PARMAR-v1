@@ -2626,3 +2626,105 @@ class SQLiteInvitationRegistry(InvitationRegistry):
             ).fetchall()
         return [dict(row) for row in rows]
 
+    def export_recovery_delivery_validation_anchor_receipts(self, *, package_key, package_key_id):
+        """Create a detached signed export of accepted receipt envelopes and checkpoints."""
+        self.verify_recovery_delivery_validation_anchor_receipt_history()
+        with self._connect() as db:
+            rows = db.execute(
+                """SELECT receipt_id, nonce, anchor_key_id, anchor_sequence, checkpoint_sha256,
+                          checkpoint_head_hash, checkpoint_report_count, issued_at, previous_hash,
+                          event_hash, receipt_json, checkpoint_envelope_json
+                   FROM connect_recovery_delivery_validation_anchor_receipts ORDER BY rowid"""
+            ).fetchall()
+        if any(not row["receipt_json"] or not row["checkpoint_envelope_json"] for row in rows):
+            raise ValueError("CONNECT anchor receipt history contains legacy rows without portable evidence.")
+        payload = {
+            "format": "parmar-connect-validation-anchor-receipt-export-v1",
+            "receipts": [{
+                "receipt": json.loads(row["receipt_json"]),
+                "checkpoint": json.loads(row["checkpoint_envelope_json"]),
+                "event": {key: row[key] for key in (
+                    "receipt_id", "nonce", "anchor_key_id", "anchor_sequence",
+                    "checkpoint_sha256", "checkpoint_head_hash", "checkpoint_report_count",
+                    "issued_at", "previous_hash", "event_hash")},
+            } for row in rows],
+        }
+        canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"),
+                               ensure_ascii=True, allow_nan=False).encode("ascii")
+        safe_key_id = self._backup_key_id(package_key_id)
+        if not isinstance(package_key, bytes) or len(package_key) < 32:
+            raise ValueError("CONNECT receipt export key must be at least 32 bytes.")
+        return {**payload, "package_key_id": safe_key_id,
+                "package_sha256": hashlib.sha256(canonical).hexdigest(),
+                "package_signature": hmac.new(package_key, canonical, hashlib.sha256).hexdigest()}
+
+    @classmethod
+    def verify_recovery_delivery_validation_anchor_receipt_export(
+        cls, package, *, receipt_keys, checkpoint_keys, package_key, expected_package_key_id,
+    ):
+        """Verify detached receipt signatures, checkpoint bindings, replay constraints and chain."""
+        required = {"format", "receipts", "package_key_id", "package_sha256", "package_signature"}
+        if not isinstance(package, dict) or set(package) != required or package.get("format") != "parmar-connect-validation-anchor-receipt-export-v1":
+            raise ValueError("CONNECT anchor receipt export shape is invalid.")
+        safe_package_id = cls._backup_key_id(expected_package_key_id)
+        if package.get("package_key_id") != safe_package_id:
+            raise ValueError("CONNECT anchor receipt export key ID mismatch.")
+        if not isinstance(package_key, bytes) or len(package_key) < 32:
+            raise ValueError("CONNECT receipt export key must be at least 32 bytes.")
+        payload = {key: package[key] for key in ("format", "receipts")}
+        canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"),
+                               ensure_ascii=True, allow_nan=False).encode("ascii")
+        digest = hashlib.sha256(canonical).hexdigest()
+        signature = hmac.new(package_key, canonical, hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(str(package.get("package_sha256", "")), digest) or not hmac.compare_digest(str(package.get("package_signature", "")), signature):
+            raise ValueError("CONNECT anchor receipt export signature or digest verification failed.")
+        if not isinstance(package["receipts"], list) or not isinstance(receipt_keys, dict) or not isinstance(checkpoint_keys, dict):
+            raise ValueError("CONNECT anchor receipt export contents or keys are invalid.")
+        previous_hash, seen_ids, seen_nonces, last_sequence = "0" * 64, set(), set(), {}
+        for entry in package["receipts"]:
+            if not isinstance(entry, dict) or set(entry) != {"receipt", "checkpoint", "event"}:
+                raise ValueError("CONNECT anchor receipt export entry shape is invalid.")
+            receipt, checkpoint_envelope, event = entry["receipt"], entry["checkpoint"], entry["event"]
+            if not isinstance(receipt, dict) or not isinstance(checkpoint_envelope, dict) or not isinstance(event, dict):
+                raise ValueError("CONNECT anchor receipt export entry is invalid.")
+            anchor_id = cls._backup_key_id(receipt.get("anchor_key_id"))
+            receipt_key = receipt_keys.get(anchor_id)
+            checkpoint_id = cls._backup_key_id(checkpoint_envelope.get("key_id"))
+            checkpoint_key = checkpoint_keys.get(checkpoint_id)
+            if not isinstance(receipt_key, bytes) or len(receipt_key) < 32 or not isinstance(checkpoint_key, bytes) or len(checkpoint_key) < 32:
+                raise ValueError("CONNECT anchor receipt export is missing a required verification key.")
+            receipt_payload = cls._canonical_recovery_delivery_validation_anchor_receipt_payload(receipt)
+            expected_receipt_sig = hmac.new(receipt_key, receipt_payload, hashlib.sha256).hexdigest()
+            if not hmac.compare_digest(str(receipt.get("signature", "")), expected_receipt_sig):
+                raise ValueError("CONNECT external anchor receipt signature verification failed.")
+            checkpoint = cls._verify_signed_recovery_delivery_validation_checkpoint_payload(
+                checkpoint_envelope, key=checkpoint_key, expected_key_id=checkpoint_id
+            )
+            checkpoint_digest = hashlib.sha256(json.dumps(
+                checkpoint_envelope, sort_keys=True, separators=(",", ":"),
+                ensure_ascii=True, allow_nan=False).encode("ascii")).hexdigest()
+            if (receipt.get("checkpoint_sha256") != checkpoint_digest
+                or receipt.get("checkpoint_head_hash") != checkpoint.get("head_hash")
+                or receipt.get("checkpoint_report_count") != checkpoint.get("report_count")):
+                raise ValueError("CONNECT external anchor receipt checkpoint binding mismatch.")
+            expected_event = {
+                "receipt_id": receipt["receipt_id"], "nonce": receipt["nonce"],
+                "anchor_key_id": anchor_id, "anchor_sequence": receipt["anchor_sequence"],
+                "checkpoint_sha256": checkpoint_digest, "checkpoint_head_hash": checkpoint["head_hash"],
+                "checkpoint_report_count": checkpoint["report_count"], "issued_at": receipt["issued_at"],
+                "previous_hash": previous_hash,
+            }
+            event_hash = cls._recovery_delivery_validation_anchor_receipt_event_hash(expected_event)
+            if event != {**expected_event, "event_hash": event_hash}:
+                raise ValueError("CONNECT portable anchor receipt history chain mismatch.")
+            sequence = receipt["anchor_sequence"]
+            if (receipt["receipt_id"] in seen_ids or receipt["nonce"] in seen_nonces
+                or isinstance(sequence, bool) or not isinstance(sequence, int)
+                or sequence <= last_sequence.get(anchor_id, 0)):
+                raise ValueError("CONNECT portable anchor receipt replay or sequence rollback detected.")
+            seen_ids.add(receipt["receipt_id"]); seen_nonces.add(receipt["nonce"])
+            last_sequence[anchor_id] = sequence
+            previous_hash = event_hash
+        return {"verified": True, "receipt_count": len(package["receipts"]),
+                "head_hash": previous_hash, "package_sha256": digest}
+
