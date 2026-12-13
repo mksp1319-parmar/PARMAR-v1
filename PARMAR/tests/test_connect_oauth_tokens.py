@@ -790,6 +790,8 @@ def test_consent_anchor_receipt_export_progression_requires_exact_prefix(registr
     )
     # A second independently acknowledged checkpoint extends the same receipt history.
     checkpoint_key = keys["checkpoint_keys"]["consent-checkpoint-key"]
+    second_approved = approved_request(registry)
+    registry.revoke_consent(owner_id="owner-1", request_id=second_approved.request_id)
     second_outbox = registry.enqueue_consent_revocation_checkpoint(
         checkpoint_key=checkpoint_key, checkpoint_key_id="consent-checkpoint-key"
     )
