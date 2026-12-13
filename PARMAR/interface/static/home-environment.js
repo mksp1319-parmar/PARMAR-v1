@@ -55,6 +55,52 @@
       c.strokeStyle = "rgba(172,193,183,.22)"; c.strokeRect(x - w * .009, top, w * .018, base - top);
       c.beginPath(); c.moveTo(x - w * .035, top); c.lineTo(x + w * .035, top); c.stroke();
     }
+    // Layered ceiling trusses and diagonal braces create a deeper command-hall silhouette.
+    for (const side of [-1, 1]) {
+      for (let i = 0; i < 5; i++) {
+        const nearX = w * (.5 + side * (.24 + i * .105));
+        const farX = w * (.5 + side * (.075 + i * .058));
+        const topY = h * (.035 + i * .026);
+        const baseY = horizon + h * (.035 + i * .026);
+        c.lineWidth = 1.4 + i * .22;
+        c.strokeStyle = "rgba(4,8,9,.92)";
+        c.beginPath(); c.moveTo(farX, topY); c.lineTo(nearX, baseY); c.stroke();
+        c.lineWidth = 1;
+        c.strokeStyle = "rgba(172,194,184," + (.19 - i * .018) + ")";
+        c.beginPath(); c.moveTo(farX, topY); c.lineTo(nearX, baseY); c.stroke();
+        c.strokeStyle = "rgba(179,205,191,.13)";
+        c.beginPath();
+        c.moveTo(farX, topY + h * .012);
+        c.lineTo(nearX, baseY - h * .018);
+        c.stroke();
+      }
+      for (let j = 0; j < 4; j++) {
+        const y = h * (.11 + j * .085);
+        const inner = w * (.5 + side * (.12 + j * .035));
+        const outer = w * (.5 + side * (.43 + j * .035));
+        c.lineWidth = 3.5;
+        c.strokeStyle = "rgba(3,6,7,.86)";
+        c.beginPath(); c.moveTo(inner, y); c.lineTo(outer, y + h * .11); c.stroke();
+        c.lineWidth = 1;
+        c.strokeStyle = "rgba(167,192,181,.19)";
+        c.beginPath(); c.moveTo(inner, y); c.lineTo(outer, y + h * .11); c.stroke();
+      }
+      // Recessed tower faces and narrow illuminated window bands.
+      for (let i = 0; i < 5; i++) {
+        const x = w * (.5 + side * (.27 + i * .047));
+        const top = h * (.28 + (4 - i) * .012);
+        const bottom = horizon + h * (.19 - i * .012);
+        const towerW = w * (.018 + i * .002);
+        c.fillStyle = "rgba(5,9,10,.58)";
+        c.fillRect(x - towerW / 2, top, towerW, bottom - top);
+        c.strokeStyle = "rgba(157,184,173,.18)";
+        c.strokeRect(x - towerW / 2, top, towerW, bottom - top);
+        c.fillStyle = "rgba(156,198,176,.12)";
+        for (let row = 0; row < 5; row++) {
+          c.fillRect(x - towerW * .28, top + h * (.025 + row * .032), towerW * .56, Math.max(1, h * .003));
+        }
+      }
+    }
     c.restore();
     const floor = c.createLinearGradient(0, horizon, 0, h);
     floor.addColorStop(0, "rgba(15,22,22,.10)"); floor.addColorStop(.35, "rgba(13,18,19,.35)"); floor.addColorStop(1, "rgba(2,4,5,.78)");
@@ -67,6 +113,21 @@
       const p = k / 13, y = horizon + (h - horizon) * p * p;
       c.strokeStyle = "rgba(166,190,179," + (.04 + p * .055) + ")";
       c.beginPath(); c.moveTo(0, y); c.lineTo(w, y); c.stroke();
+    }
+    // Soft elongated floor reflections anchor the distant architecture to the polished deck.
+    for (let side = -1; side <= 1; side += 2) {
+      const reflection = c.createLinearGradient(w * (.5 + side * .12), horizon, w * (.5 + side * .12), h);
+      reflection.addColorStop(0, "rgba(169,202,184,.12)");
+      reflection.addColorStop(.35, "rgba(147,181,164,.045)");
+      reflection.addColorStop(1, "rgba(147,181,164,0)");
+      c.fillStyle = reflection;
+      c.beginPath();
+      c.moveTo(w * (.5 + side * .105), horizon);
+      c.lineTo(w * (.5 + side * .13), h);
+      c.lineTo(w * (.5 + side * .18), h);
+      c.lineTo(w * (.5 + side * .13), horizon);
+      c.closePath();
+      c.fill();
     }
     c.restore();
     for (const star of stars) {
