@@ -2303,6 +2303,15 @@ def test_connect_138_anchor_revocation_history_export_and_progression(tmp_path):
         expected_recovery_authority_key_id="offline-recovery-root")
     assert duplicate["idempotent"] is True
 
+    package_key = b"connect-138-portable-package-signing-key-0001"
+    trust = {**kwargs, "package_key": package_key,
+             "expected_package_key_id": "offline-package-key"}
+    # Capture the trusted prefix from the same registry before appending the
+    # second revocation. Separate registries have distinct recorded_at values
+    # and therefore cannot represent an identical signed history prefix.
+    prefix = registry.export_consent_recovery_authority_delegation_verification_anchor_key_revocations(
+        **kwargs, package_key=package_key, package_key_id="offline-package-key")
+
     registry.retain_consent_recovery_authority_delegation_verification_anchor_key_revocation(
         second, recovery_authority_key=authority, replacement_key=replacement_two,
         expected_revoked_key_id="anchor-compromised-2",
@@ -2313,22 +2322,11 @@ def test_connect_138_anchor_revocation_history_export_and_progression(tmp_path):
     assert len(registry.list_consent_recovery_authority_delegation_verification_anchor_key_revocations(
         limit=10, **kwargs)) == 2
 
-    package_key = b"connect-138-portable-package-signing-key-0001"
-    trust = {**kwargs, "package_key": package_key,
-             "expected_package_key_id": "offline-package-key"}
     full = registry.export_consent_recovery_authority_delegation_verification_anchor_key_revocations(
         **kwargs, package_key=package_key, package_key_id="offline-package-key")
     assert SQLiteInvitationRegistry.verify_consent_recovery_authority_delegation_verification_anchor_key_revocation_export(
         full, **trust)["revocation_count"] == 2
 
-    prefix_registry = SQLiteInvitationRegistry(tmp_path / "connect-138-prefix.db")
-    prefix_registry.retain_consent_recovery_authority_delegation_verification_anchor_key_revocation(
-        first, recovery_authority_key=authority, replacement_key=replacement_one,
-        expected_revoked_key_id="anchor-compromised-1",
-        expected_replacement_key_id="anchor-replacement-1",
-        expected_recovery_authority_key_id="offline-recovery-root")
-    prefix = prefix_registry.export_consent_recovery_authority_delegation_verification_anchor_key_revocations(
-        **kwargs, package_key=package_key, package_key_id="offline-package-key")
     progression = SQLiteInvitationRegistry.verify_consent_recovery_authority_delegation_verification_anchor_key_revocation_export_progression(
         prefix, full, **trust)
     assert progression["verified"] is True
@@ -2741,7 +2739,7 @@ def test_connect_140_signed_trust_decisions_retain_allow_and_deny_outcomes(tmp_p
     with registry._connect() as db:
         db.execute("UPDATE connect_anchor_trust_decision_records SET decision_sequence=9 WHERE decision_id=?",
                    ("decision-allow-1",))
-    with pytest.raises(ValueError, match="sequence or chain mismatch"):
+    with pytest.raises(ValueError, match="identity, sequence, or chain mismatch"):
         registry.verify_consent_recovery_authority_delegation_verification_anchor_trust_decision_history(
             decision_keys={"offline-decision-authority": decision_key})
 
