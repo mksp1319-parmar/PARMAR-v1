@@ -6089,7 +6089,8 @@ class SQLiteInvitationRegistry(InvitationRegistry):
             raise ValueError("CONNECT anchor trust history inputs are invalid.")
         rotation_result = cls.verify_consent_recovery_authority_delegation_verification_anchor_key_rotation_chain(
             rotations, trusted_initial_key_id=trusted_initial_key_id, trusted_keys=anchor_keys)
-        timeline = [(trusted_initial_key_id, 1)]
+        initial_id = cls._backup_key_id(trusted_initial_key_id)
+        timeline = [(initial_id, 1)]
         timeline.extend((item["new_key_id"], item["activation_sequence"])
                         for item in rotation_result["timeline"])
         starts = {key_id: sequence for key_id, sequence in timeline}
@@ -6098,6 +6099,7 @@ class SQLiteInvitationRegistry(InvitationRegistry):
         verified_revocations = []
         revoked_ids = set()
         replacement_ids = set()
+        last_authority_sequence = {}
         for certificate in revocations:
             payload = cls._canonical_delegation_verification_anchor_key_revocation_payload(certificate)
             revoked_id = payload["revoked_key_id"]
@@ -6114,6 +6116,12 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                 expected_recovery_authority_key_id=authority_id)
             if revoked_id not in starts:
                 raise ValueError("CONNECT revocation targets a key outside the trusted rotation history.")
+            if payload["effective_sequence"] < starts[revoked_id]:
+                raise ValueError("CONNECT revocation predates the revoked key's trusted activation.")
+            prior_sequence = last_authority_sequence.get(authority_id, 0)
+            if payload["effective_sequence"] <= prior_sequence:
+                raise ValueError("CONNECT revocation trust history sequence rollback detected.")
+            last_authority_sequence[authority_id] = payload["effective_sequence"]
             revoked_ids.add(revoked_id)
             replacement_ids.add(replacement_id)
             verified_revocations.append(payload)
