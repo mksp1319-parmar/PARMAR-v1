@@ -1264,11 +1264,20 @@ class SQLiteInvitationRegistry(InvitationRegistry):
         if not hmac.compare_digest(actual_digest, checkpoint_sha256):
             raise sqlite3.DatabaseError("CONNECT consent checkpoint outbox payload digest mismatch.")
         envelope = json.loads(canonical)
-        self.verify_signed_consent_revocation_checkpoint(
-            envelope,
-            key=b"0" * 32,
-            expected_key_id=envelope.get("key_id", ""),
-        ) if False else None
+        if (
+            not isinstance(envelope, dict)
+            or set(envelope) != {"format", "key_id", "checkpoint", "signature"}
+            or envelope.get("format") != "parmar-connect-signed-consent-revocation-checkpoint-v1"
+        ):
+            raise sqlite3.DatabaseError("CONNECT consent checkpoint outbox envelope shape is invalid.")
+        self._backup_key_id(envelope["key_id"])
+        self.verify_consent_revocation_checkpoint_shape(envelope["checkpoint"])
+        signature = envelope["signature"]
+        if (
+            not isinstance(signature, str) or len(signature) != 64
+            or any(ch not in "0123456789abcdef" for ch in signature)
+        ):
+            raise sqlite3.DatabaseError("CONNECT consent checkpoint outbox signature shape is invalid.")
         return {
             "checkpoint_sha256": checkpoint_sha256,
             "checkpoint_envelope": envelope,
