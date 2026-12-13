@@ -5684,6 +5684,92 @@ class SQLiteInvitationRegistry(InvitationRegistry):
         canonical=json.dumps(payload,sort_keys=True,separators=(",",":"),ensure_ascii=True,allow_nan=False).encode("ascii")
         return {**payload,"signature":hmac.new(anchor_key,canonical,hashlib.sha256).hexdigest()}
 
+    @staticmethod
+    def _canonical_delegation_verification_anchor_key_rotation_payload(certificate):
+        fields={"format","old_key_id","new_key_id","activation_sequence","issued_at"}
+        if not isinstance(certificate,dict) or set(certificate)!=(fields|{"old_key_signature","new_key_proof"}):
+            raise ValueError("CONNECT anchor key rotation certificate shape is invalid.")
+        payload={key:certificate[key] for key in sorted(fields)}
+        if (payload["format"]!="parmar-connect-anchor-key-rotation-v1"
+            or not isinstance(payload["old_key_id"],str) or not payload["old_key_id"]
+            or not isinstance(payload["new_key_id"],str) or not payload["new_key_id"]
+            or payload["old_key_id"]==payload["new_key_id"]
+            or type(payload["activation_sequence"]) is not int or payload["activation_sequence"]<1
+            or not isinstance(payload["issued_at"],str) or not payload["issued_at"]):
+            raise ValueError("CONNECT anchor key rotation certificate fields are invalid.")
+        for name in ("old_key_signature","new_key_proof"):
+            value=certificate[name]
+            if not isinstance(value,str) or len(value)!=64 or any(c not in "0123456789abcdef" for c in value):
+                raise ValueError("CONNECT anchor key rotation proof encoding is invalid.")
+        return payload
+
+    @classmethod
+    def sign_consent_recovery_authority_delegation_verification_anchor_key_rotation(
+        cls, *, old_key_id, new_key_id, activation_sequence, issued_at, old_key, new_key,
+    ):
+        """Create a dual-proof offline anchor-key successor certificate."""
+        if (not isinstance(old_key,bytes) or len(old_key)<32
+            or not isinstance(new_key,bytes) or len(new_key)<32):
+            raise ValueError("CONNECT anchor rotation keys must each be at least 32 bytes.")
+        payload={"format":"parmar-connect-anchor-key-rotation-v1",
+            "old_key_id":cls._backup_key_id(old_key_id),"new_key_id":cls._backup_key_id(new_key_id),
+            "activation_sequence":activation_sequence,"issued_at":issued_at}
+        if payload["old_key_id"]==payload["new_key_id"] or type(activation_sequence) is not int or activation_sequence<1:
+            raise ValueError("CONNECT anchor key rotation identity or activation sequence is invalid.")
+        canonical=json.dumps(payload,sort_keys=True,separators=(",",":"),ensure_ascii=True,allow_nan=False).encode("ascii")
+        return {**payload,
+            "old_key_signature":hmac.new(old_key,b"PARMAR-CONNECT-ANCHOR-ROTATION-AUTH\0"+canonical,hashlib.sha256).hexdigest(),
+            "new_key_proof":hmac.new(new_key,b"PARMAR-CONNECT-ANCHOR-ROTATION-POP\0"+canonical,hashlib.sha256).hexdigest()}
+
+    @classmethod
+    def verify_consent_recovery_authority_delegation_verification_anchor_key_rotation(
+        cls, certificate, *, old_key, new_key, expected_old_key_id, expected_new_key_id,
+        expected_activation_sequence=None,
+    ):
+        payload=cls._canonical_delegation_verification_anchor_key_rotation_payload(certificate)
+        if (payload["old_key_id"]!=cls._backup_key_id(expected_old_key_id)
+            or payload["new_key_id"]!=cls._backup_key_id(expected_new_key_id)
+            or (expected_activation_sequence is not None
+                and payload["activation_sequence"]!=expected_activation_sequence)):
+            raise ValueError("CONNECT anchor key rotation trust identity or cutover is invalid.")
+        if (not isinstance(old_key,bytes) or len(old_key)<32
+            or not isinstance(new_key,bytes) or len(new_key)<32):
+            raise ValueError("CONNECT anchor key rotation requires both caller-held keys.")
+        canonical=json.dumps(payload,sort_keys=True,separators=(",",":"),ensure_ascii=True,allow_nan=False).encode("ascii")
+        old_expected=hmac.new(old_key,b"PARMAR-CONNECT-ANCHOR-ROTATION-AUTH\0"+canonical,hashlib.sha256).hexdigest()
+        new_expected=hmac.new(new_key,b"PARMAR-CONNECT-ANCHOR-ROTATION-POP\0"+canonical,hashlib.sha256).hexdigest()
+        if (not hmac.compare_digest(certificate["old_key_signature"],old_expected)
+            or not hmac.compare_digest(certificate["new_key_proof"],new_expected)):
+            raise ValueError("CONNECT anchor key rotation authorization or proof of possession is invalid.")
+        return {"valid":True,"old_key_id":payload["old_key_id"],"new_key_id":payload["new_key_id"],
+            "activation_sequence":payload["activation_sequence"],"issued_at":payload["issued_at"]}
+
+    @classmethod
+    def verify_consent_recovery_authority_delegation_verification_anchor_key_rotation_chain(
+        cls, certificates, *, trusted_initial_key_id, trusted_keys,
+    ):
+        """Verify a strictly ordered successor chain using caller-designated trust keys."""
+        if not isinstance(certificates,list) or not isinstance(trusted_keys,dict):
+            raise ValueError("CONNECT anchor key rotation chain input is invalid.")
+        current=cls._backup_key_id(trusted_initial_key_id)
+        if not isinstance(trusted_keys.get(current),bytes) or len(trusted_keys[current])<32:
+            raise ValueError("CONNECT anchor key rotation chain is missing its trusted initial key.")
+        used={current}; last_sequence=0; timeline=[]
+        for certificate in certificates:
+            if not isinstance(certificate,dict):
+                raise ValueError("CONNECT anchor key rotation chain contains an invalid certificate.")
+            payload=cls._canonical_delegation_verification_anchor_key_rotation_payload(certificate)
+            old_id=payload["old_key_id"]; new_id=payload["new_key_id"]; sequence=payload["activation_sequence"]
+            if old_id!=current or new_id in used or sequence<=last_sequence:
+                raise ValueError("CONNECT anchor key rotation chain contains a fork, reused key, or non-increasing cutover.")
+            old_key=trusted_keys.get(old_id); new_key=trusted_keys.get(new_id)
+            cls.verify_consent_recovery_authority_delegation_verification_anchor_key_rotation(
+                certificate,old_key=old_key,new_key=new_key,expected_old_key_id=old_id,
+                expected_new_key_id=new_id,expected_activation_sequence=sequence)
+            timeline.append({"old_key_id":old_id,"new_key_id":new_id,"activation_sequence":sequence})
+            current=new_id; used.add(new_id); last_sequence=sequence
+        return {"valid":True,"active_key_id":current,"rotation_count":len(timeline),"timeline":timeline}
+
     def record_consent_recovery_authority_delegation_verification_anchor_receipt(
         self, receipt, *, anchor_key, expected_anchor_key_id, checkpoint_envelope,
         checkpoint_key, expected_checkpoint_key_id,
