@@ -1871,8 +1871,9 @@ class SQLiteInvitationRegistry(InvitationRegistry):
         recovery_authority_keys: dict[str, bytes],
         checkpoint_keys: dict[str, bytes], package_key: bytes,
         expected_package_key_id: str,
+        recovery_authority_histories: dict[str, object] | None = None,
     ) -> dict[str, object]:
-        """Verify consent receipt evidence under sequential rotations and emergency recoveries."""
+        """Verify consent receipt evidence under anchor and authority key histories."""
         safe_anchor = cls._backup_key_id(anchor_id)
         active_id = cls._backup_key_id(initial_key_id)
         if not isinstance(initial_key, bytes) or len(initial_key) < 32:
@@ -1881,6 +1882,9 @@ class SQLiteInvitationRegistry(InvitationRegistry):
             raise ValueError("CONNECT recovery key-history inputs must be lists.")
         if not isinstance(recovery_authority_keys, dict):
             raise ValueError("CONNECT recovery-authority trust mapping is invalid.")
+        authority_timelines = cls._verified_consent_recovery_authority_histories(
+            recovery_authority_keys, recovery_authority_histories or {},
+        )
 
         trusted_keys = {active_id: initial_key}
         seen_ids = {active_id}
@@ -1897,12 +1901,14 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                 raise ValueError("CONNECT recovery revocation certificate is invalid.")
             authority_id = cls._backup_key_id(cert.get("authority_key_id"))
             authority_key = item["authority_key"]
-            trusted_authority = recovery_authority_keys.get(authority_id)
-            if (
-                not isinstance(trusted_authority, bytes) or not isinstance(authority_key, bytes)
-                or not hmac.compare_digest(trusted_authority, authority_key)
-            ):
-                raise ValueError("CONNECT recovery authority is not independently trusted.")
+            sequence = cert.get("effective_sequence")
+            if isinstance(sequence, bool) or not isinstance(sequence, int) or sequence < 1:
+                raise ValueError("CONNECT recovery revocation sequence is invalid.")
+            trusted_authority = cls._consent_recovery_authority_key_at_sequence(
+                authority_timelines, authority_id, sequence,
+            )
+            if not isinstance(authority_key, bytes) or not hmac.compare_digest(trusted_authority, authority_key):
+                raise ValueError("CONNECT recovery authority key does not match the verified cutover history.")
             revoked_id = cls._backup_key_id(cert.get("revoked_key_id"))
             if revoked_id in verified_revocations:
                 raise ValueError("CONNECT duplicate or replayed recovery revocation detected.")
@@ -1925,12 +1931,14 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                 raise ValueError("CONNECT recovery certificate is invalid.")
             authority_id = cls._backup_key_id(cert.get("authority_key_id"))
             authority_key = item["authority_key"]
-            trusted_authority = recovery_authority_keys.get(authority_id)
-            if (
-                not isinstance(trusted_authority, bytes) or not isinstance(authority_key, bytes)
-                or not hmac.compare_digest(trusted_authority, authority_key)
-            ):
-                raise ValueError("CONNECT recovery authority is not independently trusted.")
+            sequence = cert.get("effective_sequence")
+            if isinstance(sequence, bool) or not isinstance(sequence, int) or sequence < 1:
+                raise ValueError("CONNECT recovery authorization sequence is invalid.")
+            trusted_authority = cls._consent_recovery_authority_key_at_sequence(
+                authority_timelines, authority_id, sequence,
+            )
+            if not isinstance(authority_key, bytes) or not hmac.compare_digest(trusted_authority, authority_key):
+                raise ValueError("CONNECT recovery authority key does not match the verified cutover history.")
             revoked_id = cls._backup_key_id(cert.get("revoked_key_id"))
             replacement_id = cls._backup_key_id(cert.get("replacement_key_id"))
             revocation = verified_revocations.get(revoked_id)
@@ -2039,6 +2047,9 @@ class SQLiteInvitationRegistry(InvitationRegistry):
             "verified_revocation_count": len(verified_revocations),
             "verified_recovery_count": len(verified_recoveries),
             "recovered_key_ids": [item["replacement_key_id"] for item in verified_recoveries],
+            "verified_recovery_authority_rotation_count": sum(
+                len(rotations) for _initial, rotations in authority_timelines.values()
+            ),
         }
 
     @classmethod
@@ -4738,6 +4749,143 @@ class SQLiteInvitationRegistry(InvitationRegistry):
             "candidate_head_hash": candidate["head_hash"],
             "candidate_package_sha256": candidate["package_sha256"],
         }
+
+    @staticmethod
+    def _canonical_consent_recovery_authority_rotation_payload(certificate):
+        fields = ("authority_id", "old_key_id", "new_key_id",
+                  "effective_sequence", "issued_at")
+        if not isinstance(certificate, dict) or set(certificate) != set(fields) | {
+            "old_key_signature", "new_key_signature"
+        }:
+            raise ValueError("CONNECT recovery-authority rotation certificate shape is invalid.")
+        payload = {field: certificate[field] for field in fields}
+        return json.dumps(payload, sort_keys=True, separators=(",", ":"),
+                          ensure_ascii=True, allow_nan=False).encode("ascii")
+
+    @classmethod
+    def create_consent_recovery_authority_rotation(
+        cls, *, authority_id, old_key_id, new_key_id, effective_sequence,
+        issued_at, old_key, new_key,
+    ):
+        """Create a dual-signed recovery-authority key cutover certificate."""
+        safe_authority = cls._backup_key_id(authority_id)
+        safe_old = cls._backup_key_id(old_key_id)
+        safe_new = cls._backup_key_id(new_key_id)
+        if safe_old == safe_new:
+            raise ValueError("CONNECT recovery-authority replacement key ID must be new.")
+        if isinstance(effective_sequence, bool) or not isinstance(effective_sequence, int) or effective_sequence < 1:
+            raise ValueError("CONNECT recovery-authority cutover sequence is invalid.")
+        if not isinstance(issued_at, str) or not issued_at or len(issued_at) > 64:
+            raise ValueError("CONNECT recovery-authority rotation timestamp is invalid.")
+        if any(not isinstance(key, bytes) or len(key) < 32 for key in (old_key, new_key)):
+            raise ValueError("CONNECT recovery-authority keys must each contain at least 32 bytes.")
+        payload = {
+            "authority_id": safe_authority, "old_key_id": safe_old,
+            "new_key_id": safe_new, "effective_sequence": effective_sequence,
+            "issued_at": issued_at,
+        }
+        canonical = cls._canonical_consent_recovery_authority_rotation_payload({
+            **payload, "old_key_signature": "", "new_key_signature": "",
+        })
+        return {
+            **payload,
+            "old_key_signature": hmac.new(old_key, canonical, hashlib.sha256).hexdigest(),
+            "new_key_signature": hmac.new(new_key, canonical, hashlib.sha256).hexdigest(),
+        }
+
+    @classmethod
+    def verify_consent_recovery_authority_rotation(
+        cls, certificate, *, old_key, new_key, expected_authority_id,
+        expected_old_key_id, expected_new_key_id,
+    ):
+        """Verify both sides of a recovery-authority key cutover."""
+        canonical = cls._canonical_consent_recovery_authority_rotation_payload(certificate)
+        expected = {
+            "authority_id": cls._backup_key_id(expected_authority_id),
+            "old_key_id": cls._backup_key_id(expected_old_key_id),
+            "new_key_id": cls._backup_key_id(expected_new_key_id),
+        }
+        if any(certificate.get(field) != value for field, value in expected.items()):
+            raise ValueError("CONNECT recovery-authority rotation identity mismatch.")
+        if expected["old_key_id"] == expected["new_key_id"]:
+            raise ValueError("CONNECT recovery-authority replacement key ID must be new.")
+        if any(not isinstance(key, bytes) or len(key) < 32 for key in (old_key, new_key)):
+            raise ValueError("CONNECT recovery-authority keys must each contain at least 32 bytes.")
+        old_signature = hmac.new(old_key, canonical, hashlib.sha256).hexdigest()
+        new_signature = hmac.new(new_key, canonical, hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(str(certificate.get("old_key_signature", "")), old_signature):
+            raise ValueError("CONNECT recovery-authority retiring-key signature failed.")
+        if not hmac.compare_digest(str(certificate.get("new_key_signature", "")), new_signature):
+            raise ValueError("CONNECT recovery-authority replacement-key proof failed.")
+        sequence = certificate.get("effective_sequence")
+        if isinstance(sequence, bool) or not isinstance(sequence, int) or sequence < 1:
+            raise ValueError("CONNECT recovery-authority cutover sequence is invalid.")
+        issued_at = certificate.get("issued_at")
+        if not isinstance(issued_at, str) or not issued_at or len(issued_at) > 64:
+            raise ValueError("CONNECT recovery-authority rotation timestamp is invalid.")
+        return {**expected, "effective_sequence": sequence, "issued_at": issued_at,
+                "verified": True}
+
+    @classmethod
+    def _verified_consent_recovery_authority_histories(
+        cls, initial_keys, histories,
+    ):
+        if not isinstance(initial_keys, dict) or not isinstance(histories, dict):
+            raise ValueError("CONNECT recovery-authority trust histories are invalid.")
+        timelines = {}
+        for authority_id, initial_key in initial_keys.items():
+            safe_authority = cls._backup_key_id(authority_id)
+            if not isinstance(initial_key, bytes) or len(initial_key) < 32:
+                raise ValueError("CONNECT initial recovery-authority key is invalid.")
+            history = histories.get(safe_authority)
+            timeline = []
+            if history is not None:
+                if not isinstance(history, dict) or set(history) != {"initial_key_id", "rotations"}:
+                    raise ValueError("CONNECT recovery-authority history shape is invalid.")
+                active_id = cls._backup_key_id(history["initial_key_id"])
+                rotations = history["rotations"]
+                if not isinstance(rotations, list):
+                    raise ValueError("CONNECT recovery-authority rotations must be a list.")
+                seen = {active_id}
+                active_key = initial_key
+                last_sequence = 0
+                for entry in rotations:
+                    if not isinstance(entry, dict) or set(entry) != {"rotation", "old_key", "new_key"}:
+                        raise ValueError("CONNECT recovery-authority rotation entry shape is invalid.")
+                    cert = entry["rotation"]
+                    if not isinstance(cert, dict):
+                        raise ValueError("CONNECT recovery-authority rotation certificate is invalid.")
+                    new_id = cls._backup_key_id(cert.get("new_key_id"))
+                    old_key, new_key = entry["old_key"], entry["new_key"]
+                    verified = cls.verify_consent_recovery_authority_rotation(
+                        cert, old_key=old_key, new_key=new_key,
+                        expected_authority_id=safe_authority,
+                        expected_old_key_id=active_id, expected_new_key_id=new_id,
+                    )
+                    if verified["effective_sequence"] <= last_sequence:
+                        raise ValueError("CONNECT recovery-authority cutovers must increase strictly.")
+                    if new_id in seen or not hmac.compare_digest(old_key, active_key):
+                        raise ValueError("CONNECT recovery-authority history is discontinuous or replays a key ID.")
+                    timeline.append((verified["effective_sequence"], new_id, new_key))
+                    active_id, active_key = new_id, new_key
+                    seen.add(new_id)
+                    last_sequence = verified["effective_sequence"]
+            timelines[safe_authority] = (initial_key, timeline)
+        if set(histories) - set(timelines):
+            raise ValueError("CONNECT recovery-authority history contains an untrusted authority.")
+        return timelines
+
+    @staticmethod
+    def _consent_recovery_authority_key_at_sequence(timelines, authority_id, sequence):
+        entry = timelines.get(authority_id)
+        if entry is None:
+            raise ValueError("CONNECT recovery authority is not independently trusted.")
+        key, rotations = entry
+        for cutover, _key_id, replacement_key in rotations:
+            if sequence < cutover:
+                break
+            key = replacement_key
+        return key
 
     @staticmethod
     def _canonical_recovery_delivery_anchor_key_revocation_payload(certificate):
