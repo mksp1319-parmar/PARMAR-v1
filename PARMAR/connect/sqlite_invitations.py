@@ -6146,6 +6146,183 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                 "rotation_count": rotation_result["rotation_count"],
                 "revocation_count": len(verified_revocations)}
 
+    @staticmethod
+    def _canonical_anchor_trust_decision_payload(record):
+        fields = {"format", "decision_id", "policy_id", "decision_key_id",
+                  "decision_sequence", "issued_at", "outcome", "reason_code",
+                  "receipt_export_sha256", "rotation_evidence_sha256",
+                  "revocation_evidence_sha256", "receipt_count",
+                  "rotation_count", "revocation_count"}
+        if not isinstance(record, dict) or set(record) != fields | {"signature"}:
+            raise ValueError("CONNECT anchor trust decision record shape is invalid.")
+        payload = {key: record[key] for key in sorted(fields)}
+        if (payload["format"] != "parmar-connect-anchor-trust-decision-v1"
+            or any(not isinstance(payload[k], str) or not payload[k] for k in
+                   ("decision_id", "policy_id", "decision_key_id", "issued_at", "outcome", "reason_code"))
+            or payload["outcome"] not in {"allow", "deny"}
+            or type(payload["decision_sequence"]) is not int or payload["decision_sequence"] < 1
+            or any(type(payload[k]) is not int or payload[k] < 0 for k in
+                   ("receipt_count", "rotation_count", "revocation_count"))
+            or any(not isinstance(payload[k], str) or len(payload[k]) != 64
+                   or any(c not in "0123456789abcdef" for c in payload[k])
+                   for k in ("receipt_export_sha256", "rotation_evidence_sha256", "revocation_evidence_sha256"))):
+            raise ValueError("CONNECT anchor trust decision record fields are invalid.")
+        signature = record["signature"]
+        if not isinstance(signature, str) or len(signature) != 64 or any(c not in "0123456789abcdef" for c in signature):
+            raise ValueError("CONNECT anchor trust decision signature encoding is invalid.")
+        return payload
+
+    @classmethod
+    def verify_consent_recovery_authority_delegation_verification_anchor_trust_decision(
+        cls, record, *, decision_key, expected_decision_key_id,
+    ):
+        payload = cls._canonical_anchor_trust_decision_payload(record)
+        if payload["decision_key_id"] != cls._backup_key_id(expected_decision_key_id):
+            raise ValueError("CONNECT anchor trust decision signer identity mismatch.")
+        if not isinstance(decision_key, bytes) or len(decision_key) < 32:
+            raise ValueError("CONNECT anchor trust decision requires its caller-held signing key.")
+        canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"),
+                               ensure_ascii=True, allow_nan=False).encode("ascii")
+        expected = hmac.new(decision_key, b"PARMAR-CONNECT-ANCHOR-TRUST-DECISION\\0" + canonical,
+                            hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(record["signature"], expected):
+            raise ValueError("CONNECT anchor trust decision signature is invalid.")
+        return {"verified": True, "outcome": payload["outcome"],
+                "reason_code": payload["reason_code"], "decision_id": payload["decision_id"]}
+
+    def evaluate_and_retain_consent_recovery_authority_delegation_verification_anchor_trust_decision(
+        self, export, *, trusted_initial_key_id, anchor_keys, rotations, revocations,
+        recovery_authority_keys, checkpoint_keys, package_key, expected_package_key_id,
+        decision_id, policy_id, decision_key_id, decision_sequence, issued_at, decision_key,
+    ):
+        """Evaluate portable anchor evidence and retain a signed allow/deny audit record."""
+        if not isinstance(decision_key, bytes) or len(decision_key) < 32:
+            raise ValueError("CONNECT anchor trust decision requires a caller-held signing key.")
+        safe_decision_id = self._backup_key_id(decision_id)
+        safe_policy_id = self._backup_key_id(policy_id)
+        safe_decision_key_id = self._backup_key_id(decision_key_id)
+        if type(decision_sequence) is not int or decision_sequence < 1 or not isinstance(issued_at, str) or not issued_at:
+            raise ValueError("CONNECT anchor trust decision sequence or timestamp is invalid.")
+        receipt_digest = hashlib.sha256(self._canonical_anchor_trust_decision_payload({
+            "format":"parmar-connect-anchor-trust-decision-v1", "decision_id":"placeholder",
+            "policy_id":"placeholder", "decision_key_id":"placeholder", "decision_sequence":1,
+            "issued_at":"placeholder", "outcome":"deny", "reason_code":"placeholder",
+            "receipt_export_sha256":"0"*64, "rotation_evidence_sha256":"0"*64,
+            "revocation_evidence_sha256":"0"*64, "receipt_count":0, "rotation_count":0,
+            "revocation_count":0, "signature":"0"*64
+        }) and json.dumps(export, sort_keys=True, separators=(",", ":"),
+                          ensure_ascii=True, allow_nan=False).encode("ascii")).hexdigest()
+        rotation_digest = hashlib.sha256(json.dumps(rotations, sort_keys=True, separators=(",", ":"),
+                                                     ensure_ascii=True, allow_nan=False).encode("ascii")).hexdigest()
+        revocation_digest = hashlib.sha256(json.dumps(revocations, sort_keys=True, separators=(",", ":"),
+                                                       ensure_ascii=True, allow_nan=False).encode("ascii")).hexdigest()
+        outcome, reason_code = "allow", "trust_evidence_verified"
+        counts = {"receipt_count": 0, "rotation_count": 0, "revocation_count": 0}
+        try:
+            result = self.verify_consent_recovery_authority_delegation_verification_anchor_receipt_export_with_trust_history(
+                export, trusted_initial_key_id=trusted_initial_key_id, anchor_keys=anchor_keys,
+                rotations=rotations, revocations=revocations,
+                recovery_authority_keys=recovery_authority_keys, checkpoint_keys=checkpoint_keys,
+                package_key=package_key, expected_package_key_id=expected_package_key_id)
+            counts = {"receipt_count": result["receipt_count"],
+                      "rotation_count": result["rotation_count"],
+                      "revocation_count": result["revocation_count"]}
+        except (ValueError, KeyError, TypeError):
+            outcome, reason_code = "deny", "trust_evidence_verification_failed"
+        payload = {
+            "format": "parmar-connect-anchor-trust-decision-v1",
+            "decision_id": safe_decision_id, "policy_id": safe_policy_id,
+            "decision_key_id": safe_decision_key_id, "decision_sequence": decision_sequence,
+            "issued_at": issued_at, "outcome": outcome, "reason_code": reason_code,
+            "receipt_export_sha256": receipt_digest,
+            "rotation_evidence_sha256": rotation_digest,
+            "revocation_evidence_sha256": revocation_digest, **counts,
+        }
+        canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"),
+                               ensure_ascii=True, allow_nan=False).encode("ascii")
+        record = {**payload, "signature": hmac.new(
+            decision_key, b"PARMAR-CONNECT-ANCHOR-TRUST-DECISION\\0" + canonical,
+            hashlib.sha256).hexdigest()}
+        self._canonical_anchor_trust_decision_payload(record)
+        with self._connect() as db:
+            db.execute("""CREATE TABLE IF NOT EXISTS connect_anchor_trust_decision_records (
+                event_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                decision_id TEXT NOT NULL UNIQUE,
+                decision_key_id TEXT NOT NULL,
+                decision_sequence INTEGER NOT NULL CHECK(decision_sequence > 0),
+                record_json TEXT NOT NULL,
+                previous_hash TEXT NOT NULL,
+                event_hash TEXT NOT NULL UNIQUE
+            )""")
+            db.execute("BEGIN IMMEDIATE")
+            prior = db.execute("SELECT decision_sequence FROM connect_anchor_trust_decision_records "
+                               "WHERE decision_key_id=? ORDER BY event_id DESC LIMIT 1",
+                               (safe_decision_key_id,)).fetchone()
+            if prior and decision_sequence <= prior["decision_sequence"]:
+                db.rollback()
+                raise ValueError("CONNECT anchor trust decision sequence rollback or replay detected.")
+            previous = db.execute("SELECT event_hash FROM connect_anchor_trust_decision_records "
+                                  "ORDER BY event_id DESC LIMIT 1").fetchone()
+            previous_hash = previous["event_hash"] if previous else "0" * 64
+            record_json = json.dumps(record, sort_keys=True, separators=(",", ":"),
+                                     ensure_ascii=True, allow_nan=False)
+            event = {"decision_id": safe_decision_id, "decision_key_id": safe_decision_key_id,
+                     "decision_sequence": decision_sequence,
+                     "record_sha256": hashlib.sha256(record_json.encode("ascii")).hexdigest(),
+                     "previous_hash": previous_hash}
+            event_hash = hashlib.sha256(json.dumps(event, sort_keys=True, separators=(",", ":"),
+                                                   ensure_ascii=True, allow_nan=False).encode("ascii")).hexdigest()
+            db.execute("""INSERT INTO connect_anchor_trust_decision_records
+                (decision_id, decision_key_id, decision_sequence, record_json, previous_hash, event_hash)
+                VALUES (?, ?, ?, ?, ?, ?)""",
+                (safe_decision_id, safe_decision_key_id, decision_sequence,
+                 record_json, previous_hash, event_hash))
+            db.commit()
+        return {"decision": record, "event_hash": event_hash, "retained": True}
+
+    def verify_consent_recovery_authority_delegation_verification_anchor_trust_decision_history(
+        self, *, decision_keys,
+    ):
+        if not isinstance(decision_keys, dict):
+            raise ValueError("CONNECT anchor trust decision key map is invalid.")
+        with self._connect() as db:
+            db.execute("""CREATE TABLE IF NOT EXISTS connect_anchor_trust_decision_records (
+                event_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                decision_id TEXT NOT NULL UNIQUE,
+                decision_key_id TEXT NOT NULL,
+                decision_sequence INTEGER NOT NULL CHECK(decision_sequence > 0),
+                record_json TEXT NOT NULL,
+                previous_hash TEXT NOT NULL,
+                event_hash TEXT NOT NULL UNIQUE
+            )""")
+            rows = db.execute("SELECT * FROM connect_anchor_trust_decision_records ORDER BY event_id").fetchall()
+        previous_hash = "0" * 64
+        last_sequences, seen_ids = {}, set()
+        for row in rows:
+            record = json.loads(row["record_json"])
+            key_id = record["decision_key_id"]
+            self.verify_consent_recovery_authority_delegation_verification_anchor_trust_decision(
+                record, decision_key=decision_keys.get(key_id), expected_decision_key_id=key_id)
+            if (record["decision_id"] in seen_ids
+                or record["decision_sequence"] <= last_sequences.get(key_id, 0)
+                or row["decision_id"] != record["decision_id"]
+                or row["decision_key_id"] != key_id
+                or row["decision_sequence"] != record["decision_sequence"]
+                or row["previous_hash"] != previous_hash):
+                raise ValueError("CONNECT anchor trust decision history identity, sequence, or chain mismatch.")
+            event = {"decision_id": record["decision_id"], "decision_key_id": key_id,
+                     "decision_sequence": record["decision_sequence"],
+                     "record_sha256": hashlib.sha256(row["record_json"].encode("ascii")).hexdigest(),
+                     "previous_hash": previous_hash}
+            event_hash = hashlib.sha256(json.dumps(event, sort_keys=True, separators=(",", ":"),
+                                                   ensure_ascii=True, allow_nan=False).encode("ascii")).hexdigest()
+            if event_hash != row["event_hash"]:
+                raise ValueError("CONNECT anchor trust decision history event hash mismatch.")
+            seen_ids.add(record["decision_id"])
+            last_sequences[key_id] = record["decision_sequence"]
+            previous_hash = event_hash
+        return {"verified": True, "decision_count": len(rows), "head_hash": previous_hash}
+
     @classmethod
     def verify_consent_recovery_authority_delegation_verification_anchor_key_rotation_chain(
         cls, certificates, *, trusted_initial_key_id, trusted_keys,
