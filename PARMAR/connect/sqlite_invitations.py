@@ -2277,6 +2277,15 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                         "revoked_scopes_json", "occurred_at", "reason_code",
                         "previous_hash", "event_hash",
                     },
+                    "connect_consent_revocation_checkpoint_outbox": {
+                        "checkpoint_sha256", "checkpoint_envelope_json", "status",
+                        "created_at", "acknowledged_at", "receipt_id",
+                    },
+                    "connect_consent_revocation_anchor_receipts": {
+                        "receipt_id", "nonce", "anchor_key_id", "anchor_sequence",
+                        "checkpoint_sha256", "checkpoint_head_hash", "checkpoint_event_count",
+                        "issued_at", "receipt_json", "previous_hash", "event_hash",
+                    },
                     "connect_oauth_access_tokens": {
                         "token_id", "family_id", "token_digest", "created_at", "expires_at", "status",
                     },
