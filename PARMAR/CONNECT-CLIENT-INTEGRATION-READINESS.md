@@ -68,6 +68,18 @@ The HTTPS-host composition test now exercises wrong-client and wrong-resource to
 
 No compatibility is inferred across ChatGPT, Claude, Gemini, or other products. Each client and version needs a documented supported integration mechanism and reproducible end-to-end test. Only then may an evidence-backed `verified` compatibility descriptor be added.
 
+### Official-protocol preflight (documentation review, not an integration test)
+
+| Client | Officially documented connection path | PARMAR gap | Current claim |
+|---|---|---|---|
+| ChatGPT | Custom remote MCP server; streaming HTTP; OAuth; documented CIMD/DCR client-registration choices. See [OpenAI custom MCP server guide](https://developers.openai.com/api/docs/guides/custom-mcp-server). | PARMAR currently supports only pre-registered public OAuth clients; its authorization-server metadata deliberately omits a registration endpoint. No ChatGPT CIMD/DCR client registration has been implemented or tested, and no public production host is deployed. | Unverified |
+| Claude | Custom remote MCP connector over remote MCP; OAuth client identity can use Claude's published identity, DCR, or a pre-registered client. Remote endpoint must be publicly reachable over HTTPS port 443. See [Claude remote MCP connector guide](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp). | PARMAR has no deployed public HTTPS host, production trust configuration, or Claude-specific OAuth client-registration flow/redirect registration. | Unverified |
+
+A regression test explicitly keeps the named ChatGPT and Claude descriptors unverified until vendor-specific end-to-end evidence exists. The official documentation review above is not evidence that either vendor has connected successfully to PARMAR.
+
+
+No compatibility is inferred across ChatGPT, Claude, Gemini, or other products. Each client and version needs a documented supported integration mechanism and reproducible end-to-end test. Only then may an evidence-backed `verified` compatibility descriptor be added.
+
 ## Next safe implementation order
 
 1. Continue OAuth/MCP host conformance with a dedicated wrong-scope token-family case only if policy authorizes a least-privilege test scope; current OAuth scope policy intentionally remains `connect.tools.read` only.
