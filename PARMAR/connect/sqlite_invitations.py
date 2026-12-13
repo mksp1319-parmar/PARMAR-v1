@@ -878,10 +878,6 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                 WHERE request_id=? AND status='issued'""",
                 (request_key,),
             )
-            family_ids = db.execute(
-                "SELECT family_id FROM connect_oauth_families WHERE request_id=?",
-                (request_key,),
-            ).fetchall()
             db.execute(
                 "UPDATE connect_oauth_families SET status='revoked' WHERE request_id=?",
                 (request_key,),
@@ -1622,7 +1618,10 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                     },
                     "connect_oauth_families": {
                         "family_id", "owner_id", "client_id", "issuer", "resource",
-                        "scopes_json", "created_at", "expires_at", "status",
+                        "scopes_json", "created_at", "expires_at", "status", "request_id",
+                    },
+                    "connect_consent_revocations": {
+                        "request_id", "owner_id", "revoked_at", "reason_code",
                     },
                     "connect_oauth_access_tokens": {
                         "token_id", "family_id", "token_digest", "created_at", "expires_at", "status",
