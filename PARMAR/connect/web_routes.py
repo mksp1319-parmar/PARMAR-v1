@@ -57,6 +57,15 @@ def _public_request(record) -> dict[str, object]:
     }
 
 
+def _public_consent(record) -> dict[str, object]:
+    return {
+        "request_id": record.request_id,
+        "client": {"id": record.client_id, "name": record.client_name},
+        "approved_scopes": sorted(record.approved_scopes),
+        "approved_at": record.decided_at.isoformat() if record.decided_at else None,
+    }
+
+
 def handle_connect_get(
     request: object,
     *,
@@ -64,18 +73,24 @@ def handle_connect_get(
     context: object,
     registry: SQLiteInvitationRegistry,
 ) -> bool:
-    if path != "/api/connect/requests":
+    if path not in {"/api/connect/requests", "/api/connect/consents"}:
         return False
     try:
         owner = _owner_id(context)
-        records = registry.pending_for_owner(owner_id=owner)
+        if path == "/api/connect/requests":
+            records = registry.pending_for_owner(owner_id=owner)
+        else:
+            records = registry.approved_for_owner(owner_id=owner)
     except PermissionError:
         request.send_error(401, "A trusted authenticated account session is required")
         return True
     except Exception:
         request.send_error(503, "CONNECT storage is unavailable")
         return True
-    _send(request, 200, {"requests": [_public_request(item) for item in records]})
+    if path == "/api/connect/requests":
+        _send(request, 200, {"requests": [_public_request(item) for item in records]})
+    else:
+        _send(request, 200, {"consents": [_public_consent(item) for item in records]})
     return True
 
 
@@ -249,6 +264,44 @@ def handle_connect_post(
             request.send_error(503, "CONNECT storage is unavailable")
             return True
         _send(request, 200, {"request": _public_request(record), "approved_scopes": sorted(record.approved_scopes)})
+        return True
+
+    consent_prefix = "/api/connect/consents/"
+    consent_suffix = "/revoke"
+    if path.startswith(consent_prefix) and path.endswith(consent_suffix):
+        try:
+            owner = _owner_id(context)
+        except PermissionError:
+            request.send_error(401, "A trusted authenticated account session is required")
+            return True
+        request_id = path[len(consent_prefix):-len(consent_suffix)]
+        if not _ID_RE.fullmatch(request_id):
+            request.send_error(404, "Approved consent not found")
+            return True
+        if set(payload) - {"reason_code"}:
+            request.send_error(400, "Unsupported consent revocation fields")
+            return True
+        reason_code = payload.get("reason_code", "owner_revoked")
+        if not isinstance(reason_code, str):
+            request.send_error(400, "Revocation reason code is invalid")
+            return True
+        try:
+            revoked = registry.revoke_consent(
+                owner_id=owner, request_id=request_id, reason_code=reason_code,
+            )
+        except InvitationNotFound:
+            request.send_error(404, "Approved consent not found")
+            return True
+        except InvalidInvitation:
+            request.send_error(409, "Consent is not eligible for revocation")
+            return True
+        except Exception:
+            request.send_error(503, "CONNECT storage is unavailable")
+            return True
+        _send(request, 200, {
+            "revoked": True, "request_id": request_id,
+            "already_revoked": not revoked,
+        })
         return True
 
     revoke_prefix = "/api/connect/invitations/"
