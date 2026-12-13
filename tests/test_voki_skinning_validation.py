@@ -39,6 +39,14 @@ class SkinningValidationTests(unittest.TestCase):
         self.assertEqual(report["primitives"][0]["weighted_vertex_count_by_region"]["head"], 1)
         self.assertEqual(report["primitives"][0]["zero_weight_vertex_count"], 0)
 
+    def test_named_limb_joint_without_vertex_weights_fails(self):
+        doc, binary = fixture()
+        doc["nodes"].append({"name": "LeftUpperArm"})
+        doc["skins"][0]["joints"].append(1)
+        report = validate_skinning(doc, binary)
+        self.assertEqual(report["status"], "FAIL")
+        self.assertIn("left_upper_arm", report["issues"][0])
+
     def test_invalid_joint_slot_fails(self):
         doc, binary = fixture(joints=(1, 0, 0, 0))
         report = validate_skinning(doc, binary)

@@ -87,6 +87,8 @@ def validate_skinning(doc, binary, epsilon=1e-6, sum_tolerance=0.05):
                 count = len(positions)
                 if len(joint_rows) != count or len(weight_rows) != count:
                     raise ValueError("POSITION/JOINTS_0/WEIGHTS_0 vertex counts differ")
+                if any(not math.isfinite(float(component)) for position in positions for component in position):
+                    raise ValueError("POSITION contains non-finite coordinates")
                 for node_index, skin_index in users:
                     if not isinstance(skin_index, int) or not 0 <= skin_index < len(skins):
                         raise ValueError(f"node {node_index} references invalid skin {skin_index!r}")
@@ -97,6 +99,7 @@ def validate_skinning(doc, binary, epsilon=1e-6, sum_tolerance=0.05):
                         if not isinstance(node_ref, int) or not 0 <= node_ref < len(nodes):
                             raise ValueError(f"skin[{skin_index}] contains invalid joint node index")
                         joint_names.append(nodes[node_ref].get("name", ""))
+                    from riven_pipeline.photorealism.validate_candidate import BODY_REGIONS
                     region_vertices = {}
                     zero_weight_vertices = 0
                     min_sum, max_sum = float("inf"), 0.0
@@ -111,16 +114,25 @@ def validate_skinning(doc, binary, epsilon=1e-6, sum_tolerance=0.05):
                         if abs(total - 1.0) > sum_tolerance:
                             raise ValueError(f"vertex {vertex_index} weights sum to {total:.5f}, expected ~1")
                         for joint_slot, weight in zip(joints, weights):
-                            if weight <= epsilon:
-                                continue
                             if not isinstance(joint_slot, int) or joint_slot < 0 or joint_slot >= len(joint_names):
                                 raise ValueError(f"vertex {vertex_index} references invalid skin joint slot {joint_slot}")
+                            if weight <= epsilon:
+                                continue
                             name = joint_names[joint_slot].casefold()
-                            for region, aliases in __import__(
-                                "riven_pipeline.photorealism.validate_candidate", fromlist=["BODY_REGIONS"]
-                            ).BODY_REGIONS.items():
-                                if any(alias in "".join(ch for ch in name if ch.isalnum()) for alias in aliases):
+                            normalized_name = "".join(ch for ch in name if ch.isalnum())
+                            for region, aliases in BODY_REGIONS.items():
+                                if any(alias in normalized_name for alias in aliases):
                                     region_vertices.setdefault(region, set()).add(vertex_index)
+                    named_regions = {
+                        region for region, aliases in BODY_REGIONS.items()
+                        if any(
+                            any(alias in "".join(ch for ch in name.casefold() if ch.isalnum()) for alias in aliases)
+                            for name in joint_names
+                        )
+                    }
+                    unweighted_regions = sorted(named_regions - set(region_vertices))
+                    if unweighted_regions:
+                        raise ValueError("named body joints have no weighted vertices: " + ", ".join(unweighted_regions))
                     if zero_weight_vertices:
                         raise ValueError(f"{zero_weight_vertices} vertices have no effective skin weights")
                     reports.append({
