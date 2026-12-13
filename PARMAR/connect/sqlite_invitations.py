@@ -204,7 +204,18 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                 );
                 CREATE INDEX IF NOT EXISTS idx_connect_recovery_report_verifications_report
                     ON connect_recovery_report_verifications(report_sha256, verification_id);
-                CREATE TABLE IF NOT EXISTS connect_authority_delegation_checkpoints (
+                CREATE TABLE IF NOT EXISTS connect_authority_delegation_checkpoints (                CREATE TABLE IF NOT EXISTS connect_authority_delegation_checkpoint_verifications (
+                    verification_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    checkpoint_sha256 TEXT NOT NULL REFERENCES connect_authority_delegation_checkpoints(checkpoint_sha256),
+                    package_sha256 TEXT NOT NULL,
+                    verifier_key_id TEXT NOT NULL,
+                    verified_at TEXT NOT NULL,
+                    previous_hash TEXT NOT NULL,
+                    event_hash TEXT NOT NULL UNIQUE
+                );
+                CREATE INDEX IF NOT EXISTS idx_connect_authority_delegation_checkpoint_verifications
+                    ON connect_authority_delegation_checkpoint_verifications(checkpoint_sha256, verification_id);
+
                     checkpoint_sha256 TEXT PRIMARY KEY,
                     package_sha256 TEXT NOT NULL,
                     checkpoint_key_id TEXT NOT NULL,
@@ -5309,6 +5320,170 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                    ORDER BY rowid DESC LIMIT ?""", (limit,)
             ).fetchall()
         return [dict(row) for row in rows]
+
+
+    def verify_and_record_consent_recovery_authority_delegation_checkpoint(
+        self, package, checkpoint, *, trusted_roots, authority_keys, package_key,
+        expected_package_key_id, checkpoint_key, expected_checkpoint_key_id,
+        verifier_key_id,
+    ):
+        """Cryptographically verify a retained checkpoint, then append a success-only audit event."""
+        verified = self.verify_consent_recovery_authority_delegation_checkpoint(
+            package, checkpoint, trusted_roots=trusted_roots, authority_keys=authority_keys,
+            package_key=package_key, expected_package_key_id=expected_package_key_id,
+            checkpoint_key=checkpoint_key, expected_checkpoint_key_id=expected_checkpoint_key_id,
+        )
+        safe_verifier = self._backup_key_id(verifier_key_id)
+        verified_at = datetime.now(timezone.utc).isoformat()
+        with self._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            retained = db.execute(
+                "SELECT package_sha256 FROM connect_authority_delegation_checkpoints WHERE checkpoint_sha256=?",
+                (verified["checkpoint_sha256"],),
+            ).fetchone()
+            if retained is None or not hmac.compare_digest(
+                str(retained["package_sha256"]), str(verified["package_sha256"])
+            ):
+                db.rollback()
+                raise sqlite3.DatabaseError("CONNECT delegation checkpoint is not retained in this registry.")
+            previous = db.execute(
+                "SELECT event_hash FROM connect_authority_delegation_checkpoint_verifications ORDER BY verification_id DESC LIMIT 1"
+            ).fetchone()
+            previous_hash = str(previous["event_hash"]) if previous else "0" * 64
+            fields = {"checkpoint_sha256": verified["checkpoint_sha256"],
+                      "package_sha256": verified["package_sha256"],
+                      "verifier_key_id": safe_verifier, "verified_at": verified_at,
+                      "previous_hash": previous_hash}
+            event_hash = hashlib.sha256(json.dumps(
+                fields, sort_keys=True, separators=(",", ":"), ensure_ascii=True,
+                allow_nan=False).encode("ascii")).hexdigest()
+            db.execute(
+                """INSERT INTO connect_authority_delegation_checkpoint_verifications
+                   (checkpoint_sha256, package_sha256, verifier_key_id, verified_at,
+                    previous_hash, event_hash) VALUES (?, ?, ?, ?, ?, ?)""",
+                (verified["checkpoint_sha256"], verified["package_sha256"], safe_verifier,
+                 verified_at, previous_hash, event_hash),
+            )
+            db.commit()
+        return {"verified": True, "checkpoint_sha256": verified["checkpoint_sha256"],
+                "verification_event_hash": event_hash, "verifier_key_id": safe_verifier}
+
+    def verify_consent_recovery_authority_delegation_checkpoint_verification_history(self):
+        """Verify every successful verification event and its reference to a retained checkpoint."""
+        with self._connect() as db:
+            rows = db.execute(
+                """SELECT v.verification_id, v.checkpoint_sha256, v.package_sha256,
+                          v.verifier_key_id, v.verified_at, v.previous_hash, v.event_hash,
+                          c.package_sha256 AS retained_package_sha256
+                   FROM connect_authority_delegation_checkpoint_verifications v
+                   LEFT JOIN connect_authority_delegation_checkpoints c
+                     ON c.checkpoint_sha256=v.checkpoint_sha256
+                   ORDER BY v.verification_id"""
+            ).fetchall()
+        previous_hash = "0" * 64
+        for row in rows:
+            if (row["retained_package_sha256"] is None
+                or row["package_sha256"] != row["retained_package_sha256"]
+                or row["previous_hash"] != previous_hash):
+                raise sqlite3.DatabaseError("CONNECT delegation checkpoint verification history reference mismatch.")
+            fields = {"checkpoint_sha256": row["checkpoint_sha256"],
+                      "package_sha256": row["package_sha256"],
+                      "verifier_key_id": row["verifier_key_id"],
+                      "verified_at": row["verified_at"],
+                      "previous_hash": row["previous_hash"]}
+            expected = hashlib.sha256(json.dumps(
+                fields, sort_keys=True, separators=(",", ":"), ensure_ascii=True,
+                allow_nan=False).encode("ascii")).hexdigest()
+            if not hmac.compare_digest(str(row["event_hash"]), expected):
+                raise sqlite3.DatabaseError("CONNECT delegation checkpoint verification history hash mismatch.")
+            previous_hash = str(row["event_hash"])
+        return {"valid": True, "verification_count": len(rows), "head_hash": previous_hash}
+
+    def list_consent_recovery_authority_delegation_checkpoint_verifications(
+        self, *, checkpoint_sha256=None, limit=100,
+    ):
+        if type(limit) is not int or not 1 <= limit <= 500:
+            raise ValueError("CONNECT delegation checkpoint verification limit must be between 1 and 500.")
+        if checkpoint_sha256 is not None and (
+            not isinstance(checkpoint_sha256, str) or len(checkpoint_sha256) != 64
+            or any(c not in "0123456789abcdef" for c in checkpoint_sha256)
+        ):
+            raise ValueError("CONNECT delegation checkpoint digest is invalid.")
+        self.verify_consent_recovery_authority_delegation_checkpoint_verification_history()
+        with self._connect() as db:
+            if checkpoint_sha256 is None:
+                rows = db.execute(
+                    """SELECT verification_id, checkpoint_sha256, package_sha256,
+                              verifier_key_id, verified_at, previous_hash, event_hash
+                       FROM connect_authority_delegation_checkpoint_verifications
+                       ORDER BY verification_id DESC LIMIT ?""", (limit,)
+                ).fetchall()
+            else:
+                rows = db.execute(
+                    """SELECT verification_id, checkpoint_sha256, package_sha256,
+                              verifier_key_id, verified_at, previous_hash, event_hash
+                       FROM connect_authority_delegation_checkpoint_verifications
+                       WHERE checkpoint_sha256=? ORDER BY verification_id DESC LIMIT ?""",
+                    (checkpoint_sha256, limit)
+                ).fetchall()
+        return [dict(row) for row in rows]
+
+    def create_consent_recovery_authority_delegation_verification_checkpoint(self):
+        """Create a deterministic checkpoint over the successful verification-event chain."""
+        history = self.verify_consent_recovery_authority_delegation_checkpoint_verification_history()
+        checkpoint = {"format": "parmar-connect-authority-delegation-verification-checkpoint-v1",
+                      "verification_count": history["verification_count"],
+                      "head_hash": history["head_hash"]}
+        canonical = json.dumps(checkpoint, sort_keys=True, separators=(",", ":"),
+                               ensure_ascii=True, allow_nan=False).encode("ascii")
+        return {**checkpoint, "checkpoint_sha256": hashlib.sha256(canonical).hexdigest()}
+
+    @classmethod
+    def sign_consent_recovery_authority_delegation_verification_checkpoint(
+        cls, checkpoint, *, key, key_id,
+    ):
+        if not isinstance(key, bytes) or len(key) < 32:
+            raise ValueError("CONNECT delegation verification checkpoint key must be at least 32 bytes.")
+        fields = {"format", "verification_count", "head_hash", "checkpoint_sha256"}
+        if not isinstance(checkpoint, dict) or set(checkpoint) != fields:
+            raise ValueError("CONNECT delegation verification checkpoint shape is invalid.")
+        payload = {k: checkpoint[k] for k in ("format", "verification_count", "head_hash")}
+        if payload["format"] != "parmar-connect-authority-delegation-verification-checkpoint-v1" or type(payload["verification_count"]) is not int or payload["verification_count"] < 0 or not isinstance(payload["head_hash"], str) or len(payload["head_hash"]) != 64:
+            raise ValueError("CONNECT delegation verification checkpoint fields are invalid.")
+        canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"),
+                               ensure_ascii=True, allow_nan=False).encode("ascii")
+        digest = hashlib.sha256(canonical).hexdigest()
+        if not hmac.compare_digest(str(checkpoint["checkpoint_sha256"]), digest):
+            raise ValueError("CONNECT delegation verification checkpoint digest mismatch.")
+        return {"format": "parmar-connect-signed-authority-delegation-verification-checkpoint-v1",
+                "key_id": cls._backup_key_id(key_id), "checkpoint": checkpoint,
+                "signature": hmac.new(key, canonical, hashlib.sha256).hexdigest()}
+
+    @classmethod
+    def verify_signed_consent_recovery_authority_delegation_verification_checkpoint(
+        cls, envelope, *, key, expected_key_id,
+    ):
+        if not isinstance(envelope, dict) or set(envelope) != {"format", "key_id", "checkpoint", "signature"} or envelope["format"] != "parmar-connect-signed-authority-delegation-verification-checkpoint-v1":
+            raise ValueError("CONNECT signed delegation verification checkpoint shape is invalid.")
+        if envelope["key_id"] != cls._backup_key_id(expected_key_id):
+            raise ValueError("CONNECT delegation verification checkpoint key ID mismatch.")
+        checkpoint = envelope["checkpoint"]
+        payload_fields = {"format", "verification_count", "head_hash", "checkpoint_sha256"}
+        if not isinstance(checkpoint, dict) or set(checkpoint) != payload_fields:
+            raise ValueError("CONNECT delegation verification checkpoint shape is invalid.")
+        payload = {k: checkpoint[k] for k in ("format", "verification_count", "head_hash")}
+        canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"),
+                               ensure_ascii=True, allow_nan=False).encode("ascii")
+        digest = hashlib.sha256(canonical).hexdigest()
+        if (payload["format"] != "parmar-connect-authority-delegation-verification-checkpoint-v1"
+            or type(payload["verification_count"]) is not int or payload["verification_count"] < 0
+            or not isinstance(payload["head_hash"], str) or len(payload["head_hash"]) != 64
+            or not hmac.compare_digest(str(checkpoint["checkpoint_sha256"]), digest)
+            or not isinstance(key, bytes) or len(key) < 32
+            or not isinstance(envelope["signature"], str)
+            or not hmac.compare_digest(envelope["signature"], hmac.new(key, canonical, hashlib.sha256).hexdigest())):
+            raise ValueError("CONNECT delegation verification checkpoint signature or digest is invalid.")
+        return dict(checkpoint)
 
     @classmethod
     def _verified_consent_recovery_authority_histories(
