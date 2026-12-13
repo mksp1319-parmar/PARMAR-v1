@@ -5749,6 +5749,85 @@ class SQLiteInvitationRegistry(InvitationRegistry):
             seq[item["anchor_key_id"]]=item["anchor_sequence"]
         return {"valid":True,"receipt_count":len(rows),"head_hash":previous}
 
+
+    def export_consent_recovery_authority_delegation_verification_anchor_receipts(
+        self, *, anchor_keys, package_key, package_key_id,
+    ):
+        """Create a detached, signed export of independently signed anchor receipts."""
+        if not isinstance(anchor_keys,dict) or not isinstance(package_key,bytes) or len(package_key)<32:
+            raise ValueError("CONNECT anchor receipt export trust keys are invalid.")
+        self.verify_consent_recovery_authority_delegation_verification_anchor_receipt_history()
+        with self._connect() as db:
+            rows=db.execute("SELECT * FROM connect_authority_delegation_verification_anchor_receipts ORDER BY rowid").fetchall()
+        records=[]
+        for row in rows:
+            item=dict(row); key=anchor_keys.get(item["anchor_key_id"])
+            if not isinstance(key,bytes) or len(key)<32:
+                raise ValueError("CONNECT anchor receipt export is missing a caller-held anchor key.")
+            receipt=json.loads(item["receipt_json"])
+            payload=self._canonical_authority_delegation_verification_anchor_receipt_payload(receipt)
+            canonical=json.dumps(payload,sort_keys=True,separators=(",",":"),ensure_ascii=True,allow_nan=False).encode("ascii")
+            if not isinstance(receipt.get("signature"),str) or not hmac.compare_digest(receipt["signature"],hmac.new(key,canonical,hashlib.sha256).hexdigest()):
+                raise ValueError("CONNECT anchor receipt export contains an invalid anchor signature.")
+            records.append({"receipt":receipt,"receipt_sha256":item["receipt_sha256"],"previous_hash":item["previous_hash"],"event_hash":item["event_hash"]})
+        payload={"format":"parmar-connect-authority-delegation-verification-anchor-receipt-export-v1","receipts":records}
+        canonical=json.dumps(payload,sort_keys=True,separators=(",",":"),ensure_ascii=True,allow_nan=False).encode("ascii")
+        return {"format":payload["format"],"payload":payload,"export_sha256":hashlib.sha256(canonical).hexdigest(),
+            "package_key_id":self._backup_key_id(package_key_id),"signature":hmac.new(package_key,canonical,hashlib.sha256).hexdigest()}
+
+    @classmethod
+    def verify_consent_recovery_authority_delegation_verification_anchor_receipt_export(
+        cls, export, *, anchor_keys, package_key, expected_package_key_id,
+    ):
+        if not isinstance(export,dict) or set(export)!={"format","payload","export_sha256","package_key_id","signature"}:
+            raise ValueError("CONNECT anchor receipt export envelope is invalid.")
+        if export["format"]!="parmar-connect-authority-delegation-verification-anchor-receipt-export-v1" or export["package_key_id"]!=cls._backup_key_id(expected_package_key_id):
+            raise ValueError("CONNECT anchor receipt export identity is invalid.")
+        if not isinstance(anchor_keys,dict) or not isinstance(package_key,bytes) or len(package_key)<32:
+            raise ValueError("CONNECT anchor receipt export trust keys are invalid.")
+        payload=export["payload"]
+        if not isinstance(payload,dict) or set(payload)!={"format","receipts"} or payload["format"]!=export["format"] or not isinstance(payload["receipts"],list):
+            raise ValueError("CONNECT anchor receipt export payload is invalid.")
+        canonical=json.dumps(payload,sort_keys=True,separators=(",",":"),ensure_ascii=True,allow_nan=False).encode("ascii")
+        digest=hashlib.sha256(canonical).hexdigest()
+        if not hmac.compare_digest(str(export["export_sha256"]),digest) or not hmac.compare_digest(str(export["signature"]),hmac.new(package_key,canonical,hashlib.sha256).hexdigest()):
+            raise ValueError("CONNECT anchor receipt export digest or package signature is invalid.")
+        previous="0"*64; ids=set(); nonces=set(); seq={}
+        for record in payload["receipts"]:
+            if not isinstance(record,dict) or set(record)!={"receipt","receipt_sha256","previous_hash","event_hash"}:
+                raise ValueError("CONNECT anchor receipt export record shape is invalid.")
+            receipt=record["receipt"]; fields=cls._canonical_authority_delegation_verification_anchor_receipt_payload(receipt)
+            key_id=fields["anchor_key_id"]; key=anchor_keys.get(key_id)
+            if not isinstance(key,bytes) or len(key)<32:
+                raise ValueError("CONNECT anchor receipt export is missing a caller-held anchor key.")
+            signed=json.dumps(fields,sort_keys=True,separators=(",",":"),ensure_ascii=True,allow_nan=False).encode("ascii")
+            if not isinstance(receipt.get("signature"),str) or not hmac.compare_digest(receipt["signature"],hmac.new(key,signed,hashlib.sha256).hexdigest()):
+                raise ValueError("CONNECT anchor receipt export anchor signature is invalid.")
+            receipt_json=json.dumps(receipt,sort_keys=True,separators=(",",":"),ensure_ascii=True,allow_nan=False)
+            receipt_digest=hashlib.sha256(receipt_json.encode("ascii")).hexdigest()
+            event_fields={**fields,"receipt_sha256":record["receipt_sha256"],"previous_hash":record["previous_hash"]}
+            event_hash=hashlib.sha256(json.dumps(event_fields,sort_keys=True,separators=(",",":"),ensure_ascii=True,allow_nan=False).encode("ascii")).hexdigest()
+            if not hmac.compare_digest(receipt_digest,str(record["receipt_sha256"])) or fields["receipt_id"] in ids or fields["nonce"] in nonces or fields["anchor_sequence"]<=seq.get(key_id,0) or record["previous_hash"]!=previous or not hmac.compare_digest(event_hash,str(record["event_hash"])):
+                raise ValueError("CONNECT anchor receipt export chain, replay, or evidence binding is invalid.")
+            ids.add(fields["receipt_id"]); nonces.add(fields["nonce"]); seq[key_id]=fields["anchor_sequence"]; previous=record["event_hash"]
+        return {"verified":True,"receipt_count":len(payload["receipts"]),"head_hash":previous,"export_sha256":digest}
+
+    @classmethod
+    def verify_consent_recovery_authority_delegation_verification_anchor_receipt_export_progression(
+        cls, trusted_export, candidate_export, *, anchor_keys, package_key, expected_package_key_id,
+    ):
+        trust={"anchor_keys":anchor_keys,"package_key":package_key,"expected_package_key_id":expected_package_key_id}
+        trusted=cls.verify_consent_recovery_authority_delegation_verification_anchor_receipt_export(trusted_export,**trust)
+        candidate=cls.verify_consent_recovery_authority_delegation_verification_anchor_receipt_export(candidate_export,**trust)
+        old=trusted_export["payload"]["receipts"]; new=candidate_export["payload"]["receipts"]
+        if len(new)<len(old):
+            raise ValueError("CONNECT anchor receipt export rollback detected.")
+        for index,record in enumerate(old):
+            if new[index]!=record:
+                raise ValueError("CONNECT anchor receipt export trusted-prefix mismatch or fork detected.")
+        return {"verified":True,"trusted_receipt_count":len(old),"candidate_receipt_count":len(new),
+            "advanced":len(new)>len(old),"trusted_head_hash":trusted["head_hash"],"candidate_head_hash":candidate["head_hash"]}
+
     def list_consent_recovery_authority_delegation_verification_anchor_receipts(self,*,limit=100):
         if type(limit) is not int or not 1<=limit<=500:
             raise ValueError("CONNECT delegation verification anchor receipt limit must be between 1 and 500.")
