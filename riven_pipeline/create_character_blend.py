@@ -71,5 +71,5 @@ cam.rotation_euler=original_rotation
 scene.render.filepath=str(outdir/f"{name}_preview_blender.png")
 bpy.ops.wm.save_as_mainfile(filepath=str(outdir/f"{name}.blend"))
 report={"character":name,"blend_file":str(outdir/f"{name}.blend"),"render_file":str(outdir/f"{name}_preview_blender.png"),"mesh_objects":len(objects),"armatures":len(armatures),"armature_bones":sum(len(o.data.bones) for o in armatures),"morph_meshes":sum(bool(getattr(o.data,"shape_keys",None)) for o in objects),"actions":len(bpy.data.actions),"speech_viseme_shape_count":len(viseme_names),"viseme_preview_count":len(list(viseme_dir.glob("*.png"))),"blender_version":bpy.app.version_string}
-(outdir/f"{name}_blender_report.json").write_text(json.dumps(report,indent=2)+"\\n")
+(outdir/f"{name}_blender_report.json").write_text(json.dumps(report,indent=2)+"\n")
 print(json.dumps(report,indent=2))
