@@ -6331,7 +6331,7 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                 db.execute("ALTER TABLE connect_anchor_trust_decision_records ADD COLUMN evidence_json TEXT")
             rows = db.execute("SELECT * FROM connect_anchor_trust_decision_records ORDER BY event_id").fetchall()
         previous_hash = "0" * 64
-        last_sequences, seen_ids = {}, set()
+        last_sequences, last_issued_at, seen_ids = {}, {}, set()
         for row in rows:
             record = json.loads(row["record_json"])
             key_id = record["decision_key_id"]
@@ -6460,6 +6460,13 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                 prior_history, actor_keys=trusted_actor_keys)
             prior_events = [item["event"] for item in prior_history
                             if item["event"]["decision_id"] == safe_decision_id]
+            if prior_events:
+                previous_issued = datetime.fromisoformat(
+                    prior_events[-1]["issued_at"].replace("Z", "+00:00"))
+                current_issued = datetime.fromisoformat(issued_at.replace("Z", "+00:00"))
+                if current_issued < previous_issued:
+                    db.rollback()
+                    raise ValueError("CONNECT retention directive timestamp rollback detected.")
             held, prior_deadline = False, None
             for prior_event in prior_events:
                 if prior_event["action"] == "retain":
@@ -6521,10 +6528,13 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                                 hashlib.sha256).hexdigest()
             if not hmac.compare_digest(event["signature"], expected):
                 raise ValueError("CONNECT retention event signature is invalid.")
+            issued_at = datetime.fromisoformat(payload["issued_at"].replace("Z", "+00:00"))
+            previous_issued = last_issued_at.get(payload["decision_id"])
             if (payload["event_id"] in seen_ids
                 or payload["actor_sequence"] <= last_sequences.get(actor_id, 0)
+                or (previous_issued is not None and issued_at < previous_issued)
                 or item["previous_hash"] != previous_hash):
-                raise ValueError("CONNECT retention history identity, sequence, or chain mismatch.")
+                raise ValueError("CONNECT retention history identity, sequence, timestamp, or chain mismatch.")
             event_json = json.dumps(event, sort_keys=True, separators=(",", ":"),
                                     ensure_ascii=True, allow_nan=False)
             event_hash = hashlib.sha256(json.dumps({
@@ -6536,6 +6546,7 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                 raise ValueError("CONNECT retention history event hash mismatch.")
             seen_ids.add(payload["event_id"])
             last_sequences[actor_id] = payload["actor_sequence"]
+            last_issued_at[payload["decision_id"]] = issued_at
             previous_hash = event_hash
         return {"verified": True, "event_count": len(events), "head_hash": previous_hash}
 
