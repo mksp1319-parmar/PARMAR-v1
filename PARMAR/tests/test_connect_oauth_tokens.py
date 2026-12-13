@@ -73,6 +73,7 @@ def issue_code(registry):
         "state": "state-value-with-adequate-entropy",
         "code_challenge": CHALLENGE,
         "code_challenge_method": "S256",
+        "resource": RESOURCE,
     }, clients=CLIENTS)
     code = registry.issue_authorization_code(
         owner_id="owner-1",

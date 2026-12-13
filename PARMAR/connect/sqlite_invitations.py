@@ -24,6 +24,7 @@ from .oauth import (
     OAuthAuthorizationRequest,
     OAuthClientRegistry,
     validate_authorization_request,
+    _valid_resource_identifier,
     verify_pkce_s256,
 )
 from .invitations import (
@@ -666,7 +667,8 @@ class SQLiteInvitationRegistry(InvitationRegistry):
         client = clients.get(authorization_request.client_id)
         if (client is None or authorization_request.redirect_uri not in client.redirect_uris
             or not authorization_request.scopes
-            or not authorization_request.scopes.issubset(client.allowed_scopes)):
+            or not authorization_request.scopes.issubset(client.allowed_scopes)
+            or not _valid_resource_identifier(authorization_request.resource)):
             raise AuthorizationCodeError("OAuth authorization request is not registered.")
         code = secrets.token_urlsafe(32)
         digest = hashlib.sha256(code.encode("ascii")).hexdigest()

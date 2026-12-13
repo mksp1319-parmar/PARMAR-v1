@@ -29,6 +29,22 @@ _AUTHORIZATION_FIELDS = frozenset({
 })
 
 
+def _valid_resource_identifier(value: object) -> bool:
+    if (not isinstance(value, str) or not value or len(value) > 2048
+        or any(ord(char) <= 32 or ord(char) == 127 for char in value)):
+        return False
+    try:
+        parsed = urlsplit(value)
+        _ = parsed.port
+    except ValueError:
+        return False
+    return (
+        parsed.scheme == "https" and bool(parsed.hostname)
+        and parsed.username is None and parsed.password is None
+        and not parsed.query and not parsed.fragment
+    )
+
+
 class OAuthAuthorizationError(ValueError):
     """Safe validation failure for an OAuth authorization request."""
 
@@ -155,17 +171,7 @@ def validate_authorization_request(
     method = value.get("code_challenge_method")
     resource = value.get("resource")
 
-    if (not isinstance(resource, str) or not resource or len(resource) > 2048
-        or any(ord(char) <= 32 or ord(char) == 127 for char in resource)):
-        raise OAuthAuthorizationError("A valid protected-resource identifier is required.")
-    try:
-        parsed_resource = urlsplit(resource)
-        _ = parsed_resource.port
-    except ValueError as exc:
-        raise OAuthAuthorizationError("Protected-resource identifier is invalid.") from exc
-    if (parsed_resource.scheme != "https" or not parsed_resource.hostname
-        or parsed_resource.username is not None or parsed_resource.password is not None
-        or parsed_resource.query or parsed_resource.fragment):
+    if not _valid_resource_identifier(resource):
         raise OAuthAuthorizationError("Protected-resource identifier must be a canonical HTTPS URI.")
 
     if response_type != "code":

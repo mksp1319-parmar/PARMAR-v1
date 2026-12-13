@@ -66,6 +66,7 @@ def authorization_request():
         "state": "state-value-with-adequate-entropy",
         "code_challenge": CHALLENGE,
         "code_challenge_method": "S256",
+        "resource": "https://parmar.example/mcp",
     }, clients=CLIENTS)
 
 
@@ -130,6 +131,7 @@ def test_code_issuance_rejects_forged_unregistered_redirect_object(registry):
         scopes=frozenset({"connect.tools.read"}),
         state="state-value-with-adequate-entropy",
         code_challenge=CHALLENGE,
+        resource="https://parmar.example/mcp",
     )
     with pytest.raises(AuthorizationCodeError):
         registry.issue_authorization_code(
