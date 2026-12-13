@@ -146,7 +146,11 @@ class VOKKI3DRuntime {
       if (!this.characters.has(this.activeCharacter)) this.activeCharacter = this.characters.keys().next().value;
       this.eyeTrackingAvailable = [...this.characters.values()].every(item => item.hasGazeMorphs);
       this.blinkAvailable = [...this.characters.values()].every(item => item.hasBlinkMorphs);
-      const visemeReports = [...this.characters.values()].map(item => item.visemes.getAvailability());
+      const visemeReports = [...this.characters.entries()].map(([name, item]) => ({
+        character: name,
+        ...item.visemes.getAvailability(),
+      }));
+      this.host.dataset.speechVisemeReport = JSON.stringify(visemeReports);
       this.host.dataset.speechVisemes = visemeReports.length && visemeReports.every(report => report.complete) ? 'complete' : 'incomplete';
       this.host.dataset.speechVisemeCount = String(visemeReports.length ? Math.min(...visemeReports.map(report => report.available.length)) : 0);
       this.syncActiveSpeechVisemeStatus();
