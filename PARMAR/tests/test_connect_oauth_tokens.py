@@ -2084,6 +2084,7 @@ def test_consent_delegation_verification_export_anchor_receipt_lifecycle(tmp_pat
         package_key=b"anchor-export-package-key-material-32",
         package_key_id="anchor-export-package")
     package_key=b"anchor-export-package-key-material-32"
+    assert exported["payload"]["receipts"][0]["checkpoint_envelope"] == signed
     checkpoint_keys={"registry-checkpoint-132":checkpoint_key}
     verified=SQLiteInvitationRegistry.verify_consent_recovery_authority_delegation_verification_anchor_receipt_export(
         exported,anchor_keys={"independent-anchor-132":anchor_key},checkpoint_keys=checkpoint_keys,
