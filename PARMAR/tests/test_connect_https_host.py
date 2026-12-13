@@ -1,9 +1,11 @@
+import hashlib
 import shutil
 import socket
 import ssl
 import subprocess
 import threading
 import json
+from urllib.parse import urlsplit
 
 import pytest
 
@@ -215,7 +217,7 @@ def server_certificate(tmp_path):
     return cert, key
 
 
-def _serve_tls_request(host, server_side, client_side, request, ca_cert):
+def _serve_tls_request(host, server_side, client_side, request, ca_cert, client_certificate=None, client_key=None):
     failures = []
 
     def serve():
@@ -231,6 +233,10 @@ def _serve_tls_request(host, server_side, client_side, request, ca_cert):
     )
     client_context.check_hostname = True
     client_context.minimum_version = ssl.TLSVersion.TLSv1_2
+    if client_certificate is not None or client_key is not None:
+        if client_certificate is None or client_key is None:
+            raise ValueError("Both client certificate and key are required")
+        client_context.load_cert_chain(str(client_certificate), str(client_key))
     response = b""
     try:
         with client_context.wrap_socket(client_side, server_hostname="localhost") as tls:
@@ -1056,3 +1062,144 @@ def test_real_https_host_passes_direct_tls_socket_to_external_redemption_resolve
     pending = registry.pending_for_owner(owner_id="owner-host")
     assert len(pending) == 1
     assert pending[0].client_id == "host-redemption-client"
+
+
+
+@pytest.fixture
+def trusted_client_certificate(tmp_path):
+    ca_key = tmp_path / "client-ca.key"
+    ca_cert = tmp_path / "client-ca.pem"
+    client_key = tmp_path / "registered-client.key"
+    client_csr = tmp_path / "registered-client.csr"
+    client_cert = tmp_path / "registered-client.pem"
+    _run_openssl(
+        "openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
+        "-keyout", str(ca_key), "-out", str(ca_cert),
+        "-subj", "/CN=PARMAR CONNECT Test Client CA",
+        "-days", "2", "-sha256",
+    )
+    _run_openssl(
+        "openssl", "req", "-newkey", "rsa:2048", "-nodes",
+        "-keyout", str(client_key), "-out", str(client_csr),
+        "-subj", "/CN=PARMAR CONNECT Registered Test Client",
+    )
+    _run_openssl(
+        "openssl", "x509", "-req", "-in", str(client_csr),
+        "-CA", str(ca_cert), "-CAkey", str(ca_key),
+        "-CAcreateserial", "-out", str(client_cert),
+        "-days", "2", "-sha256",
+    )
+    return ca_cert, client_cert, client_key
+
+
+@pytestmark_tls
+def test_real_mtls_redemption_link_fragment_owner_approval_and_replay(
+    tmp_path, server_certificate, trusted_client_certificate,
+):
+    from PARMAR.connect.client_auth import (
+        MTLSClientRegistry,
+        MutualTLSClientIdentityResolver,
+        VerifiedClientIdentity,
+    )
+    from PARMAR.connect.invitation_links import (
+        build_invitation_url,
+        extract_invitation_token_from_fragment,
+    )
+
+    server_cert, server_key = server_certificate
+    client_ca, client_cert, client_key = trusted_client_certificate
+    server_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    server_context.minimum_version = ssl.TLSVersion.TLSv1_2
+    server_context.load_cert_chain(str(server_cert), str(server_key))
+    server_context.verify_mode = ssl.CERT_REQUIRED
+    server_context.load_verify_locations(cafile=str(client_ca))
+
+    certificate_der = ssl.PEM_cert_to_DER_cert(client_cert.read_text())
+    fingerprint = hashlib.sha256(certificate_der).hexdigest()
+    identity = VerifiedClientIdentity(
+        client_id="verified-client-ca-test",
+        client_name="Verified mTLS Test Client",
+    )
+    identity_resolver = MutualTLSClientIdentityResolver(
+        MTLSClientRegistry(((fingerprint, identity),))
+    )
+
+    clients = OAuthClientRegistry((
+        OAuthClientRegistration(
+            client_id=identity.client_id,
+            redirect_uris=("https://client.example/callback",),
+            allowed_scopes=frozenset({"connect.tools.read"}),
+        ),
+    ))
+    issuer = "https://parmar.example"
+    registry = SQLiteInvitationRegistry(tmp_path / "mtls-lifecycle.sqlite3")
+    invitation = registry.create(
+        owner_id="mtls-owner", scopes={"connect.tools.read"}
+    )
+    share_url = build_invitation_url(issuer, invitation)
+    invitation_token = extract_invitation_token_from_fragment(
+        urlsplit(share_url).fragment
+    )
+    assert invitation_token == invitation.token
+    assert "parmar-connect-token=" not in urlsplit(share_url).path
+    assert "parmar-connect-token=" not in urlsplit(share_url).query
+
+    discovery = OAuthDiscovery(
+        issuer=issuer, resource=issuer + "/mcp", clients=clients
+    )
+    token_endpoint = OAuthTokenEndpoint(
+        registry=registry, clients=clients,
+        issuer=issuer, resource=issuer + "/mcp",
+    )
+    adapter = ConnectExternalHTTPAdapter(
+        discovery=discovery,
+        token_handler=OAuthTokenHTTPHandler(endpoint=token_endpoint),
+        mcp_transport=StreamableHTTPTransport(),
+        redemption_registry=registry,
+        client_identity_resolver=identity_resolver,
+    )
+    host = make_host(
+        tmp_path, tls_context=server_context, adapter=adapter,
+    )
+    payload = json.dumps({
+        "invitation_id": invitation.invitation_id,
+        "invitation_token": invitation_token,
+        "requested_scopes": ["connect.tools.read"],
+    }).encode()
+    request = (
+        b"POST /api/connect/redemptions HTTP/1.1\r\n"
+        b"Host: parmar.example\r\n"
+        b"Content-Type: application/json\r\n"
+        + f"Content-Length: {len(payload)}\r\n".encode()
+        + b"Connection: close\r\n\r\n"
+        + payload
+    )
+
+    server_side, client_side = socket.socketpair()
+    redeemed = _serve_tls_request(
+        host, server_side, client_side, request, server_cert,
+        client_certificate=client_cert, client_key=client_key,
+    )
+    assert redeemed.startswith(b"HTTP/1.1 202 Accepted\r\n")
+    pending = registry.pending_for_owner(owner_id="mtls-owner")
+    assert len(pending) == 1
+    assert pending[0].client_id == identity.client_id
+    assert pending[0].client_name == identity.client_name
+
+    approved = registry.decide(
+        owner_id="mtls-owner",
+        request_id=pending[0].request_id,
+        decision="accept",
+        approved_scopes={"connect.tools.read"},
+    )
+    assert approved.status == "approved"
+    assert approved.approved_scopes == frozenset({"connect.tools.read"})
+
+    replay_server, replay_client = socket.socketpair()
+    replay = _serve_tls_request(
+        host, replay_server, replay_client, request, server_cert,
+        client_certificate=client_cert, client_key=client_key,
+    )
+    assert replay.startswith(b"HTTP/1.1 409 Conflict\r\n")
+    assert len(registry.pending_for_owner(owner_id="mtls-owner")) == 0
+    assert len(registry.approved_for_owner(owner_id="mtls-owner")) == 1
