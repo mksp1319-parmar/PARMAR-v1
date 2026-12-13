@@ -247,6 +247,83 @@ def test_access_token_expiry_and_explicit_family_revocation(registry, endpoint):
     ) is None
 
 
+def test_owner_consent_revocation_immediately_invalidates_all_derived_tokens(registry, endpoint):
+    code = issue_code(registry)
+    response = endpoint.handle(code_form(code), now=NOW + timedelta(seconds=1))
+    assert response.status_code == 200
+    access = response.body["access_token"]
+    refresh = response.body["refresh_token"]
+    with registry._connect() as db:
+        family = db.execute(
+            "SELECT family_id, request_id FROM connect_oauth_families"
+        ).fetchone()
+        request_id = family["request_id"]
+    assert request_id is not None
+
+    assert registry.revoke_consent(
+        owner_id="owner-1", request_id=request_id,
+        reason_code="owner_withdrawn", now=NOW + timedelta(seconds=2),
+    ) is True
+    assert registry.resolve_access_token(
+        access_token=access, issuer=ISSUER, resource=RESOURCE,
+        now=NOW + timedelta(seconds=3),
+    ) is None
+    with pytest.raises(Exception, match="invalid"):
+        registry.rotate_refresh_token(
+            refresh_token=refresh, client_id=CLIENT.client_id,
+            issuer=ISSUER, resource=RESOURCE, now=NOW + timedelta(seconds=3),
+        )
+    with registry._connect() as db:
+        assert db.execute(
+            "SELECT status FROM connect_oauth_families WHERE family_id=?",
+            (family["family_id"],),
+        ).fetchone()["status"] == "revoked"
+        assert {
+            row["status"] for row in db.execute(
+                "SELECT status FROM connect_oauth_access_tokens WHERE family_id=?",
+                (family["family_id"],),
+            ).fetchall()
+        } == {"revoked"}
+        assert {
+            row["status"] for row in db.execute(
+                "SELECT status FROM connect_oauth_refresh_tokens WHERE family_id=?",
+                (family["family_id"],),
+            ).fetchall()
+        } == {"revoked"}
+
+
+def test_consent_revocation_invalidates_unredeemed_authorization_code(registry, endpoint):
+    code = issue_code(registry)
+    with registry._connect() as db:
+        request_id = db.execute(
+            "SELECT request_id FROM connect_oauth_codes"
+        ).fetchone()["request_id"]
+    assert registry.revoke_consent(
+        owner_id="owner-1", request_id=request_id, now=NOW + timedelta(seconds=1)
+    ) is True
+    response = endpoint.handle(code_form(code), now=NOW + timedelta(seconds=2))
+    assert response.status_code == 400
+    assert response.body["error"] == "invalid_grant"
+    with registry._connect() as db:
+        assert db.execute(
+            "SELECT status FROM connect_oauth_codes"
+        ).fetchone()["status"] == "revoked"
+
+
+def test_consent_revocation_is_owner_scoped_and_idempotent(registry):
+    approved = approved_request(registry)
+    with pytest.raises(Exception):
+        registry.revoke_consent(
+            owner_id="attacker", request_id=approved.request_id, now=NOW + timedelta(seconds=1)
+        )
+    assert registry.revoke_consent(
+        owner_id="owner-1", request_id=approved.request_id, now=NOW + timedelta(seconds=1)
+    ) is True
+    assert registry.revoke_consent(
+        owner_id="owner-1", request_id=approved.request_id, now=NOW + timedelta(seconds=2)
+    ) is False
+
+
 def test_malformed_unicode_secrets_fail_closed_without_encoding_errors(registry, endpoint):
     bad_code = endpoint.handle(code_form("秘密"), now=NOW)
     assert bad_code.status_code == 400
