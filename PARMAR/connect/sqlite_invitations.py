@@ -2758,3 +2758,66 @@ class SQLiteInvitationRegistry(InvitationRegistry):
             "candidate_head_hash": candidate["head_hash"],
             "candidate_package_sha256": candidate["package_sha256"],
         }
+
+    @staticmethod
+    def _canonical_recovery_delivery_anchor_key_rotation_payload(rotation):
+        fields = ("anchor_id", "old_key_id", "new_key_id", "effective_sequence", "issued_at")
+        if not isinstance(rotation, dict) or set(rotation) != set(fields) | {"old_signature", "new_signature"}:
+            raise ValueError("CONNECT anchor key-rotation envelope shape is invalid.")
+        payload = {field: rotation[field] for field in fields}
+        return json.dumps(payload, sort_keys=True, separators=(",", ":"),
+                          ensure_ascii=True, allow_nan=False).encode("ascii")
+
+    @classmethod
+    def create_recovery_delivery_anchor_key_rotation(
+        cls, *, anchor_id, old_key_id, new_key_id, effective_sequence, issued_at,
+        old_key, new_key,
+    ):
+        """Create dual-control proof binding old and replacement anchor keys."""
+        safe_anchor = cls._backup_key_id(anchor_id)
+        safe_old = cls._backup_key_id(old_key_id)
+        safe_new = cls._backup_key_id(new_key_id)
+        if safe_old == safe_new or not isinstance(effective_sequence, int) or isinstance(effective_sequence, bool) or effective_sequence < 1:
+            raise ValueError("CONNECT anchor key-rotation identifiers or sequence are invalid.")
+        if not isinstance(issued_at, str) or not issued_at or len(issued_at) > 64:
+            raise ValueError("CONNECT anchor key-rotation timestamp is invalid.")
+        if any(not isinstance(key, bytes) or len(key) < 32 for key in (old_key, new_key)):
+            raise ValueError("CONNECT anchor rotation keys must each contain at least 32 bytes.")
+        payload = {"anchor_id": safe_anchor, "old_key_id": safe_old, "new_key_id": safe_new,
+                   "effective_sequence": effective_sequence, "issued_at": issued_at}
+        canonical = cls._canonical_recovery_delivery_anchor_key_rotation_payload(
+            {**payload, "old_signature": "", "new_signature": ""}
+        )
+        return {**payload,
+                "old_signature": hmac.new(old_key, canonical, hashlib.sha256).hexdigest(),
+                "new_signature": hmac.new(new_key, canonical, hashlib.sha256).hexdigest()}
+
+    @classmethod
+    def verify_recovery_delivery_anchor_key_rotation(
+        cls, rotation, *, old_key, new_key, expected_anchor_id,
+        expected_old_key_id, expected_new_key_id,
+    ):
+        """Verify dual-signed rotation proof; callers enforce sequence cutover and custody."""
+        canonical = cls._canonical_recovery_delivery_anchor_key_rotation_payload(rotation)
+        expected = {
+            "anchor_id": cls._backup_key_id(expected_anchor_id),
+            "old_key_id": cls._backup_key_id(expected_old_key_id),
+            "new_key_id": cls._backup_key_id(expected_new_key_id),
+        }
+        if any(rotation.get(field) != value for field, value in expected.items()):
+            raise ValueError("CONNECT anchor key-rotation identity mismatch.")
+        if any(not isinstance(key, bytes) or len(key) < 32 for key in (old_key, new_key)):
+            raise ValueError("CONNECT anchor rotation keys must each contain at least 32 bytes.")
+        old_sig = hmac.new(old_key, canonical, hashlib.sha256).hexdigest()
+        new_sig = hmac.new(new_key, canonical, hashlib.sha256).hexdigest()
+        if (not hmac.compare_digest(str(rotation.get("old_signature", "")), old_sig)
+            or not hmac.compare_digest(str(rotation.get("new_signature", "")), new_sig)):
+            raise ValueError("CONNECT anchor key-rotation dual signature verification failed.")
+        sequence = rotation.get("effective_sequence")
+        if isinstance(sequence, bool) or not isinstance(sequence, int) or sequence < 1:
+            raise ValueError("CONNECT anchor key-rotation effective sequence is invalid.")
+        issued_at = rotation.get("issued_at")
+        if not isinstance(issued_at, str) or not issued_at or len(issued_at) > 64:
+            raise ValueError("CONNECT anchor key-rotation timestamp is invalid.")
+        return {"verified": True, **expected, "effective_sequence": sequence,
+                "issued_at": issued_at}
