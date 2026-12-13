@@ -26,6 +26,15 @@ GROUP_TERMS = {
 VISEMES = ("viseme_sil", "viseme_PP", "viseme_FF", "viseme_TH", "viseme_DD",
            "viseme_kk", "viseme_CH", "viseme_SS", "viseme_nn", "viseme_RR",
            "viseme_aa", "viseme_E", "viseme_I", "viseme_O", "viseme_U")
+EMOTION_TARGET_TERMS = {
+    "smile": ("smile", "mouth_smile", "lip_corner_up"),
+    "frown": ("frown", "mouth_frown", "brow_inner_up"),
+    "anger": ("anger", "angry", "brow_down"),
+    "sadness": ("sad", "sadness", "mouth_corner_down"),
+    "surprise": ("surprise", "surprised", "jaw_drop", "brow_outer_up"),
+    "fear": ("fear", "afraid"),
+    "disgust": ("disgust", "sneer", "nose_wrinkle"),
+}
 COMPONENTS = {
     5120: ("b", 1), 5121: ("B", 1), 5122: ("h", 2), 5123: ("H", 2),
     5125: ("I", 4), 5126: ("f", 4),
@@ -176,6 +185,23 @@ def measure_position_delta(gltf: dict[str, Any], binary: bytes, position_accesso
     }
 
 
+def expression_readiness(target_names: set[str]) -> dict[str, Any]:
+    """Report only explicitly named emotion controls; never infer them from anatomy targets."""
+    available = {
+        emotion: sorted(name for name in target_names
+                        if any(term in name.lower() for term in terms))
+        for emotion, terms in EMOTION_TARGET_TERMS.items()
+    }
+    available = {emotion: names for emotion, names in available.items() if names}
+    missing = sorted(set(EMOTION_TARGET_TERMS) - set(available))
+    return {
+        "available_emotions": available,
+        "missing_emotions": missing,
+        "ready_for_named_emotion_mapping": not missing,
+        "note": "Only semantically named targets are counted. Jaw/lip/cheek proportion controls are not treated as emotional expressions.",
+    }
+
+
 def inventory_character(character: str, path: Path, epsilon: float = 1e-8) -> dict[str, Any]:
     gltf, binary = parse_glb(path)
     meshes = gltf.get("meshes", [])
@@ -245,6 +271,7 @@ def inventory_character(character: str, path: Path, epsilon: float = 1e-8) -> di
         groups[group] = sorted(name for name, lower in lower_names.items()
                                if any(term in lower for term in terms))
     found_visemes = sorted(set(all_names).intersection(VISEMES))
+    emotion_readiness = expression_readiness(all_names)
     measurable = [row["measurement"] for row in deformation_rows if row["measurement"] is not None]
     nonzero = [row for row in deformation_rows
                if row["measurement"] and row["measurement"]["has_nonzero_deformation"]]
@@ -269,6 +296,7 @@ def inventory_character(character: str, path: Path, epsilon: float = 1e-8) -> di
         "morph_targets_by_mesh": mesh_rows,
         "morph_deformation_measurements": deformation_rows,
         "facial_morph_candidates_by_group": groups,
+        "facial_expression_readiness": emotion_readiness,
         "speech_visemes_found": found_visemes,
         "speech_visemes_missing": sorted(set(VISEMES) - set(found_visemes)),
         "complete_15_viseme_set": len(found_visemes) == len(VISEMES),
@@ -306,7 +334,9 @@ def main() -> None:
                   f"- Nonzero POSITION deformations: {report['nonzero_deformation_instance_count']}",
                   f"- Zero POSITION deformations: {report['zero_deformation_instance_count']}",
                   f"- Unmeasured targets: {report['unmeasured_target_instance_count']}",
-                  f"- Speech visemes found by name: {len(report['speech_visemes_found'])}/15", ""]
+                  f"- Speech visemes found by name: {len(report['speech_visemes_found'])}/15",
+                  f"- Named emotion controls: {len(report['facial_expression_readiness']['available_emotions'])}/7",
+                  f"- Missing named emotions: {', '.join(report['facial_expression_readiness']['missing_emotions']) or 'none'}", ""]
         for row in report["morph_deformation_measurements"]:
             measure = row["measurement"]
             if measure is None:
