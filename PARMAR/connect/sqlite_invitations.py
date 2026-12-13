@@ -5017,6 +5017,78 @@ class SQLiteInvitationRegistry(InvitationRegistry):
         return resolved, grants
 
     @classmethod
+    def create_consent_recovery_authority_delegation_evidence_export(cls, *, delegations, revocations=None, package_key_id, package_key):
+        """Create a detached, key-material-free delegation evidence package."""
+        if not isinstance(delegations, list) or len(delegations) > 256 or not isinstance(revocations or [], list) or len(revocations or []) > 256:
+            raise ValueError("CONNECT delegation evidence export exceeds its record bounds.")
+        if not isinstance(package_key, bytes) or len(package_key) < 32:
+            raise ValueError("CONNECT delegation evidence export key must contain at least 32 bytes.")
+        clean_delegations, clean_revocations = [], []
+        for item in delegations:
+            if not isinstance(item, dict) or set(item) != {"certificate", "issuer_key", "delegate_key"}: raise ValueError("CONNECT delegation evidence input is invalid.")
+            cls._canonical_consent_recovery_authority_delegation_payload(item["certificate"])
+            clean_delegations.append(item["certificate"])
+        for item in revocations or []:
+            if not isinstance(item, dict) or set(item) != {"certificate", "issuer_key"}: raise ValueError("CONNECT delegation revocation evidence input is invalid.")
+            cls._canonical_consent_recovery_authority_delegation_revocation_payload(item["certificate"])
+            clean_revocations.append(item["certificate"])
+        payload = {"format": "parmar-connect-authority-delegation-evidence-v1",
+                   "delegations": clean_delegations, "revocations": clean_revocations}
+        canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False).encode("ascii")
+        if len(canonical) > 2 * 1024 * 1024: raise ValueError("CONNECT delegation evidence export exceeds its byte limit.")
+        return {**payload, "package_key_id": cls._backup_key_id(package_key_id),
+                "package_sha256": hashlib.sha256(canonical).hexdigest(),
+                "package_signature": hmac.new(package_key, canonical, hashlib.sha256).hexdigest()}
+
+    @classmethod
+    def verify_consent_recovery_authority_delegation_evidence_export(cls, package, *, trusted_roots, authority_keys, package_key, expected_package_key_id):
+        required = {"format", "delegations", "revocations", "package_key_id", "package_sha256", "package_signature"}
+        if not isinstance(package, dict) or set(package) != required or package["format"] != "parmar-connect-authority-delegation-evidence-v1":
+            raise ValueError("CONNECT delegation evidence package shape or format is invalid.")
+        if package["package_key_id"] != cls._backup_key_id(expected_package_key_id): raise ValueError("CONNECT delegation evidence package key ID mismatch.")
+        payload = {key: package[key] for key in ("format", "delegations", "revocations")}
+        canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False).encode("ascii")
+        if len(canonical) > 2 * 1024 * 1024: raise ValueError("CONNECT delegation evidence package exceeds its byte limit.")
+        if not isinstance(package_key, bytes) or len(package_key) < 32: raise ValueError("CONNECT delegation evidence package key is invalid.")
+        if not isinstance(package["package_sha256"], str) or not hmac.compare_digest(package["package_sha256"], hashlib.sha256(canonical).hexdigest()): raise ValueError("CONNECT delegation evidence package digest mismatch.")
+        if not isinstance(package["package_signature"], str) or not hmac.compare_digest(package["package_signature"], hmac.new(package_key, canonical, hashlib.sha256).hexdigest()): raise ValueError("CONNECT delegation evidence package signature failed.")
+        if not isinstance(package["delegations"], list) or len(package["delegations"]) > 256 or not isinstance(package["revocations"], list) or len(package["revocations"]) > 256: raise ValueError("CONNECT delegation evidence record bounds are invalid.")
+        roots = {cls._backup_key_id(k): v for k, v in trusted_roots.items()} if isinstance(trusted_roots, dict) else None
+        keys = authority_keys if isinstance(authority_keys, dict) else None
+        if roots is None or keys is None: raise ValueError("CONNECT delegation evidence trust mappings are invalid.")
+        entries, resolved = [], dict(roots)
+        for cert in package["delegations"]:
+            cls._canonical_consent_recovery_authority_delegation_payload(cert)
+            issuer_id = cls._backup_key_id(cert["issuer_authority_id"]); delegate_key_id = cls._backup_key_id(cert["delegate_key_id"])
+            issuer_key = resolved.get(issuer_id) or keys.get(cls._backup_key_id(cert["issuer_key_id"]))
+            delegate_key = keys.get(delegate_key_id)
+            if not isinstance(issuer_key, bytes) or not isinstance(delegate_key, bytes): raise ValueError("CONNECT delegation evidence is missing caller-held issuer or delegate keys.")
+            entries.append({"certificate": cert, "issuer_key": issuer_key, "delegate_key": delegate_key})
+            resolved[cls._backup_key_id(cert["delegate_authority_id"])] = delegate_key
+        revoke_entries = []
+        for cert in package["revocations"]:
+            cls._canonical_consent_recovery_authority_delegation_revocation_payload(cert)
+            issuer_id = cls._backup_key_id(cert["issuer_authority_id"]); issuer_key_id = cls._backup_key_id(cert["issuer_key_id"])
+            issuer_key = resolved.get(issuer_id) or keys.get(issuer_key_id)
+            if not isinstance(issuer_key, bytes): raise ValueError("CONNECT delegation revocation evidence is missing its issuer key.")
+            revoke_entries.append({"certificate": cert, "issuer_key": issuer_key})
+        verified_keys, grants = cls._verified_consent_recovery_authority_delegations(roots, entries, revoke_entries)
+        return {"valid": True, "delegation_count": len(entries), "revocation_count": len(revoke_entries),
+                "authority_ids": sorted(grants), "active_authority_ids": sorted(k for k,v in grants.items() if v.get("revoked_at") is None),
+                "revoked_authority_ids": sorted(k for k,v in grants.items() if v.get("revoked_at") is not None),
+                "package_sha256": package["package_sha256"]}
+
+    @classmethod
+    def verify_consent_recovery_authority_delegation_evidence_progression(cls, trusted_package, candidate_package, *, trusted_roots, authority_keys, package_key, expected_package_key_id):
+        trusted = cls.verify_consent_recovery_authority_delegation_evidence_export(trusted_package, trusted_roots=trusted_roots, authority_keys=authority_keys, package_key=package_key, expected_package_key_id=expected_package_key_id)
+        candidate = cls.verify_consent_recovery_authority_delegation_evidence_export(candidate_package, trusted_roots=trusted_roots, authority_keys=authority_keys, package_key=package_key, expected_package_key_id=expected_package_key_id)
+        for field in ("delegations", "revocations"):
+            old, new = trusted_package[field], candidate_package[field]
+            if len(new) < len(old) or new[:len(old)] != old: raise ValueError("CONNECT delegation evidence progression rollback or fork detected.")
+        return {"valid": True, "trusted_sha256": trusted["package_sha256"], "candidate_sha256": candidate["package_sha256"],
+                "delegation_count": candidate["delegation_count"], "revocation_count": candidate["revocation_count"]}
+
+    @classmethod
     def _verified_consent_recovery_authority_histories(
         cls, initial_keys, histories, independent_recovery_keys=None,
         independent_recovery_delegations=None, independent_recovery_delegation_revocations=None,
