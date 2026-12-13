@@ -1911,3 +1911,65 @@ def test_consent_delegation_checkpoint_registry_rejects_bad_signature_and_limit(
             expected_checkpoint_key_id="registry-bad-anchor-v1")
     with pytest.raises(ValueError,match="limit"):
         registry.list_retained_consent_recovery_authority_delegation_checkpoints(limit=0)
+
+
+def test_consent_delegation_checkpoint_verification_history_and_signed_checkpoint(tmp_path):
+    root, delegate, package_key, checkpoint_key, history_key = b"k"*32,b"l"*32,b"m"*32,b"n"*32,b"o"*32
+    cert=SQLiteInvitationRegistry.create_consent_recovery_authority_delegation(
+        issuer_authority_id="root-verification-history",issuer_key_id="root-verification-history-v1",
+        delegate_authority_id="delegate-verification-history",delegate_key_id="delegate-verification-history-v1",
+        authority_ids=["authority-verification-history"],min_sequence=1,max_sequence=24,
+        can_delegate=False,issued_at="2026-12-13T06:00:00+00:00",issuer_key=root,delegate_key=delegate)
+    package=SQLiteInvitationRegistry.create_consent_recovery_authority_delegation_evidence_export(
+        delegations=[{"certificate":cert,"issuer_key":root,"delegate_key":delegate}],
+        package_key_id="verification-history-package-v1",package_key=package_key)
+    common=dict(trusted_roots={"root-verification-history":root},
+        authority_keys={"root-verification-history-v1":root,"delegate-verification-history-v1":delegate},
+        package_key=package_key,expected_package_key_id="verification-history-package-v1",
+        checkpoint_key=checkpoint_key,expected_checkpoint_key_id="verification-history-anchor-v1")
+    checkpoint=SQLiteInvitationRegistry.create_consent_recovery_authority_delegation_checkpoint(
+        package,**{k:v for k,v in common.items() if k not in ("checkpoint_key","expected_checkpoint_key_id")},
+        checkpoint_key_id="verification-history-anchor-v1",checkpoint_key=checkpoint_key)
+    registry=SQLiteInvitationRegistry(str(tmp_path/"verification-history.db"))
+    registry.retain_consent_recovery_authority_delegation_checkpoint(package,checkpoint,**common)
+    event=registry.verify_and_record_consent_recovery_authority_delegation_checkpoint(
+        package,checkpoint,**common,verifier_key_id="independent-reviewer-v1")
+    assert event["verified"] is True
+    history=registry.verify_consent_recovery_authority_delegation_checkpoint_verification_history()
+    assert history["valid"] is True and history["verification_count"]==1
+    listed=registry.list_consent_recovery_authority_delegation_checkpoint_verifications(
+        checkpoint_sha256=checkpoint["checkpoint_sha256"])
+    assert len(listed)==1 and listed[0]["verifier_key_id"]=="independent-reviewer-v1"
+    unsigned=registry.create_consent_recovery_authority_delegation_verification_checkpoint()
+    signed=registry.sign_consent_recovery_authority_delegation_verification_checkpoint(
+        unsigned,key=history_key,key_id="verification-history-signing-v1")
+    verified=registry.verify_signed_consent_recovery_authority_delegation_verification_checkpoint(
+        signed,key=history_key,expected_key_id="verification-history-signing-v1")
+    assert verified["verification_count"]==1
+
+
+def test_consent_delegation_verification_history_records_only_success(tmp_path):
+    root, delegate, package_key, checkpoint_key = b"p"*32,b"q"*32,b"r"*32,b"s"*32
+    cert=SQLiteInvitationRegistry.create_consent_recovery_authority_delegation(
+        issuer_authority_id="root-verification-fail",issuer_key_id="root-verification-fail-v1",
+        delegate_authority_id="delegate-verification-fail",delegate_key_id="delegate-verification-fail-v1",
+        authority_ids=["authority-verification-fail"],min_sequence=1,max_sequence=24,
+        can_delegate=False,issued_at="2026-12-13T06:01:00+00:00",issuer_key=root,delegate_key=delegate)
+    package=SQLiteInvitationRegistry.create_consent_recovery_authority_delegation_evidence_export(
+        delegations=[{"certificate":cert,"issuer_key":root,"delegate_key":delegate}],
+        package_key_id="verification-fail-package-v1",package_key=package_key)
+    common=dict(trusted_roots={"root-verification-fail":root},
+        authority_keys={"root-verification-fail-v1":root,"delegate-verification-fail-v1":delegate},
+        package_key=package_key,expected_package_key_id="verification-fail-package-v1",
+        checkpoint_key=checkpoint_key,expected_checkpoint_key_id="verification-fail-anchor-v1")
+    checkpoint=SQLiteInvitationRegistry.create_consent_recovery_authority_delegation_checkpoint(
+        package,**{k:v for k,v in common.items() if k not in ("checkpoint_key","expected_checkpoint_key_id")},
+        checkpoint_key_id="verification-fail-anchor-v1",checkpoint_key=checkpoint_key)
+    registry=SQLiteInvitationRegistry(str(tmp_path/"verification-fail.db"))
+    registry.retain_consent_recovery_authority_delegation_checkpoint(package,checkpoint,**common)
+    forged=dict(checkpoint); forged["signature"]="0"*64
+    with pytest.raises(ValueError,match="signature verification failed"):
+        registry.verify_and_record_consent_recovery_authority_delegation_checkpoint(
+            package,forged,**common,verifier_key_id="reviewer-v1")
+    history=registry.verify_consent_recovery_authority_delegation_checkpoint_verification_history()
+    assert history["verification_count"]==0 and history["valid"] is True
