@@ -745,3 +745,13 @@ Extended independent-anchor receipt retention to preserve the exact signed regis
 Portable exports now include both the independently signed anchor receipt and its original signed checkpoint envelope. Detached verification requires caller-supplied anchor-key and checkpoint-key mappings, verifies both HMAC signatures, and checks that the signed checkpoint digest, registry head, and export count exactly match the anchor receipt. The progression verifier applies the same explicit trust mappings to both snapshots before checking the exact trusted event prefix. Regression coverage includes missing checkpoint keys, forged checkpoint signatures, and validly signed but mismatched checkpoint/receipt bindings.
 
 All key bytes remain caller-held and are neither stored nor exported. HMAC remains shared-secret authentication, not asymmetric non-repudiation or proof of real-world identity. This remains an offline evidence format: no external network, anchor service, worker, import, restore, listener, or runtime activation is introduced. Runtime NO-GO and human approval boundaries remain unchanged.
+
+
+
+### CONNECT-135 — Independent anchor checkpoint trust continuity
+
+Independent-anchor receipt processing now tracks each anchor key ID's last attested registry checkpoint. A later receipt must advance the anchor sequence and must not roll the checkpoint export count backward. At an unchanged export count, the checkpoint head and digest must remain identical; at a higher export count, both must advance to a different head and digest. This rejects same-position signed forks as well as checkpoint rollback, even if the conflicting checkpoint and receipt each carry valid HMAC signatures.
+
+The same per-anchor continuity rules are enforced at receipt admission, retained local history verification, and detached portable-export verification. The checks are scoped per anchor key ID, so independent anchors retain independent histories. The implementation does not require sequence numbers to begin at one or be gapless, preserving compatibility with anchors whose first retained receipt starts after earlier out-of-band history. Regression coverage creates a validly signed conflicting checkpoint at the same registry position and confirms that it cannot be appended.
+
+This is a consistency check over caller-trusted HMAC keys, not an independent proof of anchor operator identity or a replacement for external key custody. No network, external anchor service, automatic key rotation, import, restore, or runtime activation is introduced. Runtime NO-GO and human approval boundaries remain unchanged.
