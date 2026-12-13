@@ -6750,7 +6750,7 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                     if item["decision"].get("decision_id") == safe_id]
         if len(selected) != 1:
             raise ValueError("CONNECT retention-aware replay requires exactly one signed decision record.")
-        known_decisions = {item["decision"]["get"]("decision_id") for item in decision_records}
+        known_decisions = {item["decision"].get("decision_id") for item in decision_records}
         retention_history = self.verify_consent_recovery_authority_delegation_verification_anchor_trust_decision_retention_history_export(
             retention_history_export, actor_keys=retention_actor_keys,
             package_key=retention_package_key,
