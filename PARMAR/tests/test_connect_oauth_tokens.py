@@ -2449,3 +2449,58 @@ def test_connect_139_anchor_receipts_obey_rotation_and_revocation_cutovers(tmp_p
     with pytest.raises(ValueError, match="predates the revoked key"):
         SQLiteInvitationRegistry.verify_consent_recovery_authority_delegation_verification_anchor_receipt_export_with_trust_history(
             exported, revocations=[premature_revocation], **trust)
+
+
+def test_connect_140_signed_trust_decisions_retain_allow_and_deny_outcomes(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "connect-140.db")
+    anchor_key = b"connect-140-anchor-key-material-00000001"
+    checkpoint_key = b"connect-140-checkpoint-key-material-0001"
+    package_key = b"connect-140-package-key-material-0000001"
+    decision_key = b"connect-140-decision-signing-key-0000001"
+    checkpoint = registry.create_consent_recovery_authority_delegation_verification_export_registry_checkpoint()
+    signed_checkpoint = registry.sign_consent_recovery_authority_delegation_verification_export_registry_checkpoint(
+        checkpoint, key=checkpoint_key, key_id="connect-140-checkpoint")
+    receipt = registry.sign_consent_recovery_authority_delegation_verification_anchor_receipt(
+        receipt_id="connect-140-receipt", nonce="connect-140-nonce",
+        anchor_key_id="connect-140-anchor", anchor_sequence=1,
+        checkpoint_envelope=signed_checkpoint, issued_at="2026-12-14T02:00:00+00:00",
+        anchor_key=anchor_key)
+    registry.record_consent_recovery_authority_delegation_verification_anchor_receipt(
+        receipt, anchor_key=anchor_key, expected_anchor_key_id="connect-140-anchor",
+        checkpoint_envelope=signed_checkpoint, checkpoint_key=checkpoint_key,
+        expected_checkpoint_key_id="connect-140-checkpoint")
+    export = registry.export_consent_recovery_authority_delegation_verification_anchor_receipts(
+        anchor_keys={"connect-140-anchor": anchor_key},
+        package_key=package_key, package_key_id="connect-140-package")
+    common = {
+        "export": export, "trusted_initial_key_id": "connect-140-anchor",
+        "anchor_keys": {"connect-140-anchor": anchor_key}, "rotations": [],
+        "recovery_authority_keys": {}, "checkpoint_keys": {"connect-140-checkpoint": checkpoint_key},
+        "package_key": package_key, "expected_package_key_id": "connect-140-package",
+        "policy_id": "anchor-trust-policy-v1", "decision_key_id": "offline-decision-authority",
+        "decision_key": decision_key,
+    }
+    allowed = registry.evaluate_and_retain_consent_recovery_authority_delegation_verification_anchor_trust_decision(
+        **common, revocations=[], decision_id="decision-allow-1", decision_sequence=1,
+        issued_at="2026-12-14T02:01:00+00:00")
+    assert allowed["retained"] is True
+    assert allowed["decision"]["outcome"] == "allow"
+    assert SQLiteInvitationRegistry.verify_consent_recovery_authority_delegation_verification_anchor_trust_decision(
+        allowed["decision"], decision_key=decision_key,
+        expected_decision_key_id="offline-decision-authority")["verified"] is True
+
+    denied = registry.evaluate_and_retain_consent_recovery_authority_delegation_verification_anchor_trust_decision(
+        **common, revocations=[{"malformed": True}], decision_id="decision-deny-2",
+        decision_sequence=2, issued_at="2026-12-14T02:02:00+00:00")
+    assert denied["decision"]["outcome"] == "deny"
+    assert denied["decision"]["reason_code"] == "trust_evidence_verification_failed"
+    history = registry.verify_consent_recovery_authority_delegation_verification_anchor_trust_decision_history(
+        decision_keys={"offline-decision-authority": decision_key})
+    assert history["verified"] is True and history["decision_count"] == 2
+
+    with registry._connect() as db:
+        db.execute("UPDATE connect_anchor_trust_decision_records SET decision_sequence=9 WHERE decision_id=?",
+                   ("decision-allow-1",))
+    with pytest.raises(ValueError, match="sequence or chain mismatch"):
+        registry.verify_consent_recovery_authority_delegation_verification_anchor_trust_decision_history(
+            decision_keys={"offline-decision-authority": decision_key})
