@@ -2235,3 +2235,190 @@ def test_validation_anchor_revocation_rejects_untrusted_recovery_authority(tmp_p
             checkpoint_keys={}, package_key=b"package-export-key-material-32-bytes",
             expected_package_key_id="receipt-export-v1",
         )
+
+
+def _build_recovery_history_package(tmp_path, *, include_pre_cutover=True, post_key_id="anchor-key-v2", post_key=None):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    checkpoint = registry.sign_recovery_delivery_validation_checkpoint(
+        registry.create_recovery_delivery_validation_checkpoint(),
+        key=b"c" * 32, key_id="validation-checkpoint-v1"
+    )
+    old_key = b"o" * 32
+    replacement_key = post_key or b"r" * 32
+    if include_pre_cutover:
+        before = _make_validation_anchor_receipt(
+            registry, checkpoint, sequence=1, receipt_id="recovery-before",
+            nonce="recovery-before-nonce", key_id="anchor-key-v1", key=old_key,
+        )
+        registry.record_recovery_delivery_validation_anchor_receipt(
+            before, receipt_key=old_key, expected_anchor_key_id="anchor-key-v1",
+            checkpoint_envelope=checkpoint, checkpoint_key=b"c" * 32,
+            expected_checkpoint_key_id="validation-checkpoint-v1",
+        )
+    after = _make_validation_anchor_receipt(
+        registry, checkpoint, sequence=2, receipt_id="recovery-after",
+        nonce="recovery-after-nonce", key_id=post_key_id, key=replacement_key,
+    )
+    registry.record_recovery_delivery_validation_anchor_receipt(
+        after, receipt_key=replacement_key, expected_anchor_key_id=post_key_id,
+        checkpoint_envelope=checkpoint, checkpoint_key=b"c" * 32,
+        expected_checkpoint_key_id="validation-checkpoint-v1",
+    )
+    package = registry.export_recovery_delivery_validation_anchor_receipts(
+        package_key=b"package-export-key-material-32-bytes",
+        package_key_id="receipt-export-v1",
+    )
+    authority_key = b"independent-recovery-authority-key-32"
+    revocation = SQLiteInvitationRegistry.create_recovery_delivery_anchor_key_revocation(
+        anchor_id="anchor-main", revoked_key_id="anchor-key-v1",
+        effective_sequence=2, issued_at="2026-12-13T00:00:00+00:00",
+        reason_code="compromised", authority_key_id="recovery-authority-v1",
+        recovery_authority_key=authority_key,
+    )
+    recovery = SQLiteInvitationRegistry.create_recovery_delivery_anchor_key_recovery(
+        anchor_id="anchor-main", revoked_key_id="anchor-key-v1",
+        replacement_key_id="anchor-key-v2", effective_sequence=2,
+        issued_at="2026-12-13T00:01:00+00:00", reason_code="compromised",
+        authority_key_id="recovery-authority-v1",
+        recovery_authority_key=authority_key, replacement_key=replacement_key,
+    )
+    args = dict(
+        anchor_id="anchor-main", initial_key_id="anchor-key-v1", initial_key=old_key,
+        rotations=[], revocations=[{"certificate": revocation, "authority_key": authority_key}],
+        recoveries=[{"certificate": recovery, "authority_key": authority_key,
+                     "replacement_key": replacement_key}],
+        recovery_authority_keys={"recovery-authority-v1": authority_key},
+        checkpoint_keys={"validation-checkpoint-v1": b"c" * 32},
+        package_key=b"package-export-key-material-32-bytes",
+        expected_package_key_id="receipt-export-v1",
+    )
+    return registry, package, args, revocation, recovery, authority_key, old_key, replacement_key
+
+
+def test_anchor_recovery_authorizes_replacement_and_preserves_pre_cutover_receipts(tmp_path):
+    _, package, args, _, _, _, _, _ = _build_recovery_history_package(tmp_path)
+    result = SQLiteInvitationRegistry.verify_recovery_delivery_validation_anchor_receipt_export_with_recovery_history(
+        package, **args
+    )
+    assert result["verified"] is True
+    assert result["receipt_count"] == 2
+    assert result["verified_recovery_count"] == 1
+    assert result["recovered_key_ids"] == ["anchor-key-v2"]
+    assert result["verified_key_ids"] == ["anchor-key-v1", "anchor-key-v2"]
+
+
+def test_anchor_recovery_rejects_revoked_key_after_cutover(tmp_path):
+    _, package, args, _, _, _, old_key, _ = _build_recovery_history_package(tmp_path, include_pre_cutover=False)
+    package["receipts"][0]["receipt"]["anchor_key_id"] = "anchor-key-v1"
+    package["receipts"][0]["receipt"]["signature"] = hmac.new(
+        old_key,
+        SQLiteInvitationRegistry._canonical_recovery_delivery_validation_anchor_receipt_payload(
+            {**package["receipts"][0]["receipt"], "signature": ""}
+        ),
+        hashlib.sha256,
+    ).hexdigest()
+    with pytest.raises(ValueError, match="recovery cutover"):
+        SQLiteInvitationRegistry.verify_recovery_delivery_validation_anchor_receipt_export_with_recovery_history(
+            package, **args
+        )
+
+
+def test_anchor_recovery_rejects_replacement_key_before_cutover(tmp_path):
+    _, package, args, _, _, _, _, replacement_key = _build_recovery_history_package(tmp_path, include_pre_cutover=False)
+    receipt = package["receipts"][0]["receipt"]
+    receipt["anchor_sequence"] = 1
+    receipt["signature"] = hmac.new(
+        replacement_key,
+        SQLiteInvitationRegistry._canonical_recovery_delivery_validation_anchor_receipt_payload(
+            {**receipt, "signature": ""}
+        ),
+        hashlib.sha256,
+    ).hexdigest()
+    with pytest.raises(ValueError, match="recovery cutover"):
+        SQLiteInvitationRegistry.verify_recovery_delivery_validation_anchor_receipt_export_with_recovery_history(
+            package, **args
+        )
+
+
+def test_anchor_recovery_rejects_untrusted_authority_and_wrong_replacement_proof(tmp_path):
+    _, package, args, _, recovery, _, _, _ = _build_recovery_history_package(tmp_path, include_pre_cutover=False)
+    untrusted = dict(args)
+    untrusted["recovery_authority_keys"] = {}
+    with pytest.raises(ValueError, match="not independently trusted"):
+        SQLiteInvitationRegistry.verify_recovery_delivery_validation_anchor_receipt_export_with_recovery_history(
+            package, **untrusted
+        )
+    bad = dict(args)
+    bad["recoveries"] = [{
+        **args["recoveries"][0],
+        "certificate": {**recovery, "replacement_signature": "0" * 64},
+    }]
+    with pytest.raises(ValueError, match="proof-of-possession"):
+        SQLiteInvitationRegistry.verify_recovery_delivery_validation_anchor_receipt_export_with_recovery_history(
+            package, **bad
+        )
+
+
+def test_anchor_recovery_rejects_identity_mismatch_and_revocation_cutover_conflict(tmp_path):
+    _, package, args, revocation, recovery, authority_key, _, _ = _build_recovery_history_package(
+        tmp_path, include_pre_cutover=False
+    )
+    wrong_anchor = dict(args)
+    wrong_anchor["recoveries"] = [{
+        **args["recoveries"][0],
+        "certificate": {**recovery, "anchor_id": "other-anchor"},
+    }]
+    with pytest.raises(ValueError, match="identity mismatch"):
+        SQLiteInvitationRegistry.verify_recovery_delivery_validation_anchor_receipt_export_with_recovery_history(
+            package, **wrong_anchor
+        )
+    wrong_cutover = dict(args)
+    wrong_cutover["revocations"] = [{
+        "certificate": SQLiteInvitationRegistry.create_recovery_delivery_anchor_key_revocation(
+            anchor_id="anchor-main", revoked_key_id="anchor-key-v1",
+            effective_sequence=3, issued_at="2026-12-13T00:00:00+00:00",
+            reason_code="compromised", authority_key_id="recovery-authority-v1",
+            recovery_authority_key=authority_key,
+        ),
+        "authority_key": authority_key,
+    }]
+    with pytest.raises(ValueError, match="cutover certificates conflict"):
+        SQLiteInvitationRegistry.verify_recovery_delivery_validation_anchor_receipt_export_with_recovery_history(
+            package, **wrong_cutover
+        )
+
+
+def test_anchor_recovery_rejects_duplicate_replay_and_missing_replacement_authorization(tmp_path):
+    _, package, args, _, _, _, _, _ = _build_recovery_history_package(tmp_path, include_pre_cutover=False)
+    duplicate = dict(args)
+    duplicate["recoveries"] = args["recoveries"] * 2
+    with pytest.raises(ValueError, match="duplicate or replayed recovery"):
+        SQLiteInvitationRegistry.verify_recovery_delivery_validation_anchor_receipt_export_with_recovery_history(
+            package, **duplicate
+        )
+    missing = dict(args)
+    missing["recoveries"] = []
+    with pytest.raises(ValueError, match="exactly one replacement authorization"):
+        SQLiteInvitationRegistry.verify_recovery_delivery_validation_anchor_receipt_export_with_recovery_history(
+            package, **missing
+        )
+
+
+def test_anchor_recovery_progression_uses_same_recovery_history(tmp_path):
+    registry, candidate, args, _, _, _, _, _ = _build_recovery_history_package(tmp_path, include_pre_cutover=False)
+    trusted = dict(candidate)
+    trusted["receipts"] = []
+    payload = {"format": trusted["format"], "receipts": []}
+    canonical = json.dumps(
+        payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False
+    ).encode("ascii")
+    trusted["package_sha256"] = hashlib.sha256(canonical).hexdigest()
+    trusted["package_signature"] = hmac.new(
+        args["package_key"], canonical, hashlib.sha256
+    ).hexdigest()
+    result = SQLiteInvitationRegistry.verify_recovery_delivery_validation_anchor_receipt_export_progression_with_recovery_history(
+        trusted, candidate, **args
+    )
+    assert result["verified"] is True
+    assert result["advanced"] is True
+    assert result["verified_recovery_count"] == 1
