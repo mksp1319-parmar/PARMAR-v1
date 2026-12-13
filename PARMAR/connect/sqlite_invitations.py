@@ -5060,17 +5060,22 @@ class SQLiteInvitationRegistry(InvitationRegistry):
         for cert in package["delegations"]:
             cls._canonical_consent_recovery_authority_delegation_payload(cert)
             issuer_id = cls._backup_key_id(cert["issuer_authority_id"]); delegate_key_id = cls._backup_key_id(cert["delegate_key_id"])
-            issuer_key = resolved.get(issuer_id) or keys.get(cls._backup_key_id(cert["issuer_key_id"]))
+            issuer_key = resolved.get(issuer_id)
+            keyed_issuer = keys.get(cls._backup_key_id(cert["issuer_key_id"]))
             delegate_key = keys.get(delegate_key_id)
-            if not isinstance(issuer_key, bytes) or not isinstance(delegate_key, bytes): raise ValueError("CONNECT delegation evidence is missing caller-held issuer or delegate keys.")
+            if (not isinstance(issuer_key, bytes) or not isinstance(keyed_issuer, bytes)
+                or not hmac.compare_digest(issuer_key, keyed_issuer) or not isinstance(delegate_key, bytes)):
+                raise ValueError("CONNECT delegation evidence is missing or mismatches caller-held issuer or delegate keys.")
             entries.append({"certificate": cert, "issuer_key": issuer_key, "delegate_key": delegate_key})
             resolved[cls._backup_key_id(cert["delegate_authority_id"])] = delegate_key
         revoke_entries = []
         for cert in package["revocations"]:
             cls._canonical_consent_recovery_authority_delegation_revocation_payload(cert)
             issuer_id = cls._backup_key_id(cert["issuer_authority_id"]); issuer_key_id = cls._backup_key_id(cert["issuer_key_id"])
-            issuer_key = resolved.get(issuer_id) or keys.get(issuer_key_id)
-            if not isinstance(issuer_key, bytes): raise ValueError("CONNECT delegation revocation evidence is missing its issuer key.")
+            issuer_key = resolved.get(issuer_id)
+            keyed_issuer = keys.get(issuer_key_id)
+            if not isinstance(issuer_key, bytes) or not isinstance(keyed_issuer, bytes) or not hmac.compare_digest(issuer_key, keyed_issuer):
+                raise ValueError("CONNECT delegation revocation evidence is missing or mismatches its issuer key.")
             revoke_entries.append({"certificate": cert, "issuer_key": issuer_key})
         verified_keys, grants = cls._verified_consent_recovery_authority_delegations(roots, entries, revoke_entries)
         return {"valid": True, "delegation_count": len(entries), "revocation_count": len(revoke_entries),
