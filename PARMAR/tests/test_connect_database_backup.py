@@ -1516,3 +1516,49 @@ def test_recovery_delivery_validation_report_rejects_signature_tampering(tmp_pat
         SQLiteInvitationRegistry.verify_recovery_delivery_validation_report(
             report, key=b"h" * 32, expected_key_id="handoff-key-v1",
         )
+
+
+
+def test_recovery_delivery_validation_report_retention_and_checkpoint_progression(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    trusted = registry.create_recovery_delivery_validation_checkpoint()
+    trusted_signed = registry.sign_recovery_delivery_validation_checkpoint(
+        trusted, key=b"c" * 32, key_id="validation-anchor-v1",
+    )
+    evidence_anchor = registry.sign_recovery_export_delivery_checkpoint(b"a" * 32, "delivery-anchor-v1")
+    bundle = registry.create_recovery_delivery_evidence_bundle(
+        trusted_checkpoint=evidence_anchor, trusted_key=b"a" * 32, trusted_key_id="delivery-anchor-v1",
+        handoff_key=b"h" * 32, handoff_key_id="handoff-key-v1",
+    )
+    report = registry.create_recovery_delivery_validation_report(
+        bundle, trusted_key=b"a" * 32, trusted_key_id="delivery-anchor-v1",
+        handoff_key=b"h" * 32, handoff_key_id="handoff-key-v1",
+    )
+    retained = registry.retain_recovery_delivery_validation_report(
+        report, key=b"h" * 32, expected_key_id="handoff-key-v1",
+    )
+    assert retained["retained"] is True
+    assert registry.retain_recovery_delivery_validation_report(
+        report, key=b"h" * 32, expected_key_id="handoff-key-v1",
+    )["idempotent"] is True
+    candidate = registry.create_recovery_delivery_validation_checkpoint()
+    candidate_signed = registry.sign_recovery_delivery_validation_checkpoint(
+        candidate, key=b"d" * 32, key_id="candidate-anchor-v1",
+    )
+    progression = registry.verify_recovery_delivery_validation_checkpoint_progression(
+        trusted_signed, trusted_key=b"c" * 32, trusted_key_id="validation-anchor-v1",
+        candidate_envelope=candidate_signed, candidate_key=b"d" * 32,
+        candidate_key_id="candidate-anchor-v1",
+    )
+    assert progression["advanced"] is True
+    assert len(registry.list_retained_recovery_delivery_validation_reports()) == 1
+
+
+def test_recovery_delivery_validation_retention_rejects_invalid_signature(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    report = {"format": "invalid"}
+    with pytest.raises(ValueError):
+        registry.retain_recovery_delivery_validation_report(
+            report, key=b"h" * 32, expected_key_id="handoff-key-v1",
+        )
+    assert registry.list_retained_recovery_delivery_validation_reports() == []
