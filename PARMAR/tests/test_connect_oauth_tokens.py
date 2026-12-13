@@ -1,6 +1,7 @@
 import base64
 import hashlib
 import hmac
+import json
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -2082,15 +2083,50 @@ def test_consent_delegation_verification_export_anchor_receipt_lifecycle(tmp_pat
         anchor_keys={"independent-anchor-132":anchor_key},
         package_key=b"anchor-export-package-key-material-32",
         package_key_id="anchor-export-package")
+    package_key=b"anchor-export-package-key-material-32"
+    checkpoint_keys={"registry-checkpoint-132":checkpoint_key}
     verified=SQLiteInvitationRegistry.verify_consent_recovery_authority_delegation_verification_anchor_receipt_export(
-        exported,anchor_keys={"independent-anchor-132":anchor_key},
-        package_key=b"anchor-export-package-key-material-32",
-        expected_package_key_id="anchor-export-package")
+        exported,anchor_keys={"independent-anchor-132":anchor_key},checkpoint_keys=checkpoint_keys,
+        package_key=package_key,expected_package_key_id="anchor-export-package")
     assert verified["receipt_count"]==1
     assert SQLiteInvitationRegistry.verify_consent_recovery_authority_delegation_verification_anchor_receipt_export_progression(
-        exported,exported,anchor_keys={"independent-anchor-132":anchor_key},
-        package_key=b"anchor-export-package-key-material-32",
-        expected_package_key_id="anchor-export-package")["verified"] is True
+        exported,exported,anchor_keys={"independent-anchor-132":anchor_key},checkpoint_keys=checkpoint_keys,
+        package_key=package_key,expected_package_key_id="anchor-export-package")["verified"] is True
+
+    with pytest.raises(ValueError,match="missing a caller-held checkpoint key"):
+        SQLiteInvitationRegistry.verify_consent_recovery_authority_delegation_verification_anchor_receipt_export(
+            exported,anchor_keys={"independent-anchor-132":anchor_key},checkpoint_keys={},
+            package_key=package_key,expected_package_key_id="anchor-export-package")
+
+    def resign_package(candidate):
+        canonical=json.dumps(candidate["payload"],sort_keys=True,separators=(",",":"),
+                             ensure_ascii=True,allow_nan=False).encode("ascii")
+        candidate["export_sha256"]=hashlib.sha256(canonical).hexdigest()
+        candidate["signature"]=hmac.new(package_key,canonical,hashlib.sha256).hexdigest()
+        return candidate
+
+    tampered=json.loads(json.dumps(exported))
+    tampered["payload"]["receipts"][0]["checkpoint_envelope"]["signature"]="0"*64
+    with pytest.raises(ValueError,match="signature or digest is invalid"):
+        SQLiteInvitationRegistry.verify_consent_recovery_authority_delegation_verification_anchor_receipt_export(
+            resign_package(tampered),anchor_keys={"independent-anchor-132":anchor_key},
+            checkpoint_keys=checkpoint_keys,package_key=package_key,
+            expected_package_key_id="anchor-export-package")
+
+    mismatched=json.loads(json.dumps(exported))
+    checkpoint=mismatched["payload"]["receipts"][0]["checkpoint_envelope"]["checkpoint"]
+    checkpoint["head_hash"]="f"*64
+    checkpoint_payload={k:checkpoint[k] for k in ("format","export_count","head_hash")}
+    checkpoint_canonical=json.dumps(checkpoint_payload,sort_keys=True,separators=(",",":"),
+                                    ensure_ascii=True,allow_nan=False).encode("ascii")
+    checkpoint["checkpoint_sha256"]=hashlib.sha256(checkpoint_canonical).hexdigest()
+    mismatched["payload"]["receipts"][0]["checkpoint_envelope"]=registry.sign_consent_recovery_authority_delegation_verification_export_registry_checkpoint(
+        checkpoint,key=checkpoint_key,key_id="registry-checkpoint-132")
+    with pytest.raises(ValueError,match="does not match its signed receipt"):
+        SQLiteInvitationRegistry.verify_consent_recovery_authority_delegation_verification_anchor_receipt_export(
+            resign_package(mismatched),anchor_keys={"independent-anchor-132":anchor_key},
+            checkpoint_keys=checkpoint_keys,package_key=package_key,
+            expected_package_key_id="anchor-export-package")
 
 def test_consent_delegation_verification_anchor_rejects_untrusted_checkpoint_binding(tmp_path):
     registry=SQLiteInvitationRegistry(str(tmp_path/"anchor-receipt-binding.db"))
