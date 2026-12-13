@@ -739,9 +739,6 @@ class SQLiteInvitationRegistry(InvitationRegistry):
             if row["client_id"] != client_id or row["redirect_uri"] != redirect_uri:
                 db.rollback()
                 raise AuthorizationCodeError("Authorization code client or redirect URI mismatch.")
-            if row["resource"] is None or row["resource"] != resource:
-                db.rollback()
-                raise AuthorizationCodeError("Authorization code protected-resource mismatch.")
             if not verify_pkce_s256(code_verifier, row["code_challenge"]):
                 db.rollback()
                 raise AuthorizationCodeError("Authorization code PKCE verification failed.")
@@ -796,6 +793,9 @@ class SQLiteInvitationRegistry(InvitationRegistry):
             if row["client_id"] != client_id or row["redirect_uri"] != redirect_uri:
                 db.rollback()
                 raise AuthorizationCodeError("Authorization code client or redirect URI mismatch.")
+            if row["resource"] is None or row["resource"] != resource:
+                db.rollback()
+                raise AuthorizationCodeError("Authorization code protected-resource mismatch.")
             if not verify_pkce_s256(code_verifier, row["code_challenge"]):
                 db.rollback()
                 raise AuthorizationCodeError("Authorization code PKCE verification failed.")
