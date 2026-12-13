@@ -2527,6 +2527,38 @@ def test_connect_140_signed_trust_decisions_retain_allow_and_deny_outcomes(tmp_p
         trusted_package, decision_keys={"offline-decision-authority": decision_key},
         package_key=package_key, expected_package_key_id="decision-history-package")
     assert verified_package["verified"] is True and verified_package["decision_count"] == 2
+    retention_key = b"connect-142-retention-authority-key-00001"
+    retention_keys = {"retention-authority": retention_key}
+    registry.record_consent_recovery_authority_delegation_verification_anchor_trust_decision_retention_event(
+        event_id="retention-set-1", decision_id="decision-allow-1", action="retain",
+        retention_until="2027-01-01T00:00:00+00:00", reason_code="standard_audit_retention",
+        actor_key_id="retention-authority", actor_sequence=1,
+        issued_at="2026-12-14T02:04:00+00:00", actor_key=retention_key)
+    registry.record_consent_recovery_authority_delegation_verification_anchor_trust_decision_retention_event(
+        event_id="retention-hold-1", decision_id="decision-allow-1", action="hold",
+        retention_until=None, reason_code="legal_review", actor_key_id="retention-authority",
+        actor_sequence=2, issued_at="2026-12-14T02:05:00+00:00", actor_key=retention_key)
+    held_status = registry.get_consent_recovery_authority_delegation_verification_anchor_trust_decision_retention_status(
+        "decision-allow-1", actor_keys=retention_keys, as_of="2028-01-01T00:00:00+00:00")
+    assert held_status["status"] == "legal_hold" and held_status["expiry_eligible"] is False
+    registry.record_consent_recovery_authority_delegation_verification_anchor_trust_decision_retention_event(
+        event_id="retention-release-1", decision_id="decision-allow-1", action="release",
+        retention_until=None, reason_code="review_completed", actor_key_id="retention-authority",
+        actor_sequence=3, issued_at="2028-01-02T00:00:00+00:00", actor_key=retention_key)
+    expired_status = registry.get_consent_recovery_authority_delegation_verification_anchor_trust_decision_retention_status(
+        "decision-allow-1", actor_keys=retention_keys, as_of="2028-01-03T00:00:00+00:00")
+    assert expired_status["expiry_eligible"] is True
+    assert expired_status["destructive_purge_performed"] is False
+    retention_events = registry.list_consent_recovery_authority_delegation_verification_anchor_trust_decision_retention_events(
+        actor_keys=retention_keys)
+    assert SQLiteInvitationRegistry.verify_consent_recovery_authority_delegation_verification_anchor_trust_decision_retention_history(
+        retention_events, actor_keys=retention_keys)["event_count"] == 3
+    tampered_retention = [dict(item) for item in retention_events]
+    tampered_retention[0] = {**tampered_retention[0], "event": {**tampered_retention[0]["event"], "reason_code": "tampered"}}
+    with pytest.raises(ValueError):
+        SQLiteInvitationRegistry.verify_consent_recovery_authority_delegation_verification_anchor_trust_decision_retention_history(
+            tampered_retention, actor_keys=retention_keys)
+
     third = registry.evaluate_and_retain_consent_recovery_authority_delegation_verification_anchor_trust_decision(
         **common, revocations=[], decision_id="decision-allow-3", decision_sequence=3,
         issued_at="2026-12-14T02:03:00+00:00")
