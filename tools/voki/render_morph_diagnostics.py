@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Render review-only, one-at-a-time GLB facial morph diagnostics in Blender."""
 from __future__ import annotations
-import argparse, json, re, sys
+import argparse, json, math, re, sys
 from array import array
 from pathlib import Path
 
@@ -46,7 +46,16 @@ def _render(bpy,scene,path):
     try:
         if not image.size[0] or not image.size[1]:
             raise RuntimeError(f"Blender render produced an empty image: {path}")
-        return array("f",image.pixels[:])
+        pixels = array("f", image.pixels[:])
+        expected_channels = image.size[0] * image.size[1] * 4
+        if len(pixels) != expected_channels:
+            raise RuntimeError(
+                f"Blender render returned {len(pixels)} pixel channels; "
+                f"expected {expected_channels} for {image.size[0]}x{image.size[1]} RGBA"
+            )
+        if not all(math.isfinite(value) for value in pixels):
+            raise RuntimeError(f"Blender render contains non-finite pixel values: {path}")
+        return pixels
     finally:
         bpy.data.images.remove(image)
 
