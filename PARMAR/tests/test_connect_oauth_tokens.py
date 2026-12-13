@@ -2498,9 +2498,66 @@ def test_connect_140_signed_trust_decisions_retain_allow_and_deny_outcomes(tmp_p
         decision_keys={"offline-decision-authority": decision_key})
     assert history["verified"] is True and history["decision_count"] == 2
 
+    replay_trust = {
+        "decision_keys": {"offline-decision-authority": decision_key},
+        "trusted_initial_key_id": "connect-140-anchor",
+        "anchor_keys": {"connect-140-anchor": anchor_key},
+        "recovery_authority_keys": {},
+        "checkpoint_keys": {"connect-140-checkpoint": checkpoint_key},
+        "package_key": package_key,
+    }
+    replayed = registry.replay_consent_recovery_authority_delegation_verification_anchor_trust_decision(
+        "decision-allow-1", **replay_trust)
+    assert replayed["verified"] is True and replayed["outcome"] == "allow"
+    replayed_deny = registry.replay_consent_recovery_authority_delegation_verification_anchor_trust_decision(
+        "decision-deny-2", **replay_trust)
+    assert replayed_deny["verified"] is True and replayed_deny["outcome"] == "deny"
+
     with registry._connect() as db:
         db.execute("UPDATE connect_anchor_trust_decision_records SET decision_sequence=9 WHERE decision_id=?",
                    ("decision-allow-1",))
     with pytest.raises(ValueError, match="sequence or chain mismatch"):
         registry.verify_consent_recovery_authority_delegation_verification_anchor_trust_decision_history(
             decision_keys={"offline-decision-authority": decision_key})
+
+
+def test_connect_141_decision_replay_rejects_altered_retained_evidence(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "connect-141-tamper.db")
+    anchor_key = b"connect-141-anchor-key-material-00000001"
+    checkpoint_key = b"connect-141-checkpoint-key-material-0001"
+    package_key = b"connect-141-package-key-material-0000001"
+    decision_key = b"connect-141-decision-signing-key-0000001"
+    checkpoint = registry.create_consent_recovery_authority_delegation_verification_export_registry_checkpoint()
+    signed_checkpoint = registry.sign_consent_recovery_authority_delegation_verification_export_registry_checkpoint(
+        checkpoint, key=checkpoint_key, key_id="connect-141-checkpoint")
+    receipt = registry.sign_consent_recovery_authority_delegation_verification_anchor_receipt(
+        receipt_id="connect-141-receipt", nonce="connect-141-nonce",
+        anchor_key_id="connect-141-anchor", anchor_sequence=1,
+        checkpoint_envelope=signed_checkpoint, issued_at="2026-12-14T03:00:00+00:00",
+        anchor_key=anchor_key)
+    registry.record_consent_recovery_authority_delegation_verification_anchor_receipt(
+        receipt, anchor_key=anchor_key, expected_anchor_key_id="connect-141-anchor",
+        checkpoint_envelope=signed_checkpoint, checkpoint_key=checkpoint_key,
+        expected_checkpoint_key_id="connect-141-checkpoint")
+    export = registry.export_consent_recovery_authority_delegation_verification_anchor_receipts(
+        anchor_keys={"connect-141-anchor": anchor_key},
+        package_key=package_key, package_key_id="connect-141-package")
+    registry.evaluate_and_retain_consent_recovery_authority_delegation_verification_anchor_trust_decision(
+        export, trusted_initial_key_id="connect-141-anchor",
+        anchor_keys={"connect-141-anchor": anchor_key}, rotations=[], revocations=[],
+        recovery_authority_keys={}, checkpoint_keys={"connect-141-checkpoint": checkpoint_key},
+        package_key=package_key, expected_package_key_id="connect-141-package",
+        decision_id="connect-141-decision", policy_id="anchor-policy-v1",
+        decision_key_id="connect-141-authority", decision_sequence=1,
+        issued_at="2026-12-14T03:01:00+00:00", decision_key=decision_key)
+    with registry._connect() as db:
+        db.execute("UPDATE connect_anchor_trust_decision_records SET evidence_json=? WHERE decision_id=?",
+                   ('{"format":"parmar-connect-anchor-trust-evidence-v1","export":{},"rotations":[],"revocations":[],"trusted_initial_key_id":"connect-141-anchor","expected_package_key_id":"connect-141-package"}',
+                    "connect-141-decision"))
+    with pytest.raises(ValueError, match="evidence digest mismatch"):
+        registry.replay_consent_recovery_authority_delegation_verification_anchor_trust_decision(
+            "connect-141-decision",
+            decision_keys={"connect-141-authority": decision_key},
+            trusted_initial_key_id="connect-141-anchor",
+            anchor_keys={"connect-141-anchor": anchor_key}, recovery_authority_keys={},
+            checkpoint_keys={"connect-141-checkpoint": checkpoint_key}, package_key=package_key)
