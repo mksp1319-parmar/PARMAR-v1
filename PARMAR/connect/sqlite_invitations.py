@@ -4940,11 +4940,16 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                 if not parent["can_delegate"] or issuer_key_id != parent["delegate_key_id"] or not isinstance(issuer_key, bytes) or not hmac.compare_digest(parent["key"], issuer_key): raise ValueError("CONNECT authority delegation exceeds parent delegation rights.")
                 depth = parent["depth"] + 1
             scope = cert["authority_ids"]
-            if not isinstance(scope, list) or not scope or len(scope) > 32 or scope != sorted(set(scope)): raise ValueError("CONNECT authority delegation scope is malformed.")
+            if not isinstance(scope, list) or not scope or len(scope) > 32 or any(not isinstance(v, str) for v in scope):
+                raise ValueError("CONNECT authority delegation scope is malformed.")
             scope = [cls._backup_key_id(v) for v in scope]
+            if scope != sorted(set(scope)):
+                raise ValueError("CONNECT authority delegation scope must be unique and sorted.")
             low, high = cert["min_sequence"], cert["max_sequence"]
-            if depth > 4 or (parent is not None and (not set(scope).issubset(parent["scope"]) or low < parent["min"] or high > parent["max"])): raise ValueError("CONNECT authority delegation exceeds depth, scope, or sequence bounds.")
-            if isinstance(low, bool) or not isinstance(low, int) or isinstance(high, bool) or not isinstance(high, int) or low < 1 or high < low or not isinstance(cert["can_delegate"], bool): raise ValueError("CONNECT authority delegation bounds or capability are invalid.")
+            if isinstance(low, bool) or not isinstance(low, int) or isinstance(high, bool) or not isinstance(high, int) or low < 1 or high < low or not isinstance(cert["can_delegate"], bool):
+                raise ValueError("CONNECT authority delegation bounds or capability are invalid.")
+            if depth > 4 or (parent is not None and (not set(scope).issubset(parent["scope"]) or low < parent["min"] or high > parent["max"])):
+                raise ValueError("CONNECT authority delegation exceeds depth, scope, or sequence bounds.")
             if not isinstance(delegate_key, bytes) or len(delegate_key) < 32 or not isinstance(cert["issued_at"], str) or not cert["issued_at"] or len(cert["issued_at"]) > 64: raise ValueError("CONNECT authority delegation key or timestamp is invalid.")
             if not hmac.compare_digest(str(cert["issuer_signature"]), hmac.new(issuer_key, canonical, hashlib.sha256).hexdigest()): raise ValueError("CONNECT authority delegation issuer signature failed.")
             if not hmac.compare_digest(str(cert["delegate_signature"]), hmac.new(delegate_key, canonical, hashlib.sha256).hexdigest()): raise ValueError("CONNECT authority delegation proof of possession failed.")
