@@ -4936,16 +4936,21 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                     recovery_id = cls._backup_key_id(cert.get("recovery_authority_id"))
                     recovery_key = item["recovery_authority_key"]
                     trusted = independent_recovery_keys.get(recovery_id)
-                    if not isinstance(trusted, bytes) or not isinstance(recovery_key, bytes) or not hmac.compare_digest(trusted, recovery_key):
+                    if recovery_id == safe_authority or not isinstance(trusted, bytes) or len(trusted) < 32 or not isinstance(recovery_key, bytes) or not hmac.compare_digest(trusted, recovery_key):
                         raise ValueError("CONNECT authority revocation signer is not independently trusted.")
                     if cert.get("authority_id") != safe_authority:
                         raise ValueError("CONNECT authority revocation targets another authority.")
+                    cls._backup_key_id(cert.get("revoked_key_id"))
+                    cls._backup_key_id(cert.get("reason_code"))
                     revoked_id = cls._backup_key_id(cert.get("revoked_key_id"))
                     if revoked_id in revocations:
                         raise ValueError("CONNECT duplicate authority revocation detected.")
                     seq = cert.get("effective_sequence")
                     if isinstance(seq, bool) or not isinstance(seq, int) or seq < 1:
                         raise ValueError("CONNECT authority revocation sequence is invalid.")
+                    issued_at = cert.get("issued_at")
+                    if not isinstance(issued_at, str) or not issued_at or len(issued_at) > 64:
+                        raise ValueError("CONNECT authority revocation timestamp is invalid.")
                     expected = hmac.new(recovery_key, payload, hashlib.sha256).hexdigest()
                     if not hmac.compare_digest(str(cert.get("signature", "")), expected):
                         raise ValueError("CONNECT authority revocation signature failed.")
@@ -4962,12 +4967,16 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                     recovery_id = cls._backup_key_id(cert.get("recovery_authority_id"))
                     recovery_key, replacement_key = item["recovery_authority_key"], item["replacement_key"]
                     trusted = independent_recovery_keys.get(recovery_id)
-                    if not isinstance(trusted, bytes) or not isinstance(recovery_key, bytes) or not hmac.compare_digest(trusted, recovery_key):
+                    if recovery_id == safe_authority or not isinstance(trusted, bytes) or len(trusted) < 32 or not isinstance(recovery_key, bytes) or not hmac.compare_digest(trusted, recovery_key):
                         raise ValueError("CONNECT authority recovery signer is not independently trusted.")
                     if cert.get("authority_id") != safe_authority:
                         raise ValueError("CONNECT authority recovery targets another authority.")
                     revoked_id = cls._backup_key_id(cert.get("revoked_key_id"))
                     replacement_id = cls._backup_key_id(cert.get("replacement_key_id"))
+                    cls._backup_key_id(cert.get("reason_code"))
+                    issued_at = cert.get("issued_at")
+                    if not isinstance(issued_at, str) or not issued_at or len(issued_at) > 64:
+                        raise ValueError("CONNECT authority recovery timestamp is invalid.")
                     rev = revocations.get(revoked_id)
                     if rev is None or revoked_id in recovered:
                         raise ValueError("CONNECT authority recovery requires one unique matching revocation.")
