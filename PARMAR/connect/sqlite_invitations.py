@@ -5010,6 +5010,8 @@ class SQLiteInvitationRegistry(InvitationRegistry):
             issuer_grant = grants.get(grant["issuer_authority_id"])
             if issuer_grant is not None and issuer_grant.get("revoked_at") is not None:
                 inherited = issuer_grant["revoked_at"]
+                if grant.get("revoked_at") is not None and grant["revoked_at"] >= inherited:
+                    raise ValueError("CONNECT descendant delegation was revoked by an issuer after that issuer lost authority.")
                 if grant.get("revoked_at") is None or inherited < grant["revoked_at"]:
                     grant["revoked_at"] = inherited
         return resolved, grants
