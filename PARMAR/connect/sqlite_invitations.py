@@ -933,7 +933,10 @@ class SQLiteInvitationRegistry(InvitationRegistry):
             seen_requests.add(row["request_id"])
         return True
 
-    def list_consent_revocation_events(self, *, limit: int = 100) -> list[dict[str, object]]:
+    def list_consent_revocation_events(
+        self, *, owner_id: str, limit: int = 100,
+    ) -> list[dict[str, object]]:
+        owner = self._identity(owner_id, "owner_id")
         if type(limit) is not int or not 1 <= limit <= 500:
             raise ValueError("CONNECT consent revocation history limit must be between 1 and 500.")
         self.verify_consent_revocation_history()
@@ -941,8 +944,9 @@ class SQLiteInvitationRegistry(InvitationRegistry):
             rows = db.execute(
                 """SELECT event_id, request_id, owner_id, client_id, revoked_scopes_json,
                 occurred_at, reason_code, previous_hash, event_hash
-                FROM connect_consent_revocation_events ORDER BY event_id DESC LIMIT ?""",
-                (limit,),
+                FROM connect_consent_revocation_events
+                WHERE owner_id=? ORDER BY event_id DESC LIMIT ?""",
+                (owner, limit),
             ).fetchall()
         return [
             {
