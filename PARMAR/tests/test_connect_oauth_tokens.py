@@ -1857,3 +1857,57 @@ def test_consent_delegation_checkpoint_progression_rejects_rollback_and_accepts_
         SQLiteInvitationRegistry.verify_consent_recovery_authority_delegation_checkpoint_progression(
             new,old,new_cp,old_cp,**trust,checkpoint_key=checkpoint_key,
             expected_checkpoint_key_id="independent-cp-v1")
+
+
+def test_consent_delegation_checkpoint_registry_retains_idempotently_and_verifies_chain(tmp_path):
+    root, delegate, package_key, checkpoint_key = b"c"*32, b"d"*32, b"e"*32, b"f"*32
+    cert=SQLiteInvitationRegistry.create_consent_recovery_authority_delegation(
+        issuer_authority_id="root-registry",issuer_key_id="root-registry-v1",
+        delegate_authority_id="delegate-registry",delegate_key_id="delegate-registry-v1",
+        authority_ids=["authority-registry"],min_sequence=1,max_sequence=22,
+        can_delegate=False,issued_at="2026-12-13T05:00:00+00:00",
+        issuer_key=root,delegate_key=delegate)
+    package=SQLiteInvitationRegistry.create_consent_recovery_authority_delegation_evidence_export(
+        delegations=[{"certificate":cert,"issuer_key":root,"delegate_key":delegate}],
+        package_key_id="registry-package-v1",package_key=package_key)
+    kwargs=dict(trusted_roots={"root-registry":root},
+        authority_keys={"root-registry-v1":root,"delegate-registry-v1":delegate},
+        package_key=package_key,expected_package_key_id="registry-package-v1",
+        checkpoint_key=checkpoint_key,expected_checkpoint_key_id="registry-anchor-v1")
+    checkpoint=SQLiteInvitationRegistry.create_consent_recovery_authority_delegation_checkpoint(
+        package,**{k:v for k,v in kwargs.items() if k not in ("checkpoint_key","expected_checkpoint_key_id")},
+        checkpoint_key_id="registry-anchor-v1",checkpoint_key=checkpoint_key)
+    registry=SQLiteInvitationRegistry(str(tmp_path/"delegation-registry.db"))
+    first=registry.retain_consent_recovery_authority_delegation_checkpoint(package,checkpoint,**kwargs)
+    second=registry.retain_consent_recovery_authority_delegation_checkpoint(package,checkpoint,**kwargs)
+    assert first["idempotent"] is False and second["idempotent"] is True
+    audit=registry.verify_consent_recovery_authority_delegation_checkpoint_registry()
+    assert audit["valid"] is True and audit["checkpoint_count"] == 1
+    listed=registry.list_retained_consent_recovery_authority_delegation_checkpoints()
+    assert len(listed)==1 and listed[0]["checkpoint_sha256"]==first["checkpoint_sha256"]
+
+
+def test_consent_delegation_checkpoint_registry_rejects_bad_signature_and_limit(tmp_path):
+    root, delegate, package_key, checkpoint_key = b"g"*32, b"h"*32, b"i"*32, b"j"*32
+    cert=SQLiteInvitationRegistry.create_consent_recovery_authority_delegation(
+        issuer_authority_id="root-registry-bad",issuer_key_id="root-registry-bad-v1",
+        delegate_authority_id="delegate-registry-bad",delegate_key_id="delegate-registry-bad-v1",
+        authority_ids=["authority-registry-bad"],min_sequence=1,max_sequence=22,
+        can_delegate=False,issued_at="2026-12-13T05:01:00+00:00",
+        issuer_key=root,delegate_key=delegate)
+    package=SQLiteInvitationRegistry.create_consent_recovery_authority_delegation_evidence_export(
+        delegations=[{"certificate":cert,"issuer_key":root,"delegate_key":delegate}],
+        package_key_id="registry-bad-package-v1",package_key=package_key)
+    common=dict(trusted_roots={"root-registry-bad":root},
+        authority_keys={"root-registry-bad-v1":root,"delegate-registry-bad-v1":delegate},
+        package_key=package_key,expected_package_key_id="registry-bad-package-v1")
+    checkpoint=SQLiteInvitationRegistry.create_consent_recovery_authority_delegation_checkpoint(
+        package,**common,checkpoint_key_id="registry-bad-anchor-v1",checkpoint_key=checkpoint_key)
+    registry=SQLiteInvitationRegistry(str(tmp_path/"delegation-registry-bad.db"))
+    forged=dict(checkpoint); forged["signature"]="0"*64
+    with pytest.raises(ValueError,match="signature verification failed"):
+        registry.retain_consent_recovery_authority_delegation_checkpoint(
+            package,forged,**common,checkpoint_key=checkpoint_key,
+            expected_checkpoint_key_id="registry-bad-anchor-v1")
+    with pytest.raises(ValueError,match="limit"):
+        registry.list_retained_consent_recovery_authority_delegation_checkpoints(limit=0)
