@@ -5093,6 +5093,113 @@ class SQLiteInvitationRegistry(InvitationRegistry):
         return {"valid": True, "trusted_sha256": trusted["package_sha256"], "candidate_sha256": candidate["package_sha256"],
                 "delegation_count": candidate["delegation_count"], "revocation_count": candidate["revocation_count"]}
 
+
+    @classmethod
+    def create_consent_recovery_authority_delegation_checkpoint(
+        cls, package, *, trusted_roots, authority_keys, package_key,
+        expected_package_key_id, checkpoint_key_id, checkpoint_key,
+    ):
+        """Create an independently signed checkpoint over verified delegation evidence."""
+        verified = cls.verify_consent_recovery_authority_delegation_evidence_export(
+            package, trusted_roots=trusted_roots, authority_keys=authority_keys,
+            package_key=package_key, expected_package_key_id=expected_package_key_id,
+        )
+        if not isinstance(checkpoint_key, bytes) or len(checkpoint_key) < 32:
+            raise ValueError("CONNECT delegation checkpoint key must contain at least 32 bytes.")
+        evidence = {"format": package["format"], "delegations": package["delegations"],
+                    "revocations": package["revocations"]}
+        evidence_bytes = json.dumps(evidence, sort_keys=True, separators=(",", ":"),
+                                    ensure_ascii=True, allow_nan=False).encode("ascii")
+        payload = {
+            "format": "parmar-connect-authority-delegation-checkpoint-v1",
+            "package_sha256": verified["package_sha256"],
+            "evidence_sha256": hashlib.sha256(evidence_bytes).hexdigest(),
+            "delegation_count": verified["delegation_count"],
+            "revocation_count": verified["revocation_count"],
+            "checkpoint_key_id": cls._backup_key_id(checkpoint_key_id),
+        }
+        canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"),
+                               ensure_ascii=True, allow_nan=False).encode("ascii")
+        return {**payload, "checkpoint_sha256": hashlib.sha256(canonical).hexdigest(),
+                "signature": hmac.new(checkpoint_key, canonical, hashlib.sha256).hexdigest()}
+
+    @classmethod
+    def verify_consent_recovery_authority_delegation_checkpoint(
+        cls, package, checkpoint, *, trusted_roots, authority_keys, package_key,
+        expected_package_key_id, checkpoint_key, expected_checkpoint_key_id,
+    ):
+        """Verify the detached package and its separately trusted checkpoint signature."""
+        verified = cls.verify_consent_recovery_authority_delegation_evidence_export(
+            package, trusted_roots=trusted_roots, authority_keys=authority_keys,
+            package_key=package_key, expected_package_key_id=expected_package_key_id,
+        )
+        fields = {"format", "package_sha256", "evidence_sha256", "delegation_count",
+                  "revocation_count", "checkpoint_key_id", "checkpoint_sha256", "signature"}
+        if not isinstance(checkpoint, dict) or set(checkpoint) != fields:
+            raise ValueError("CONNECT delegation checkpoint shape is invalid.")
+        if checkpoint["format"] != "parmar-connect-authority-delegation-checkpoint-v1":
+            raise ValueError("CONNECT delegation checkpoint format is invalid.")
+        if checkpoint["checkpoint_key_id"] != cls._backup_key_id(expected_checkpoint_key_id):
+            raise ValueError("CONNECT delegation checkpoint key ID mismatch.")
+        if not isinstance(checkpoint_key, bytes) or len(checkpoint_key) < 32:
+            raise ValueError("CONNECT delegation checkpoint verification key is invalid.")
+        evidence = {"format": package["format"], "delegations": package["delegations"],
+                    "revocations": package["revocations"]}
+        evidence_bytes = json.dumps(evidence, sort_keys=True, separators=(",", ":"),
+                                    ensure_ascii=True, allow_nan=False).encode("ascii")
+        payload = {key: checkpoint[key] for key in (
+            "format", "package_sha256", "evidence_sha256", "delegation_count",
+            "revocation_count", "checkpoint_key_id")}
+        canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"),
+                               ensure_ascii=True, allow_nan=False).encode("ascii")
+        expected_digest = hashlib.sha256(canonical).hexdigest()
+        expected_signature = hmac.new(checkpoint_key, canonical, hashlib.sha256).hexdigest()
+        if (checkpoint["package_sha256"] != verified["package_sha256"]
+            or checkpoint["evidence_sha256"] != hashlib.sha256(evidence_bytes).hexdigest()
+            or checkpoint["delegation_count"] != verified["delegation_count"]
+            or checkpoint["revocation_count"] != verified["revocation_count"]
+            or not isinstance(checkpoint["checkpoint_sha256"], str)
+            or not hmac.compare_digest(checkpoint["checkpoint_sha256"], expected_digest)
+            or not isinstance(checkpoint["signature"], str)
+            or not hmac.compare_digest(checkpoint["signature"], expected_signature)):
+            raise ValueError("CONNECT delegation checkpoint binding or signature verification failed.")
+        return {"valid": True, "checkpoint_sha256": expected_digest,
+                "package_sha256": verified["package_sha256"],
+                "delegation_count": verified["delegation_count"],
+                "revocation_count": verified["revocation_count"]}
+
+    @classmethod
+    def verify_consent_recovery_authority_delegation_checkpoint_progression(
+        cls, trusted_package, candidate_package, trusted_checkpoint, candidate_checkpoint,
+        *, trusted_roots, authority_keys, package_key, expected_package_key_id,
+        checkpoint_key, expected_checkpoint_key_id,
+    ):
+        """Reject checkpoint rollback/forks and require exact trusted evidence prefixes."""
+        common = {"trusted_roots": trusted_roots, "authority_keys": authority_keys,
+                  "package_key": package_key, "expected_package_key_id": expected_package_key_id,
+                  "checkpoint_key": checkpoint_key,
+                  "expected_checkpoint_key_id": expected_checkpoint_key_id}
+        trusted = cls.verify_consent_recovery_authority_delegation_checkpoint(
+            trusted_package, trusted_checkpoint, **common)
+        candidate = cls.verify_consent_recovery_authority_delegation_checkpoint(
+            candidate_package, candidate_checkpoint, **common)
+        cls.verify_consent_recovery_authority_delegation_evidence_progression(
+            trusted_package, candidate_package, trusted_roots=trusted_roots,
+            authority_keys=authority_keys, package_key=package_key,
+            expected_package_key_id=expected_package_key_id)
+        if (candidate["delegation_count"] < trusted["delegation_count"]
+            or candidate["revocation_count"] < trusted["revocation_count"]):
+            raise ValueError("CONNECT delegation checkpoint rollback detected.")
+        if (candidate["delegation_count"] == trusted["delegation_count"]
+            and candidate["revocation_count"] == trusted["revocation_count"]
+            and candidate["checkpoint_sha256"] != trusted["checkpoint_sha256"]):
+            raise ValueError("CONNECT delegation checkpoint same-position fork detected.")
+        return {"valid": True, "trusted_checkpoint_sha256": trusted["checkpoint_sha256"],
+                "candidate_checkpoint_sha256": candidate["checkpoint_sha256"],
+                "advanced": candidate["checkpoint_sha256"] != trusted["checkpoint_sha256"],
+                "delegation_count": candidate["delegation_count"],
+                "revocation_count": candidate["revocation_count"]}
+
     @classmethod
     def _verified_consent_recovery_authority_histories(
         cls, initial_keys, histories, independent_recovery_keys=None,
