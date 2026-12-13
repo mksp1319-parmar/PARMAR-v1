@@ -1537,6 +1537,216 @@ class SQLiteInvitationRegistry(InvitationRegistry):
             ).fetchall()
         return [dict(row) for row in rows]
 
+
+    @staticmethod
+    def _canonical_consent_anchor_receipt_export_payload(payload: dict[str, object]) -> bytes:
+        return json.dumps(
+            payload, sort_keys=True, separators=(",", ":"),
+            ensure_ascii=True, allow_nan=False,
+        ).encode("ascii")
+
+    def export_consent_revocation_anchor_receipts(
+        self, *, receipt_keys: dict[str, bytes], checkpoint_keys: dict[str, bytes],
+        package_key: bytes, package_key_id: str,
+    ) -> dict[str, object]:
+        """Create a portable, signed export of receipt/checkpoint evidence and its full event chain."""
+        if not isinstance(package_key, bytes) or len(package_key) < 32:
+            raise ValueError("CONNECT receipt export package key must be at least 32 bytes.")
+        safe_package_key_id = self._backup_key_id(package_key_id)
+        self.verify_consent_revocation_anchor_receipt_history()
+        with self._connect() as db:
+            rows = db.execute(
+                """SELECT r.receipt_id, r.nonce, r.anchor_key_id, r.anchor_sequence,
+                          r.checkpoint_sha256, r.checkpoint_head_hash, r.checkpoint_event_count,
+                          r.issued_at, r.receipt_json, r.receipt_sha256, r.previous_hash, r.event_hash,
+                          o.checkpoint_envelope_json, o.status, o.receipt_id AS outbox_receipt_id
+                   FROM connect_consent_revocation_anchor_receipts r
+                   JOIN connect_consent_revocation_checkpoint_outbox o
+                     ON o.checkpoint_sha256=r.checkpoint_sha256
+                   ORDER BY r.rowid"""
+            ).fetchall()
+        records = []
+        for row in rows:
+            if row["status"] != "acknowledged" or row["outbox_receipt_id"] != row["receipt_id"]:
+                raise sqlite3.DatabaseError("CONNECT receipt export found an unacknowledged outbox binding.")
+            records.append({
+                "receipt": json.loads(row["receipt_json"]),
+                "checkpoint_envelope": json.loads(row["checkpoint_envelope_json"]),
+                "event": {
+                    "receipt_id": row["receipt_id"], "nonce": row["nonce"],
+                    "anchor_key_id": row["anchor_key_id"], "anchor_sequence": row["anchor_sequence"],
+                    "checkpoint_sha256": row["checkpoint_sha256"],
+                    "checkpoint_head_hash": row["checkpoint_head_hash"],
+                    "checkpoint_event_count": row["checkpoint_event_count"],
+                    "issued_at": row["issued_at"], "receipt_sha256": row["receipt_sha256"],
+                    "previous_hash": row["previous_hash"], "event_hash": row["event_hash"],
+                },
+            })
+        payload = {
+            "format": "parmar-connect-consent-anchor-receipt-export-v1",
+            "receipt_count": len(records),
+            "head_hash": records[-1]["event"]["event_hash"] if records else "0" * 64,
+            "receipts": records,
+        }
+        canonical = self._canonical_consent_anchor_receipt_export_payload(payload)
+        if len(canonical) > 8 * 1024 * 1024:
+            raise ValueError("CONNECT consent receipt export exceeds the 8 MiB portable limit.")
+        digest = hashlib.sha256(canonical).hexdigest()
+        signature = hmac.new(package_key, canonical, hashlib.sha256).hexdigest()
+        return {
+            **payload, "package_key_id": safe_package_key_id,
+            "package_sha256": digest, "package_signature": signature,
+        }
+
+    @classmethod
+    def verify_consent_revocation_anchor_receipt_export(
+        cls, package: dict[str, object], *, receipt_keys: dict[str, bytes],
+        checkpoint_keys: dict[str, bytes], package_key: bytes,
+        expected_package_key_id: str,
+    ) -> dict[str, object]:
+        """Verify a portable receipt export offline using explicit caller-held key maps."""
+        required = {
+            "format", "receipt_count", "head_hash", "receipts",
+            "package_key_id", "package_sha256", "package_signature",
+        }
+        if not isinstance(package, dict) or set(package) != required:
+            raise ValueError("CONNECT consent receipt export envelope shape is invalid.")
+        if package["format"] != "parmar-connect-consent-anchor-receipt-export-v1":
+            raise ValueError("CONNECT consent receipt export format is unsupported.")
+        if not isinstance(package_key, bytes) or len(package_key) < 32:
+            raise ValueError("CONNECT receipt export package key must be at least 32 bytes.")
+        safe_package_key_id = cls._backup_key_id(expected_package_key_id)
+        if package["package_key_id"] != safe_package_key_id:
+            raise ValueError("CONNECT receipt export package key ID mismatch.")
+        if not isinstance(receipt_keys, dict) or not isinstance(checkpoint_keys, dict):
+            raise ValueError("CONNECT receipt/checkpoint trust mappings are invalid.")
+        payload = {key: package[key] for key in ("format", "receipt_count", "head_hash", "receipts")}
+        canonical = cls._canonical_consent_anchor_receipt_export_payload(payload)
+        if len(canonical) > 8 * 1024 * 1024:
+            raise ValueError("CONNECT consent receipt export exceeds the 8 MiB portable limit.")
+        digest = hashlib.sha256(canonical).hexdigest()
+        if not isinstance(package["package_sha256"], str) or not hmac.compare_digest(
+            digest, package["package_sha256"]
+        ):
+            raise ValueError("CONNECT consent receipt export digest mismatch.")
+        expected_signature = hmac.new(package_key, canonical, hashlib.sha256).hexdigest()
+        if not isinstance(package["package_signature"], str) or not hmac.compare_digest(
+            expected_signature, package["package_signature"]
+        ):
+            raise ValueError("CONNECT consent receipt export package signature verification failed.")
+        records = payload["receipts"]
+        if not isinstance(records, list) or len(records) > 1000 or type(payload["receipt_count"]) is not int or payload["receipt_count"] != len(records):
+            raise ValueError("CONNECT consent receipt export count or bounds are invalid.")
+        previous_hash = "0" * 64
+        seen_ids, seen_nonces, seen_checkpoints, last_sequences = set(), set(), set(), {}
+        for record in records:
+            if not isinstance(record, dict) or set(record) != {"receipt", "checkpoint_envelope", "event"}:
+                raise ValueError("CONNECT consent receipt export record shape is invalid.")
+            receipt, checkpoint_envelope, event = record["receipt"], record["checkpoint_envelope"], record["event"]
+            event_fields = {
+                "receipt_id", "nonce", "anchor_key_id", "anchor_sequence",
+                "checkpoint_sha256", "checkpoint_head_hash", "checkpoint_event_count",
+                "issued_at", "receipt_sha256", "previous_hash", "event_hash",
+            }
+            if not isinstance(event, dict) or set(event) != event_fields:
+                raise ValueError("CONNECT consent receipt export event shape is invalid.")
+            if not isinstance(receipt, dict) or not isinstance(checkpoint_envelope, dict):
+                raise ValueError("CONNECT consent receipt/checkpoint evidence is invalid.")
+            anchor_id = cls._backup_key_id(event["anchor_key_id"])
+            receipt_key = receipt_keys.get(anchor_id)
+            checkpoint_key_id = checkpoint_envelope.get("key_id")
+            checkpoint_key_id = cls._backup_key_id(checkpoint_key_id)
+            checkpoint_key = checkpoint_keys.get(checkpoint_key_id)
+            if not isinstance(receipt_key, bytes) or len(receipt_key) < 32 or not isinstance(checkpoint_key, bytes) or len(checkpoint_key) < 32:
+                raise ValueError("CONNECT receipt or checkpoint verification key is missing.")
+            receipt_payload = cls._canonical_consent_anchor_receipt_payload(receipt)
+            receipt_signature = receipt.get("signature")
+            expected_receipt_signature = hmac.new(receipt_key, receipt_payload, hashlib.sha256).hexdigest()
+            if receipt.get("anchor_key_id") != anchor_id or not isinstance(receipt_signature, str) or not hmac.compare_digest(receipt_signature, expected_receipt_signature):
+                raise ValueError("CONNECT external anchor receipt signature verification failed.")
+            checkpoint = cls.verify_signed_consent_revocation_checkpoint(
+                checkpoint_envelope, key=checkpoint_key, expected_key_id=checkpoint_key_id
+            )
+            checkpoint_digest = hashlib.sha256(json.dumps(
+                checkpoint_envelope, sort_keys=True, separators=(",", ":"),
+                ensure_ascii=True, allow_nan=False,
+            ).encode("ascii")).hexdigest()
+            if (
+                receipt.get("checkpoint_sha256") != checkpoint_digest
+                or receipt.get("checkpoint_head_hash") != checkpoint["head_hash"]
+                or receipt.get("checkpoint_event_count") != checkpoint["event_count"]
+            ):
+                raise ValueError("CONNECT receipt is not bound to its signed checkpoint.")
+            receipt_json = json.dumps(receipt, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False)
+            receipt_digest = hashlib.sha256(receipt_json.encode("ascii")).hexdigest()
+            expected_event_fields = {
+                "receipt_id": receipt.get("receipt_id"), "nonce": receipt.get("nonce"),
+                "anchor_key_id": anchor_id, "anchor_sequence": receipt.get("anchor_sequence"),
+                "checkpoint_sha256": checkpoint_digest,
+                "checkpoint_head_hash": checkpoint["head_hash"],
+                "checkpoint_event_count": checkpoint["event_count"],
+                "issued_at": receipt.get("issued_at"), "receipt_sha256": receipt_digest,
+                "previous_hash": previous_hash,
+            }
+            if any(event.get(key) != value for key, value in expected_event_fields.items()):
+                raise ValueError("CONNECT receipt export event metadata mismatch.")
+            receipt_id, nonce, sequence = event["receipt_id"], event["nonce"], event["anchor_sequence"]
+            if (
+                not isinstance(receipt_id, str) or not receipt_id or receipt_id in seen_ids
+                or not isinstance(nonce, str) or not nonce or nonce in seen_nonces
+                or type(sequence) is not int or sequence < 1
+                or sequence <= last_sequences.get(anchor_id, 0)
+                or checkpoint_digest in seen_checkpoints
+                or event["previous_hash"] != previous_hash
+            ):
+                raise ValueError("CONNECT receipt export contains duplicate, replayed, or unordered evidence.")
+            event_hash = hashlib.sha256(json.dumps(
+                expected_event_fields, sort_keys=True, separators=(",", ":"),
+                ensure_ascii=True, allow_nan=False,
+            ).encode("ascii")).hexdigest()
+            if not isinstance(event["event_hash"], str) or not hmac.compare_digest(event["event_hash"], event_hash):
+                raise ValueError("CONNECT receipt export event hash-chain verification failed.")
+            seen_ids.add(receipt_id); seen_nonces.add(nonce); seen_checkpoints.add(checkpoint_digest)
+            last_sequences[anchor_id] = sequence
+            previous_hash = event_hash
+        expected_head = records[-1]["event"]["event_hash"] if records else "0" * 64
+        if not isinstance(payload["head_hash"], str) or not hmac.compare_digest(payload["head_hash"], expected_head):
+            raise ValueError("CONNECT receipt export head hash mismatch.")
+        return {
+            "verified": True, "receipt_count": len(records),
+            "head_hash": expected_head, "package_sha256": digest,
+        }
+
+    @classmethod
+    def verify_consent_revocation_anchor_receipt_export_progression(
+        cls, trusted_package: dict[str, object], candidate_package: dict[str, object], *,
+        receipt_keys: dict[str, bytes], checkpoint_keys: dict[str, bytes],
+        package_key: bytes, expected_package_key_id: str,
+    ) -> dict[str, object]:
+        """Reject receipt-history rollback/forks and require the exact trusted event prefix."""
+        trusted = cls.verify_consent_revocation_anchor_receipt_export(
+            trusted_package, receipt_keys=receipt_keys, checkpoint_keys=checkpoint_keys,
+            package_key=package_key, expected_package_key_id=expected_package_key_id,
+        )
+        candidate = cls.verify_consent_revocation_anchor_receipt_export(
+            candidate_package, receipt_keys=receipt_keys, checkpoint_keys=checkpoint_keys,
+            package_key=package_key, expected_package_key_id=expected_package_key_id,
+        )
+        trusted_records, candidate_records = trusted_package["receipts"], candidate_package["receipts"]
+        if len(candidate_records) < len(trusted_records):
+            raise ValueError("CONNECT consent receipt export rollback detected.")
+        for index, record in enumerate(trusted_records):
+            if candidate_records[index]["event"] != record["event"]:
+                raise ValueError("CONNECT consent receipt export trusted-prefix mismatch or fork detected.")
+        return {
+            "verified": True, "trusted_receipt_count": trusted["receipt_count"],
+            "candidate_receipt_count": candidate["receipt_count"],
+            "advanced": candidate["receipt_count"] > trusted["receipt_count"],
+            "trusted_prefix_head_hash": trusted["head_hash"],
+            "candidate_head_hash": candidate["head_hash"],
+            "candidate_package_sha256": candidate["package_sha256"],
+        }
+
     def revoke_consent(
         self, *, owner_id: str, request_id: str,
         reason_code: str = "owner_revoked", now: datetime | None = None,
