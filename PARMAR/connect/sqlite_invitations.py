@@ -563,6 +563,100 @@ class SQLiteInvitationRegistry(InvitationRegistry):
             previous = record["event_hash"]
         return True
 
+    @staticmethod
+    def _recovery_registry_export_anchor_fields(export: dict[str, object]) -> dict[str, object]:
+        """Validate an export and derive the exact registry heads bound by its signature."""
+        SQLiteInvitationRegistry.verify_recovery_report_registry_export(export)
+        reports = export["reports"]
+        verifications = export["verifications"]
+        return {
+            "export_sha256": export["export_sha256"],
+            "report_count": len(reports),
+            "verification_count": len(verifications),
+            "report_head_hash": reports[-1]["event_hash"] if reports else "0" * 64,
+            "verification_head_hash": verifications[-1]["event_hash"] if verifications else "0" * 64,
+        }
+
+    @staticmethod
+    def _canonical_signed_recovery_registry_export_payload(
+        key_id: str, export: dict[str, object], anchor_fields: dict[str, object]
+    ) -> bytes:
+        payload = {
+            "format": "parmar-connect-signed-recovery-registry-export-v1",
+            "key_id": key_id,
+            "export": export,
+            "anchor": anchor_fields,
+        }
+        try:
+            return json.dumps(
+                payload, sort_keys=True, separators=(",", ":"),
+                ensure_ascii=True, allow_nan=False,
+            ).encode("ascii")
+        except (TypeError, ValueError, UnicodeError) as exc:
+            raise ValueError("CONNECT recovery registry export cannot be signed.") from exc
+
+    @staticmethod
+    def sign_recovery_report_registry_export(
+        export: dict[str, object], key: bytes, key_id: str
+    ) -> dict[str, object]:
+        """Authenticate a verified detached registry export for independent custody."""
+        SQLiteInvitationRegistry._validate_backup_signing_inputs(key, key_id)
+        anchor_fields = SQLiteInvitationRegistry._recovery_registry_export_anchor_fields(export)
+        signature = hmac.new(
+            key,
+            SQLiteInvitationRegistry._canonical_signed_recovery_registry_export_payload(
+                key_id, export, anchor_fields
+            ),
+            hashlib.sha256,
+        ).hexdigest()
+        return {
+            "format": "parmar-connect-signed-recovery-registry-export-v1",
+            "key_id": key_id,
+            "export": export,
+            "anchor": anchor_fields,
+            "signature": signature,
+        }
+
+    @staticmethod
+    def verify_signed_recovery_report_registry_export(
+        envelope: dict[str, object], key: bytes, expected_key_id: str
+    ) -> dict[str, object]:
+        """Verify caller-key authentication and every chain in a detached export."""
+        SQLiteInvitationRegistry._validate_backup_signing_inputs(key, expected_key_id)
+        required = {"format", "key_id", "export", "anchor", "signature"}
+        if not isinstance(envelope, dict) or set(envelope) != required:
+            raise ValueError("CONNECT signed recovery registry export envelope is invalid.")
+        if envelope["format"] != "parmar-connect-signed-recovery-registry-export-v1":
+            raise ValueError("CONNECT signed recovery registry export format is unsupported.")
+        key_id = SQLiteInvitationRegistry._backup_key_id(envelope["key_id"])
+        if not hmac.compare_digest(key_id, expected_key_id):
+            raise ValueError("CONNECT recovery registry export key ID mismatch.")
+        export = envelope["export"]
+        if not isinstance(export, dict):
+            raise ValueError("CONNECT signed recovery registry export payload is invalid.")
+        anchor_fields = SQLiteInvitationRegistry._recovery_registry_export_anchor_fields(export)
+        if not isinstance(envelope["anchor"], dict) or set(envelope["anchor"]) != set(anchor_fields):
+            raise ValueError("CONNECT recovery registry export anchor metadata is invalid.")
+        for field, expected_value in anchor_fields.items():
+            supplied = envelope["anchor"][field]
+            if type(supplied) is not type(expected_value) or supplied != expected_value:
+                raise ValueError("CONNECT recovery registry export anchor binding mismatch.")
+        signature = envelope["signature"]
+        if not isinstance(signature, str) or len(signature) != 64 or any(
+            char not in "0123456789abcdef" for char in signature
+        ):
+            raise ValueError("CONNECT recovery registry export signature encoding is invalid.")
+        expected_signature = hmac.new(
+            key,
+            SQLiteInvitationRegistry._canonical_signed_recovery_registry_export_payload(
+                key_id, export, anchor_fields
+            ),
+            hashlib.sha256,
+        ).hexdigest()
+        if not hmac.compare_digest(signature, expected_signature):
+            raise ValueError("CONNECT recovery registry export signature verification failed.")
+        return export
+
     def list_retained_recovery_reports(self, *, limit: int = 100) -> list[dict[str, object]]:
         if type(limit) is not int or not 1 <= limit <= 500:
             raise ValueError("CONNECT recovery report limit must be between 1 and 500.")
