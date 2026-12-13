@@ -338,7 +338,7 @@ test('resource manager disposes shared GPU resources once', () => {
   );
 });
 
-test('RIVEN manifest matches existing GLB clips and gaze morphs without claiming visemes', () => {
+test('all VOKKI manifests map existing GLB clips, gaze morphs, and 15 authored visemes', () => {
   const root = path.join(__dirname, '../interface/static/assets/voki');
   const manifest = JSON.parse(fs.readFileSync(path.join(root, 'riven/manifest.json'), 'utf8'));
   const catalog = JSON.parse(fs.readFileSync(path.join(root, 'characters.json'), 'utf8'));
@@ -350,7 +350,7 @@ test('RIVEN manifest matches existing GLB clips and gaze morphs without claiming
     const characterManifest = JSON.parse(fs.readFileSync(path.join(root, id, 'manifest.json'), 'utf8'));
     const validatedManifest = new CharacterManifest(characterManifest);
     assert.equal(validatedManifest.id, id);
-    assert.deepEqual(validatedManifest.visemes, {});
+    assert.equal(Object.keys(validatedManifest.visemes).length, 15, `${id} exposes the complete 15-viseme contract`);
     const validation = JSON.parse(fs.readFileSync(path.join(root, id, 'validation.json'), 'utf8'));
     assert.equal(validation.status, 'PASS');
     for (const clipName of Object.values(characterManifest.animations)) {
@@ -383,6 +383,9 @@ test('RIVEN manifest matches existing GLB clips and gaze morphs without claiming
     }
   }
   assert.deepEqual(manifest.expressions, {});
-  assert.deepEqual(manifest.visemes, {});
-  assert.equal(manifest.verification.speechVisemes, 'Not present in the existing GLB');
+  assert.equal(Object.keys(manifest.visemes).length, 15);
+  for (const [viseme, morphName] of Object.entries(manifest.visemes)) {
+    assert.ok(morphs.has(morphName), `${viseme} maps to an existing GLB morph`);
+  }
+  assert.match(manifest.verification.speechVisemes, /15 procedural Body-mesh morph targets authored/);
 });
