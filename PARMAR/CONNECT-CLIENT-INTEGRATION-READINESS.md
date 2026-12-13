@@ -62,7 +62,7 @@ No client-specific landing page, browser helper, or supported AI-client flow is 
 
 The owner approval record is not itself a live credential or authenticated MCP session. The composed HTTPS-host test covers owner-approved authorization, PKCE, token exchange, bearer-authenticated read-only MCP tool calls, and owner token-family revocation. The existing lower-level test suite separately covers authorization-code single-use/replay and expiry, access-token exact-expiry rejection, refresh-token rotation/reuse (including family-wide revocation), refresh-family expiry, and consent revocation of derived credentials.
 
-The remaining gap is **host-composed negative-path evidence**: expired or revoked bearer requests, wrong-client/resource/scope requests, and authorization-code replay should be exercised through the HTTPS host/HTTP adapters, not inferred solely from registry/service unit tests. GitHub Actions for the current feature-branch head have not yet produced a completed result, so these tests are not CI-verified. Runtime actions remain outside this scope.
+The HTTPS-host composition test now exercises wrong-client and wrong-resource token requests, authorization-code replay, missing bearer credentials, expired bearer credentials, and owner-revoked bearer credentials through the host router. Scope-denial behavior remains covered at the MCP protocol-core layer by a dedicated test using a verified context without the required read scope; the host integration test does not yet mint a separate wrong-scope token family. GitHub Actions for the latest feature-branch head have not yet produced a completed result, so these additions are not CI-verified. Runtime actions remain outside this scope.
 
 ### 5. Per-client compatibility verification
 
