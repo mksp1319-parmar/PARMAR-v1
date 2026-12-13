@@ -1667,3 +1667,35 @@ def test_consent_recovery_authority_delegation_revocation_rejects_duplicate_and_
             [{"certificate": grant, "issuer_key": root, "delegate_key": delegate}],
             [entry],
         )
+
+
+def test_consent_recovery_authority_parent_revocation_cascades_to_descendants():
+    root, first, second = b"G" * 32, b"H" * 32, b"I" * 32
+    parent = SQLiteInvitationRegistry.create_consent_recovery_authority_delegation(
+        issuer_authority_id="root-cascade", issuer_key_id="root-v1",
+        delegate_authority_id="delegate-parent", delegate_key_id="parent-v1",
+        authority_ids=["authority-cascade"], min_sequence=1, max_sequence=20,
+        can_delegate=True, issued_at="2026-12-13T02:06:00+00:00",
+        issuer_key=root, delegate_key=first,
+    )
+    child = SQLiteInvitationRegistry.create_consent_recovery_authority_delegation(
+        issuer_authority_id="delegate-parent", issuer_key_id="parent-v1",
+        delegate_authority_id="delegate-child", delegate_key_id="child-v1",
+        authority_ids=["authority-cascade"], min_sequence=2, max_sequence=18,
+        can_delegate=False, issued_at="2026-12-13T02:07:00+00:00",
+        issuer_key=first, delegate_key=second,
+    )
+    revoke = SQLiteInvitationRegistry.create_consent_recovery_authority_delegation_revocation(
+        issuer_authority_id="root-cascade", issuer_key_id="root-v1",
+        delegate_authority_id="delegate-parent", delegate_key_id="parent-v1",
+        effective_sequence=10, issued_at="2026-12-13T02:08:00+00:00",
+        reason_code="key_compromise", issuer_key=root,
+    )
+    _keys, grants = SQLiteInvitationRegistry._verified_consent_recovery_authority_delegations(
+        {"root-cascade": root},
+        [{"certificate": parent, "issuer_key": root, "delegate_key": first},
+         {"certificate": child, "issuer_key": first, "delegate_key": second}],
+        [{"certificate": revoke, "issuer_key": root}],
+    )
+    assert grants["delegate-parent"]["revoked_at"] == 10
+    assert grants["delegate-child"]["revoked_at"] == 10
