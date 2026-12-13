@@ -4995,6 +4995,9 @@ class SQLiteInvitationRegistry(InvitationRegistry):
             sequence = cert["effective_sequence"]
             if isinstance(sequence, bool) or not isinstance(sequence, int) or sequence < grant["min"] or sequence > grant["max"]:
                 raise ValueError("CONNECT delegation revocation sequence is outside the grant lifetime.")
+            issuer_grant = grants.get(issuer)
+            if issuer_grant is not None and issuer_grant.get("revoked_at") is not None and sequence >= issuer_grant["revoked_at"]:
+                raise ValueError("CONNECT delegation revocation signer was already revoked at this sequence.")
             if not isinstance(cert["issued_at"], str) or not cert["issued_at"] or len(cert["issued_at"]) > 64:
                 raise ValueError("CONNECT delegation revocation timestamp is invalid.")
             expected = hmac.new(issuer_key, canonical, hashlib.sha256).hexdigest()
@@ -5003,6 +5006,12 @@ class SQLiteInvitationRegistry(InvitationRegistry):
             cls._backup_key_id(cert["reason_code"])
             grant["revoked_at"] = sequence
             seen_revocations.add(delegate)
+        for delegate, grant in grants.items():
+            issuer_grant = grants.get(grant["issuer_authority_id"])
+            if issuer_grant is not None and issuer_grant.get("revoked_at") is not None:
+                inherited = issuer_grant["revoked_at"]
+                if grant.get("revoked_at") is None or inherited < grant["revoked_at"]:
+                    grant["revoked_at"] = inherited
         return resolved, grants
 
     @classmethod
