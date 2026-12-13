@@ -1605,3 +1605,70 @@ def test_recovery_delivery_validation_registry_export_rejects_tampering(tmp_path
             checkpoint_key_id="validation-anchor-v1", package_key=b"p" * 32,
             expected_package_key_id="package-key-v1",
         )
+
+
+
+def test_recovery_delivery_validation_registry_export_extends_external_anchor(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    old_checkpoint = registry.create_recovery_delivery_validation_checkpoint()
+    old_anchor = registry.sign_recovery_delivery_validation_checkpoint(
+        old_checkpoint, key=b"c" * 32, key_id="validation-anchor-v1",
+    )
+    evidence_anchor = registry.sign_recovery_export_delivery_checkpoint(b"a" * 32, "delivery-anchor-v1")
+    bundle = registry.create_recovery_delivery_evidence_bundle(
+        trusted_checkpoint=evidence_anchor, trusted_key=b"a" * 32, trusted_key_id="delivery-anchor-v1",
+        handoff_key=b"h" * 32, handoff_key_id="handoff-key-v1",
+    )
+    report = registry.create_recovery_delivery_validation_report(
+        bundle, trusted_key=b"a" * 32, trusted_key_id="delivery-anchor-v1",
+        handoff_key=b"h" * 32, handoff_key_id="handoff-key-v1",
+    )
+    registry.retain_recovery_delivery_validation_report(
+        report, key=b"h" * 32, expected_key_id="handoff-key-v1",
+    )
+    package = registry.export_recovery_delivery_validation_registry(
+        checkpoint_key=b"d" * 32, checkpoint_key_id="candidate-anchor-v1",
+        package_key=b"p" * 32, package_key_id="package-key-v1",
+    )
+    result = SQLiteInvitationRegistry.verify_recovery_delivery_validation_registry_export_progression(
+        package, report_keys={"handoff-key-v1": b"h" * 32},
+        checkpoint_key=b"d" * 32, checkpoint_key_id="candidate-anchor-v1",
+        package_key=b"p" * 32, expected_package_key_id="package-key-v1",
+        trusted_checkpoint_envelope=old_anchor, trusted_checkpoint_key=b"c" * 32,
+        trusted_checkpoint_key_id="validation-anchor-v1",
+    )
+    assert result["advanced"] is True
+    assert result["trusted_prefix_verified"] is True
+
+
+def test_recovery_delivery_validation_registry_export_rejects_rollback(tmp_path):
+    registry = SQLiteInvitationRegistry(tmp_path / "source" / "connect.sqlite3")
+    evidence_anchor = registry.sign_recovery_export_delivery_checkpoint(b"a" * 32, "delivery-anchor-v1")
+    bundle = registry.create_recovery_delivery_evidence_bundle(
+        trusted_checkpoint=evidence_anchor, trusted_key=b"a" * 32, trusted_key_id="delivery-anchor-v1",
+        handoff_key=b"h" * 32, handoff_key_id="handoff-key-v1",
+    )
+    report = registry.create_recovery_delivery_validation_report(
+        bundle, trusted_key=b"a" * 32, trusted_key_id="delivery-anchor-v1",
+        handoff_key=b"h" * 32, handoff_key_id="handoff-key-v1",
+    )
+    registry.retain_recovery_delivery_validation_report(
+        report, key=b"h" * 32, expected_key_id="handoff-key-v1",
+    )
+    trusted = registry.create_recovery_delivery_validation_checkpoint()
+    trusted_anchor = registry.sign_recovery_delivery_validation_checkpoint(
+        trusted, key=b"c" * 32, key_id="validation-anchor-v1",
+    )
+    empty = SQLiteInvitationRegistry(tmp_path / "empty" / "connect.sqlite3")
+    package = empty.export_recovery_delivery_validation_registry(
+        checkpoint_key=b"d" * 32, checkpoint_key_id="candidate-anchor-v1",
+        package_key=b"p" * 32, package_key_id="package-key-v1",
+    )
+    with pytest.raises(ValueError, match="rollback"):
+        SQLiteInvitationRegistry.verify_recovery_delivery_validation_registry_export_progression(
+            package, report_keys={}, checkpoint_key=b"d" * 32,
+            checkpoint_key_id="candidate-anchor-v1", package_key=b"p" * 32,
+            expected_package_key_id="package-key-v1",
+            trusted_checkpoint_envelope=trusted_anchor, trusted_checkpoint_key=b"c" * 32,
+            trusted_checkpoint_key_id="validation-anchor-v1",
+        )
