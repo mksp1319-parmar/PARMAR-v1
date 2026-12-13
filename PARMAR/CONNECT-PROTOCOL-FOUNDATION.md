@@ -660,3 +660,12 @@ Extended recovery-authority histories with an emergency compromise path. An auth
 The verifier requires exactly one matching recovery for each authority revocation, matching authority/revoked-key/sequence/reason/recovery-root identities, and rejects duplicate or replayed revocations, untrusted recovery roots, invalid signatures, missing replacement proof, non-active-key revocation, key-ID reuse, and non-increasing or discontinuous incident cutovers. Authority rotations and emergency replacements are merged into one strictly ordered timeline; later ordinary rotations must continue from the emergency replacement key. CONNECT-122's per-authority trust-root rotation remains supported, as do multiple distinct recovery authorities for anchor-level recoveries.
 
 Independent recovery-root keys and authority histories are supplied by the caller and are never persisted or exported. This remains an offline HMAC shared-secret model, not asymmetric non-repudiation or proof of real-world identity. No network, listener, worker, external anchor service, import, restore, or runtime activation is introduced. Human approval and Runtime NO-GO boundaries remain unchanged.
+
+
+## CONNECT-124 — bounded multi-level recovery-authority delegation
+
+Added offline authority delegation certificates with a dual HMAC proof: the issuer authorizes the grant and the delegate proves possession of its replacement key. Each grant binds a stable issuer/delegate identity and key ID, an explicit sorted set of target authority IDs, inclusive minimum/maximum sequence bounds, issue time, and whether onward delegation is permitted.
+
+The verifier resolves an ordered delegation tree from caller-designated trusted roots. A child can only be issued by a previously verified delegate with onward-delegation permission; child scope and sequence bounds must be subsets of the parent grant. Cycles, reused authority identities/key IDs, unknown issuers, invalid signatures/proof of possession, scope escalation, sequence escalation, and depth greater than four fail closed. Delegated authority signatures are accepted only for a target authority and sequence inside the delegated grant. Directly trusted recovery roots remain backward compatible.
+
+All keys remain caller-held; this is an offline HMAC shared-secret proof model, not PKI, asymmetric non-repudiation, or proof of real-world identity. No delegation registry, network service, worker, listener, import, restore, or runtime activation is introduced. Runtime NO-GO and human approval boundaries remain unchanged.
