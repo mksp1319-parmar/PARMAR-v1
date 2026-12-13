@@ -6721,6 +6721,58 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                     package_key, b"PARMAR-CONNECT-ANCHOR-TRUST-DECISION-EXPORT\\0" + canonical,
                     hashlib.sha256).hexdigest()}
 
+    def replay_consent_recovery_authority_delegation_verification_anchor_trust_decision_with_portable_retention_evidence(
+        self, decision_id, *, decision_history_export, retention_history_export,
+        decision_keys, decision_history_package_key, expected_decision_history_package_key_id,
+        retention_actor_keys, retention_package_key, expected_retention_package_key_id,
+        as_of, trusted_initial_key_id, anchor_keys, recovery_authority_keys,
+        checkpoint_keys, receipt_package_key,
+    ):
+        """Replay a decision only after portable decision and retention ledgers cross-bind."""
+        safe_id = self._backup_key_id(decision_id)
+        decision_history = self.verify_consent_recovery_authority_delegation_verification_anchor_trust_decision_history_export(
+            decision_history_export, decision_keys=decision_keys,
+            package_key=decision_history_package_key,
+            expected_package_key_id=expected_decision_history_package_key_id)
+        decision_records = decision_history_export["records"]
+        selected = [item for item in decision_records
+                    if item["decision"]["get"]("decision_id") == safe_id]
+        if len(selected) != 1:
+            raise ValueError("CONNECT retention-aware replay requires exactly one signed decision record.")
+        known_decisions = {item["decision"]["get"]("decision_id") for item in decision_records}
+        retention_history = self.verify_consent_recovery_authority_delegation_verification_anchor_trust_decision_retention_history_export(
+            retention_history_export, actor_keys=retention_actor_keys,
+            package_key=retention_package_key,
+            expected_package_key_id=expected_retention_package_key_id)
+        if any(item["event"]["get"]("decision_id") not in known_decisions
+               for item in retention_history_export["events"]):
+            raise ValueError("CONNECT retention evidence references a decision absent from signed decision history.")
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT record_json, evidence_json FROM connect_anchor_trust_decision_records WHERE decision_id=?",
+                (safe_id,)).fetchone()
+        if row is None or not row["evidence_json"]:
+            raise ValueError("CONNECT local replay record or evidence is unavailable.")
+        local_record, local_evidence = json.loads(row["record_json"]), json.loads(row["evidence_json"])
+        portable_record, portable_evidence = selected[0]["decision"], selected[0]["evidence"]
+        canonical = lambda value: json.dumps(value, sort_keys=True, separators=(",", ":"),
+                                             ensure_ascii=True, allow_nan=False)
+        if canonical(local_record) != canonical(portable_record) or canonical(local_evidence) != canonical(portable_evidence):
+            raise ValueError("CONNECT local decision record differs from signed portable history.")
+        replay = self.replay_consent_recovery_authority_delegation_verification_anchor_trust_decision(
+            safe_id, decision_keys=decision_keys, trusted_initial_key_id=trusted_initial_key_id,
+            anchor_keys=anchor_keys, recovery_authority_keys=recovery_authority_keys,
+            checkpoint_keys=checkpoint_keys, package_key=receipt_package_key)
+        retention = self.get_consent_recovery_authority_delegation_verification_anchor_trust_decision_retention_status_from_export(
+            retention_history_export, actor_keys=retention_actor_keys,
+            package_key=retention_package_key,
+            expected_package_key_id=expected_retention_package_key_id,
+            decision_id=safe_id, as_of=as_of)
+        return {"verified": True, "decision_id": safe_id, "replay": replay,
+                "retention": retention,
+                "decision_history_sha256": decision_history["package_sha256"],
+                "retention_history_sha256": retention_history["package_sha256"]}
+
     @classmethod
     def verify_consent_recovery_authority_delegation_verification_anchor_trust_decision_history_export(
         cls, package, *, decision_keys, package_key, expected_package_key_id,
