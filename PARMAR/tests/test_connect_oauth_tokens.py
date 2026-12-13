@@ -441,6 +441,24 @@ def test_consent_revocation_checkpoint_progression_accepts_exact_prefix(registry
     }
 
 
+def test_consent_revocation_checkpoint_progression_rejects_same_position_fork(registry, tmp_path):
+    other = SQLiteInvitationRegistry(tmp_path / "other-connect.sqlite3")
+    for target in (registry, other):
+        approved = approved_request(target)
+        target.revoke_consent(
+            owner_id="owner-1", request_id=approved.request_id,
+            now=NOW + timedelta(seconds=1),
+        )
+    key = b"consent-checkpoint-key-material-32-bytes!!"
+    trusted = registry.sign_consent_revocation_checkpoint(key=key, key_id="anchor-a")
+    fork = other.sign_consent_revocation_checkpoint(key=key, key_id="anchor-a")
+    with pytest.raises(Exception, match="fork detected"):
+        registry.verify_consent_revocation_checkpoint_progression(
+            trusted_envelope=trusted, trusted_key=key, trusted_key_id="anchor-a",
+            candidate_envelope=fork, candidate_key=key, candidate_key_id="anchor-a",
+        )
+
+
 def test_consent_revocation_checkpoint_progression_rejects_rollback(registry):
     approved = approved_request(registry)
     registry.revoke_consent(
