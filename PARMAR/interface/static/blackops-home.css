@@ -188,3 +188,15 @@ body[data-active-section="home"] .topbar {
     transition-duration: .01ms !important;
   }
 }
+
+
+/* Mobile Home uses the existing sidebar for navigation; do not pin a second
+   bottom navigation/dock over the composer. */
+@media (max-width: 760px) {
+  #section-home.home-5000 .home-reference-dock {
+    display: none !important;
+  }
+  #section-home.home-5000 .home-command-surface {
+    bottom: calc(10px + env(safe-area-inset-bottom));
+  }
+}
