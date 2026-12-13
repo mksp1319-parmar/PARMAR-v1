@@ -1,0 +1,67 @@
+import json
+import struct
+import tempfile
+import unittest
+from pathlib import Path
+
+from riven_pipeline.photorealism.validate_candidate import BODY_REGIONS, VISEMES, EXPRESSIONS, inspect
+
+def make_glb(path: Path, *, omit_joint=None):
+    nodes=[]
+    joints=[]
+    for region, aliases in BODY_REGIONS.items():
+        name=aliases[0]
+        if region == omit_joint:
+            continue
+        joints.append(len(nodes))
+        nodes.append({"name": name})
+    # Pad to the minimum humanoid joint count without inventing extra semantic regions.
+    while len(nodes)<40:
+        joints.append(len(nodes))
+        nodes.append({"name": f"extra_joint_{len(nodes)}"})
+    targets=sorted(VISEMES | EXPRESSIONS)
+    doc={
+        "asset":{"version":"2.0"},
+        "nodes":nodes,
+        "skins":[{"joints":joints}],
+        "meshes":[{"extras":{"targetNames":targets},"primitives":[
+            {"attributes":{"POSITION":0},"indices":1}
+        ]}],
+        "accessors":[{"count":80001},{"count":240000}],
+        "images":[{"uri":"skin.png"},{"uri":"hair.png"},{"uri":"fabric.png"}],
+        "animations":[{"name":"idle"},{"name":"walk"},{"name":"run"}]
+    }
+    payload=json.dumps(doc,separators=(",",":")).encode("utf-8")
+    payload += b" " * ((4-len(payload)%4)%4)
+    total=12+8+len(payload)
+    path.write_bytes(struct.pack("<III",0x46546C67,2,total)+struct.pack("<II",len(payload),0x4E4F534A)+payload)
+
+class CandidateValidationTests(unittest.TestCase):
+    def test_full_body_rig_and_face_data_pass(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/"candidate.glb"
+            make_glb(path)
+            report=inspect(path)
+            self.assertEqual(report["status"],"PASS",report["errors"])
+            self.assertEqual(report["missing_full_body_rig_regions"],[])
+            self.assertEqual(len(report["speech_visemes_found"]),14)
+
+    def test_missing_left_foot_fails_full_body_gate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/"candidate.glb"
+            make_glb(path,omit_joint="left_foot")
+            report=inspect(path)
+            self.assertEqual(report["status"],"FAIL")
+            self.assertIn("left_foot",report["missing_full_body_rig_regions"])
+            self.assertTrue(any("Full-body rig missing semantic regions" in error for error in report["errors"]))
+
+    def test_missing_toes_fails_full_body_gate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/"candidate.glb"
+            make_glb(path,omit_joint="right_toes")
+            report=inspect(path)
+            self.assertEqual(report["status"],"FAIL")
+            self.assertIn("right_toes",report["missing_full_body_rig_regions"])
+
+if __name__ == "__main__":
+    unittest.main()
