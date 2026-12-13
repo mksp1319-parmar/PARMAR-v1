@@ -1596,3 +1596,74 @@ def test_consent_recovery_authority_delegation_rejects_wrong_delegate_proof():
             {"root-proof": root},
             [{"certificate": cert, "issuer_key": root, "delegate_key": b"z" * 32}],
         )
+
+
+def test_consent_recovery_authority_delegation_revocation_is_issuer_signed_and_inclusive():
+    root, delegate = b"R" * 32, b"D" * 32
+    grant = SQLiteInvitationRegistry.create_consent_recovery_authority_delegation(
+        issuer_authority_id="root-revoke", issuer_key_id="root-v1",
+        delegate_authority_id="delegate-revoke", delegate_key_id="delegate-v1",
+        authority_ids=["authority-revoke"], min_sequence=2, max_sequence=20,
+        can_delegate=True, issued_at="2026-12-13T02:00:00+00:00",
+        issuer_key=root, delegate_key=delegate,
+    )
+    revoke = SQLiteInvitationRegistry.create_consent_recovery_authority_delegation_revocation(
+        issuer_authority_id="root-revoke", issuer_key_id="root-v1",
+        delegate_authority_id="delegate-revoke", delegate_key_id="delegate-v1",
+        effective_sequence=10, issued_at="2026-12-13T02:01:00+00:00",
+        reason_code="key_compromise", issuer_key=root,
+    )
+    keys, grants = SQLiteInvitationRegistry._verified_consent_recovery_authority_delegations(
+        {"root-revoke": root},
+        [{"certificate": grant, "issuer_key": root, "delegate_key": delegate}],
+        [{"certificate": revoke, "issuer_key": root}],
+    )
+    assert keys["delegate-revoke"] == delegate
+    assert grants["delegate-revoke"]["revoked_at"] == 10
+
+
+def test_consent_recovery_authority_delegation_revocation_rejects_wrong_issuer():
+    root, delegate, impostor = b"A" * 32, b"B" * 32, b"C" * 32
+    grant = SQLiteInvitationRegistry.create_consent_recovery_authority_delegation(
+        issuer_authority_id="root-wrong", issuer_key_id="root-v1",
+        delegate_authority_id="delegate-wrong", delegate_key_id="delegate-v1",
+        authority_ids=["authority-wrong"], min_sequence=1, max_sequence=9,
+        can_delegate=False, issued_at="2026-12-13T02:02:00+00:00",
+        issuer_key=root, delegate_key=delegate,
+    )
+    revoke = SQLiteInvitationRegistry.create_consent_recovery_authority_delegation_revocation(
+        issuer_authority_id="root-wrong", issuer_key_id="root-v1",
+        delegate_authority_id="delegate-wrong", delegate_key_id="delegate-v1",
+        effective_sequence=5, issued_at="2026-12-13T02:03:00+00:00",
+        reason_code="key_compromise", issuer_key=root,
+    )
+    with pytest.raises(ValueError, match="signer"):
+        SQLiteInvitationRegistry._verified_consent_recovery_authority_delegations(
+            {"root-wrong": root},
+            [{"certificate": grant, "issuer_key": root, "delegate_key": delegate}],
+            [{"certificate": revoke, "issuer_key": impostor}],
+        )
+
+
+def test_consent_recovery_authority_delegation_revocation_rejects_duplicate_and_out_of_grant_cutover():
+    root, delegate = b"E" * 32, b"F" * 32
+    grant = SQLiteInvitationRegistry.create_consent_recovery_authority_delegation(
+        issuer_authority_id="root-dup", issuer_key_id="root-v1",
+        delegate_authority_id="delegate-dup", delegate_key_id="delegate-v1",
+        authority_ids=["authority-dup"], min_sequence=3, max_sequence=8,
+        can_delegate=False, issued_at="2026-12-13T02:04:00+00:00",
+        issuer_key=root, delegate_key=delegate,
+    )
+    revoke = SQLiteInvitationRegistry.create_consent_recovery_authority_delegation_revocation(
+        issuer_authority_id="root-dup", issuer_key_id="root-v1",
+        delegate_authority_id="delegate-dup", delegate_key_id="delegate-v1",
+        effective_sequence=9, issued_at="2026-12-13T02:05:00+00:00",
+        reason_code="key_compromise", issuer_key=root,
+    )
+    entry = {"certificate": revoke, "issuer_key": root}
+    with pytest.raises(ValueError, match="lifetime"):
+        SQLiteInvitationRegistry._verified_consent_recovery_authority_delegations(
+            {"root-dup": root},
+            [{"certificate": grant, "issuer_key": root, "delegate_key": delegate}],
+            [entry],
+        )
