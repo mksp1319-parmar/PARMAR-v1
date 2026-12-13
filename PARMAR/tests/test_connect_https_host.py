@@ -1,3 +1,4 @@
+import base64
 import hashlib
 import shutil
 import socket
@@ -1321,3 +1322,187 @@ def test_mtls_host_rejects_absent_or_untrusted_client_certificates(
     assert registry.pending_for_owner(owner_id="mtls-deny-owner") == ()
     assert host._active_connections == 0
     assert host.shutdown(wait=True, timeout=0) is True
+
+
+
+@pytestmark_tls
+def test_https_host_composes_oauth_pkce_bearer_mcp_and_owner_revocation(
+    tmp_path, server_certificate,
+):
+    from urllib.parse import parse_qs, urlencode, urlsplit
+
+    from PARMAR.connect.oauth import OAuthClientRegistration, OAuthClientRegistry
+    from PARMAR.connect.oauth_http import OAuthAuthorizationHTTPHandler
+    from PARMAR.connect.tokens import SQLiteAccessTokenResolver
+
+    cert, key = server_certificate
+    server_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    server_context.minimum_version = ssl.TLSVersion.TLSv1_2
+    server_context.load_cert_chain(str(cert), str(key))
+
+    issuer = "https://parmar.example"
+    resource = issuer + "/mcp"
+    client_id = "https-host-oauth-client"
+    redirect_uri = "https://client.example/callback"
+    verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
+    challenge = base64.urlsafe_b64encode(
+        hashlib.sha256(verifier.encode()).digest()
+    ).rstrip(b"=").decode()
+    params = {
+        "response_type": "code",
+        "client_id": client_id,
+        "redirect_uri": redirect_uri,
+        "scope": "connect.tools.read",
+        "state": "host-integration-state-with-sufficient-entropy",
+        "code_challenge": challenge,
+        "code_challenge_method": "S256",
+    }
+    clients = OAuthClientRegistry((
+        OAuthClientRegistration(
+            client_id=client_id,
+            redirect_uris=(redirect_uri,),
+            allowed_scopes=frozenset({"connect.tools.read"}),
+        ),
+    ))
+    registry = SQLiteInvitationRegistry(tmp_path / "https-oauth-mcp.sqlite3")
+    invitation = registry.create(
+        owner_id="https-owner", scopes={"connect.tools.read"}
+    )
+    pending = registry.submit_request(
+        invitation_id=invitation.invitation_id,
+        invitation_token=invitation.token,
+        client_id=client_id,
+        client_name="HTTPS OAuth MCP Test",
+        requested_scopes={"connect.tools.read"},
+    )
+    approved = registry.decide(
+        owner_id="https-owner",
+        request_id=pending.request_id,
+        decision="accept",
+        approved_scopes={"connect.tools.read"},
+    )
+
+    token_service = OAuthTokenEndpoint(
+        registry=registry, clients=clients, issuer=issuer, resource=resource
+    )
+    authorization_handler = OAuthAuthorizationHTTPHandler(
+        registry=registry, clients=clients,
+        authorization_endpoint=issuer + "/oauth/authorize",
+    )
+    access_resolver = SQLiteAccessTokenResolver(
+        registry=registry, clients=clients, issuer=issuer, resource=resource
+    )
+    transport = StreamableHTTPTransport(authorization_resolver=access_resolver)
+    owner_context = object()
+    adapter = ConnectExternalHTTPAdapter(
+        discovery=OAuthDiscovery(issuer=issuer, resource=resource, clients=clients),
+        token_handler=OAuthTokenHTTPHandler(endpoint=token_service),
+        mcp_transport=transport,
+        authorization_handler=authorization_handler,
+        authorization_context_resolver=lambda context: (
+            ("https-owner", approved.request_id)
+            if context is owner_context else (None, None)
+        ),
+    )
+    host = make_host(
+        tmp_path, tls_context=server_context, adapter=adapter,
+        owner_context_resolver=lambda _tls: owner_context,
+    )
+
+    def request(method, path, body=b"", headers=None):
+        headers = dict(headers or {})
+        headers.setdefault("Host", "parmar.example")
+        headers.setdefault("Connection", "close")
+        headers.setdefault("Content-Length", str(len(body)))
+        header_bytes = b"".join(
+            f"{name}: {value}\r\n".encode("ascii")
+            for name, value in headers.items()
+        )
+        raw = (
+            f"{method} {path} HTTP/1.1\r\n".encode("ascii")
+            + header_bytes + b"\r\n" + body
+        )
+        server_side, client_side = socket.socketpair()
+        return _serve_tls_request(
+            host, server_side, client_side, raw, cert,
+        )
+
+    def split_response(raw):
+        head, body = raw.split(b"\r\n\r\n", 1)
+        lines = head.decode("latin-1").split("\r\n")
+        status = int(lines[0].split(" ", 2)[1])
+        headers = {}
+        for line in lines[1:]:
+            name, value = line.split(":", 1)
+            headers[name.lower()] = value.strip()
+        return status, headers, body
+
+    auth_response = request(
+        "GET", "/oauth/authorize?" + urlencode(params)
+    )
+    auth_status, auth_headers, _ = split_response(auth_response)
+    assert auth_status == 302
+    authorization_query = parse_qs(urlsplit(auth_headers["location"]).query)
+    assert authorization_query["state"] == [params["state"]]
+    code = authorization_query["code"][0]
+
+    token_form = urlencode({
+        "grant_type": "authorization_code",
+        "client_id": client_id,
+        "code": code,
+        "redirect_uri": redirect_uri,
+        "code_verifier": verifier,
+        "resource": resource,
+    }).encode()
+    token_raw = request(
+        "POST", "/oauth/token", token_form,
+        {"Content-Type": "application/x-www-form-urlencoded"},
+    )
+    token_status, _token_headers, token_body = split_response(token_raw)
+    assert token_status == 200
+    access_token = json.loads(token_body)["access_token"]
+
+    initialize = json.dumps({
+        "jsonrpc": "2.0", "id": 1, "method": "initialize",
+        "params": {
+            "protocolVersion": "2025-03-26",
+            "capabilities": {},
+            "clientInfo": {"name": client_id, "version": "1.0"},
+        },
+    }).encode()
+    initialize_raw = request(
+        "POST", "/mcp", initialize,
+        {
+            "Content-Type": "application/json",
+            "Accept": "application/json, text/event-stream",
+            "MCP-Protocol-Version": "2025-03-26",
+        },
+    )
+    initialize_status, _initialize_headers, _initialize_body = split_response(initialize_raw)
+    assert initialize_status == 200
+
+    call = json.dumps({
+        "jsonrpc": "2.0", "id": 2, "method": "tools/call",
+        "params": {"name": "parmar.get_status", "arguments": {}},
+    }).encode()
+    bearer_headers = {
+        "Content-Type": "application/json",
+        "Accept": "application/json, text/event-stream",
+        "MCP-Protocol-Version": "2025-03-26",
+        "Authorization": "Bearer " + access_token,
+    }
+    call_raw = request("POST", "/mcp", call, bearer_headers)
+    call_status, _call_headers, call_body = split_response(call_raw)
+    assert call_status == 200
+    assert b"error" not in call_body.lower()
+
+    with registry._connect() as db:
+        family_id = db.execute(
+            "SELECT family_id FROM connect_oauth_families"
+        ).fetchone()["family_id"]
+    assert registry.revoke_oauth_token_family(
+        owner_id="https-owner", family_id=family_id
+    )
+    revoked_raw = request("POST", "/mcp", call, bearer_headers)
+    revoked_status, _revoked_headers, _revoked_body = split_response(revoked_raw)
+    assert revoked_status == 401
