@@ -2571,6 +2571,40 @@ def test_connect_140_signed_trust_decisions_retain_allow_and_deny_outcomes(tmp_p
         retention_trusted, actor_keys=retention_keys, package_key=package_key,
         expected_package_key_id="retention-history-package")
     assert retention_verified["verified"] is True and retention_verified["event_count"] == 3
+    retention_aware_replay = registry.replay_consent_recovery_authority_delegation_verification_anchor_trust_decision_with_portable_retention_evidence(
+        "decision-allow-1", decision_history_export=trusted_package,
+        retention_history_export=retention_trusted,
+        decision_keys={"offline-decision-authority": decision_key},
+        decision_history_package_key=package_key,
+        expected_decision_history_package_key_id="decision-history-package",
+        retention_actor_keys=retention_keys, retention_package_key=package_key,
+        expected_retention_package_key_id="retention-history-package",
+        as_of="2027-01-02T00:00:00+00:00",
+        trusted_initial_key_id="connect-140-anchor",
+        anchor_keys={"connect-140-anchor": anchor_key},
+        recovery_authority_keys={},
+        checkpoint_keys={"connect-140-checkpoint": checkpoint_key},
+        receipt_package_key=package_key)
+    assert retention_aware_replay["verified"] is True
+    assert retention_aware_replay["replay"]["outcome"] == "allow"
+    assert retention_aware_replay["retention"]["status"] == "legal_hold"
+    altered_decision_package = dict(trusted_package)
+    altered_decision_package["head_hash"] = "f" * 64
+    with pytest.raises(ValueError, match="package signature or digest is invalid"):
+        registry.replay_consent_recovery_authority_delegation_verification_anchor_trust_decision_with_portable_retention_evidence(
+            "decision-allow-1", decision_history_export=altered_decision_package,
+            retention_history_export=retention_trusted,
+            decision_keys={"offline-decision-authority": decision_key},
+            decision_history_package_key=package_key,
+            expected_decision_history_package_key_id="decision-history-package",
+            retention_actor_keys=retention_keys, retention_package_key=package_key,
+            expected_retention_package_key_id="retention-history-package",
+            as_of="2027-01-02T00:00:00+00:00",
+            trusted_initial_key_id="connect-140-anchor",
+            anchor_keys={"connect-140-anchor": anchor_key},
+            recovery_authority_keys={},
+            checkpoint_keys={"connect-140-checkpoint": checkpoint_key},
+            receipt_package_key=package_key)
     portable_held = SQLiteInvitationRegistry.get_consent_recovery_authority_delegation_verification_anchor_trust_decision_retention_status_from_export(
         retention_trusted, actor_keys=retention_keys, package_key=package_key,
         expected_package_key_id="retention-history-package",
