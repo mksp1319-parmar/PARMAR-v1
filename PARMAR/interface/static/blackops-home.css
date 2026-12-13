@@ -1,0 +1,190 @@
+/* PARMAR BLACK OPS Home skin.
+   Scoped to Home only. Existing app.js, backend APIs, Settings, VOKKI and AETHER
+   remain authoritative; this file changes presentation, not execution policy. */
+#section-home.home-5000 {
+  --home-void: #050607;
+  --home-charcoal: #101417;
+  --home-silver: #e6ece8;
+  --home-muted: #98a69e;
+  --home-copper: #52b282;
+  --home-champagne: #c7d8ce;
+  --home-line: rgba(125, 170, 146, .18);
+  color: var(--home-silver);
+  background:
+    radial-gradient(ellipse at 50% 42%, rgba(48, 117, 82, .11), transparent 43%),
+    linear-gradient(180deg, #070a0b, #050607 72%);
+}
+#section-home.home-5000 .home-infinite {
+  background:
+    radial-gradient(circle at 50% 45%, rgba(82, 178, 130, .075), transparent 34%),
+    linear-gradient(90deg, transparent 49.95%, rgba(82,178,130,.025) 50%, transparent 50.05%);
+}
+#section-home.home-5000 .home-infinite::before {
+  background:
+    radial-gradient(circle at 50% 43%, rgba(82,178,130,.075), transparent 35%),
+    linear-gradient(90deg, transparent 49.9%, rgba(82,178,130,.025) 50%, transparent 50.1%);
+}
+#section-home.home-5000 .home-reference-kicker {
+  color: rgba(206, 226, 214, .82);
+  letter-spacing: .25em;
+}
+#section-home.home-5000 .home-reference-rule {
+  background: linear-gradient(90deg, transparent, #52b282, transparent);
+}
+#section-home.home-5000 .home-reference-subtitle {
+  color: rgba(191, 207, 197, .68);
+}
+#section-home.home-5000 .home-architecture-arch {
+  border-color: rgba(82,178,130,.12);
+  box-shadow: 0 0 0 24px rgba(82,178,130,.012), 0 0 0 58px rgba(82,178,130,.008);
+}
+#section-home.home-5000 .home-architecture-horizon {
+  box-shadow: 0 0 34px rgba(82,178,130,.16);
+}
+#section-home.home-5000 .home-architecture-floor {
+  border-color: rgba(82,178,130,.15);
+  background: repeating-radial-gradient(ellipse at center, transparent 0 28px, rgba(82,178,130,.045) 29px 30px, transparent 31px 58px);
+}
+#section-home.home-5000 .home-core-halo {
+  box-shadow: 0 0 90px rgba(82,178,130,.13), inset 0 0 44px rgba(185,220,198,.055);
+}
+#section-home.home-5000 .home-knot-object img {
+  filter: drop-shadow(0 0 20px rgba(175,220,190,.16));
+}
+#section-home.home-5000 .home-orb-shell {
+  box-shadow: inset 0 0 34px rgba(82,178,130,.13), 0 0 44px rgba(82,178,130,.10);
+}
+#section-home.home-5000 .home-orb-ring {
+  border-color: rgba(111,194,151,.26);
+}
+#section-home.home-5000 .home-orb-core {
+  background: radial-gradient(circle, rgba(166,224,187,.9), rgba(82,178,130,.26) 42%, transparent 72%);
+}
+#section-home.home-5000 .home-intelligence-caption span {
+  color: rgba(192,220,202,.82);
+}
+#section-home.home-5000 .home-intelligence-caption small {
+  color: rgba(152,166,158,.72);
+}
+#section-home.home-5000 .home-reference-status-item {
+  border-color: rgba(82,178,130,.20);
+  color: #e6ece8;
+  background: linear-gradient(145deg, rgba(16,22,20,.90), rgba(5,8,8,.91));
+  box-shadow: inset 0 1px rgba(255,255,255,.025), 0 12px 32px rgba(0,0,0,.20);
+}
+#section-home.home-5000 .home-reference-status-item:hover,
+#section-home.home-5000 .home-reference-status-item:focus-visible {
+  border-color: rgba(82,178,130,.48);
+  background: linear-gradient(145deg, rgba(20,35,27,.94), rgba(7,11,9,.96));
+}
+#section-home.home-5000 .home-status-emblem {
+  color: #80c99e;
+  background: rgba(82,178,130,.10);
+}
+#section-home.home-5000 .home-reference-dock {
+  border-color: rgba(82,178,130,.22);
+  background: linear-gradient(180deg, rgba(18,25,22,.94), rgba(5,8,8,.97));
+  box-shadow: 0 18px 48px rgba(0,0,0,.46), inset 0 1px rgba(255,255,255,.045);
+}
+#section-home.home-5000 .home-reference-dock button {
+  color: #cbd8d0;
+  border-color: rgba(82,178,130,.12);
+}
+#section-home.home-5000 .home-reference-dock button:hover,
+#section-home.home-5000 .home-reference-dock button:focus-visible {
+  color: #f1f7f3;
+  border-color: rgba(82,178,130,.42);
+  background: rgba(82,178,130,.09);
+}
+#section-home.home-5000 .home-command-surface {
+  border-color: rgba(82,178,130,.30);
+  background: linear-gradient(145deg, rgba(18,24,22,.97), rgba(5,8,8,.985));
+  box-shadow: 0 18px 56px rgba(0,0,0,.48), 0 0 32px rgba(82,178,130,.055), inset 0 1px rgba(255,255,255,.035);
+}
+#section-home.home-5000 .home-command-surface:focus-within {
+  border-color: rgba(82,178,130,.58);
+  box-shadow: 0 18px 56px rgba(0,0,0,.48), 0 0 0 3px rgba(82,178,130,.08);
+}
+#section-home.home-5000 .home-command-surface textarea {
+  color: #e6ece8;
+  caret-color: #80c99e;
+}
+#section-home.home-5000 .home-command-surface textarea::placeholder {
+  color: rgba(152,166,158,.70);
+}
+#section-home.home-5000 .home-command-plus,
+#section-home.home-5000 .home-command-voice,
+#section-home.home-5000 .home-command-send {
+  border-color: rgba(82,178,130,.24);
+  color: #d9e8de;
+  background: linear-gradient(145deg, rgba(28,43,34,.92), rgba(9,14,11,.98));
+}
+#section-home.home-5000 .home-command-send {
+  color: #06110a;
+  background: linear-gradient(145deg, #8bd3a7, #4d9f72);
+}
+#section-home.home-5000 .home-mode-switcher button[aria-pressed="true"] {
+  color: #e6f4ea;
+  background: rgba(82,178,130,.15);
+}
+#section-home.home-5000 .home-command-footer {
+  border-top-color: rgba(82,178,130,.12);
+}
+#section-home.home-5000 .home-explore-link,
+#section-home.home-5000 .home-mission-state,
+#section-home.home-5000 .home-mission-continuity,
+#section-home.home-5000 .home-human-alert {
+  border-color: rgba(82,178,130,.18);
+  background: linear-gradient(145deg, rgba(15,21,18,.94), rgba(6,9,8,.96));
+}
+#section-home.home-5000 .home-explore-link:hover,
+#section-home.home-5000 .home-explore-link:focus-visible {
+  border-color: rgba(82,178,130,.44);
+  background: rgba(82,178,130,.075);
+}
+#section-home.home-5000 .home-mode-heading > span,
+#section-home.home-5000 .home-mission-state > span {
+  color: #82c89e;
+}
+#section-home.home-5000 :focus-visible {
+  outline-color: #75c795;
+  outline-offset: 3px;
+}
+body[data-active-section="home"] .topbar {
+  border-bottom-color: rgba(82,178,130,.16);
+  background: linear-gradient(180deg, rgba(7,10,9,.96), rgba(7,10,9,.82));
+}
+@media (max-width: 760px) {
+  #section-home.home-5000 .home-infinite {
+    background:
+      radial-gradient(ellipse at 50% 38%, rgba(82,178,130,.13), transparent 43%),
+      radial-gradient(ellipse at 50% 100%, rgba(38,94,64,.12), transparent 52%),
+      linear-gradient(180deg,#050707,#090d0b 56%,#030505);
+  }
+  #section-home.home-5000 .home-architecture-arch {
+    border-color: rgba(82,178,130,.18);
+    box-shadow: 0 0 0 14px rgba(82,178,130,.02), 0 0 0 34px rgba(82,178,130,.014);
+  }
+  #section-home.home-5000 .home-reference-dock {
+    border-color: rgba(82,178,130,.26);
+    background: linear-gradient(180deg,rgba(18,26,21,.96),rgba(5,8,7,.98));
+  }
+  #section-home.home-5000 .home-reference-dock button {
+    border-color: rgba(82,178,130,.15);
+  }
+  #section-home.home-5000 .home-command-surface {
+    border-color: rgba(82,178,130,.32);
+    background: linear-gradient(145deg,rgba(18,25,21,.98),rgba(5,8,7,.99));
+    box-shadow: 0 14px 40px rgba(0,0,0,.54),0 0 28px rgba(82,178,130,.07);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #section-home.home-5000 *,
+  #section-home.home-5000 *::before,
+  #section-home.home-5000 *::after {
+    scroll-behavior: auto !important;
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+  }
+}
