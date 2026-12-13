@@ -60,7 +60,7 @@ jobs:
       - name: Render Blender inspection previews for all 13 candidates
         run: |
           set -euo pipefail
-          for id in riven nyra althea; do
+          for id in riven nyra althea javian nikush avika spark arvian elara pram siena nexra kiara; do
             upper="$(tr '[:lower:]' '[:upper:]' <<< "$id")"
             if [ "$id" = "riven" ]; then
               blender --background --python-exit-code 1 --python riven_pipeline/create_blend.py -- \
@@ -75,7 +75,7 @@ jobs:
       - name: Render and verify facial expressions and visemes for all 13 candidates
         run: |
           set -euo pipefail
-          for id in riven nyra althea; do
+          for id in riven nyra althea javian nikush avika spark arvian elara pram siena nexra kiara; do
             upper="$(tr '[:lower:]' '[:upper:]' <<< "$id")"
             blender --background --python-exit-code 1 \
               --python tools/voki/render_morph_diagnostics.py -- \
