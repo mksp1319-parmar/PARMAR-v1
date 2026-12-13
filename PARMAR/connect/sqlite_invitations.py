@@ -6779,6 +6779,17 @@ class SQLiteInvitationRegistry(InvitationRegistry):
             package_key=retention_package_key,
             expected_package_key_id=expected_retention_package_key_id,
             decision_id=safe_id, as_of=as_of, policy_version=retention_policy_version)
+        policy_binding = {
+            "policy_id": retention["policy_id"],
+            "policy_version": retention["policy_version"],
+            "policy_ruleset_sha256": retention["policy_ruleset_sha256"],
+        }
+        verified_policy = self.verify_consent_recovery_authority_delegation_verification_anchor_trust_decision_retention_policy_binding(
+            policy_binding, expected_policy_id="parmar-decision-retention",
+            expected_policy_version=retention_policy_version)
+        if (verified_policy["policy_ruleset_sha256"] != retention["policy_ruleset_sha256"]
+            or retention["history_head_hash"] != retention_history["head_hash"]):
+            raise ValueError("CONNECT end-to-end replay evidence or policy binding is inconsistent.")
         return {"verified": True, "decision_id": safe_id, "replay": replay,
                 "retention": retention,
                 "decision_history_sha256": decision_history["package_sha256"],
