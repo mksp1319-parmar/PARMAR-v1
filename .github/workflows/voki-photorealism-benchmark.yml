@@ -8,6 +8,7 @@ on:
       - 'tools/voki/render_morph_diagnostics.py'
       - 'tests/test_render_morph_diagnostics.py'
       - 'tests/test_voki_candidate_validation.py'
+      - 'tests/test_voki_skinning_validation.py'
       - 'riven_pipeline/create_blend.py'
       - 'riven_pipeline/create_character_blend.py'
       - '.github/workflows/voki-photorealism-benchmark.yml'
@@ -75,6 +76,8 @@ jobs:
         run: python3 -m unittest discover -s tests -p 'test_render_morph_diagnostics.py' -v
       - name: Test full-body candidate structural gate
         run: python3 -m unittest discover -s tests -p 'test_voki_candidate_validation.py' -v
+      - name: Test decoded vertex skinning and weighted body coverage
+        run: python3 -m unittest discover -s tests -p 'test_voki_skinning_validation.py' -v
       - name: Render and verify facial expressions and visemes for all 13 candidates
         run: |
           set -euo pipefail
