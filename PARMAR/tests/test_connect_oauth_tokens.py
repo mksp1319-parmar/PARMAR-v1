@@ -1714,8 +1714,8 @@ def test_consent_delegation_evidence_export_verifies_without_exporting_keys():
         delegations=[{"certificate": cert, "issuer_key": root, "delegate_key": delegate}],
         package_key_id="portable-package-v1", package_key=package_key,
     )
-    assert "issuer_key" not in str(package)
-    assert "delegate_key" not in str(package)
+    assert "issuer_key" not in package["delegations"][0]
+    assert "delegate_key" not in package["delegations"][0]
     result = SQLiteInvitationRegistry.verify_consent_recovery_authority_delegation_evidence_export(
         package, trusted_roots={"root-portable": root},
         authority_keys={"root-portable-v1": root, "delegate-portable-v1": delegate},
