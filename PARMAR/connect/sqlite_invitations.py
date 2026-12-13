@@ -299,6 +299,7 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                     redirect_uri TEXT NOT NULL,
                     code_digest TEXT NOT NULL UNIQUE,
                     code_challenge TEXT NOT NULL,
+                    resource TEXT,
                     scopes_json TEXT NOT NULL,
                     created_at TEXT NOT NULL,
                     expires_at TEXT NOT NULL,
@@ -390,6 +391,11 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                 CREATE INDEX IF NOT EXISTS idx_connect_oauth_refresh_digest
                     ON connect_oauth_refresh_tokens(token_digest, status);
             """)
+            oauth_code_columns = {row["name"] for row in db.execute("PRAGMA table_info(connect_oauth_codes)").fetchall()}
+            if "resource" not in oauth_code_columns:
+                db.execute("ALTER TABLE connect_oauth_codes ADD COLUMN resource TEXT")
+            # Codes issued before resource binding cannot be safely redeemed under RFC 8707.
+            db.execute("UPDATE connect_oauth_codes SET status='revoked' WHERE resource IS NULL AND status='issued'")
             family_columns = {row["name"] for row in db.execute("PRAGMA table_info(connect_oauth_families)").fetchall()}
             if "request_id" not in family_columns:
                 db.execute("ALTER TABLE connect_oauth_families ADD COLUMN request_id TEXT REFERENCES connect_requests(request_id)")
@@ -696,11 +702,12 @@ class SQLiteInvitationRegistry(InvitationRegistry):
             db.execute(
                 """INSERT INTO connect_oauth_codes
                 (code_id, request_id, owner_id, client_id, redirect_uri, code_digest,
-                 code_challenge, scopes_json, created_at, expires_at, status)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'issued')""",
+                 code_challenge, resource, scopes_json, created_at, expires_at, status)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'issued')""",
                 (code_id, request_key, owner, authorization_request.client_id,
                  authorization_request.redirect_uri, digest,
-                 authorization_request.code_challenge, json.dumps(sorted(authorization_request.scopes)),
+                 authorization_request.code_challenge, authorization_request.resource,
+                 json.dumps(sorted(authorization_request.scopes)),
                  current.isoformat(), expires.isoformat()),
             )
             db.commit()
@@ -730,6 +737,9 @@ class SQLiteInvitationRegistry(InvitationRegistry):
             if row["client_id"] != client_id or row["redirect_uri"] != redirect_uri:
                 db.rollback()
                 raise AuthorizationCodeError("Authorization code client or redirect URI mismatch.")
+            if row["resource"] is None or row["resource"] != resource:
+                db.rollback()
+                raise AuthorizationCodeError("Authorization code protected-resource mismatch.")
             if not verify_pkce_s256(code_verifier, row["code_challenge"]):
                 db.rollback()
                 raise AuthorizationCodeError("Authorization code PKCE verification failed.")

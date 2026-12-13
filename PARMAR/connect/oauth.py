@@ -25,7 +25,7 @@ _STATE_RE = re.compile(r"^[\x21-\x7e]{16,512}$")
 _SCOPE_RE = re.compile(r"^[a-z][a-z0-9._:-]{0,63}$")
 _AUTHORIZATION_FIELDS = frozenset({
     "response_type", "client_id", "redirect_uri", "scope", "state",
-    "code_challenge", "code_challenge_method",
+    "code_challenge", "code_challenge_method", "resource",
 })
 
 
@@ -132,6 +132,7 @@ class OAuthAuthorizationRequest:
     state: str
     code_challenge: str
     code_challenge_method: str = "S256"
+    resource: str = ""
 
 
 def validate_authorization_request(
@@ -152,6 +153,20 @@ def validate_authorization_request(
     state = value.get("state")
     challenge = value.get("code_challenge")
     method = value.get("code_challenge_method")
+    resource = value.get("resource")
+
+    if (not isinstance(resource, str) or not resource or len(resource) > 2048
+        or any(ord(char) <= 32 or ord(char) == 127 for char in resource)):
+        raise OAuthAuthorizationError("A valid protected-resource identifier is required.")
+    try:
+        parsed_resource = urlsplit(resource)
+        _ = parsed_resource.port
+    except ValueError as exc:
+        raise OAuthAuthorizationError("Protected-resource identifier is invalid.") from exc
+    if (parsed_resource.scheme != "https" or not parsed_resource.hostname
+        or parsed_resource.username is not None or parsed_resource.password is not None
+        or parsed_resource.query or parsed_resource.fragment):
+        raise OAuthAuthorizationError("Protected-resource identifier must be a canonical HTTPS URI.")
 
     if response_type != "code":
         raise OAuthAuthorizationError("Only the authorization-code response type is supported.")
@@ -183,6 +198,7 @@ def validate_authorization_request(
         scopes=scopes,
         state=state,
         code_challenge=challenge,
+        resource=resource,
     )
 
 

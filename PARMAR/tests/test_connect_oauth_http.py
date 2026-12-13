@@ -8,7 +8,7 @@ import pytest
 
 from PARMAR.connect.oauth import OAuthClientRegistration, OAuthClientRegistry
 from PARMAR.connect.oauth_http import OAuthAuthorizationHTTPHandler, OAuthTokenHTTPHandler
-from PARMAR.connect.sqlite_invitations import SQLiteInvitationRegistry
+from PARMAR.connect.sqlite_invitations import AuthorizationCodeError, SQLiteInvitationRegistry
 from PARMAR.connect.tokens import OAuthTokenEndpoint
 
 NOW = datetime(2026, 12, 12, tzinfo=timezone.utc)
@@ -33,6 +33,7 @@ AUTH_PARAMS = {
     "state": "state-value-with-adequate-entropy",
     "code_challenge": CHALLENGE,
     "code_challenge_method": "S256",
+    "resource": RESOURCE,
 }
 
 
@@ -87,6 +88,7 @@ def test_authorization_handler_issues_code_only_for_trusted_owner_approved_reque
     assert query["tenant"] == ["acme"]
     assert len(query["code"][0]) >= 40
     assert query["state"] == [AUTH_PARAMS["state"]]
+    assert query["iss"] == [ISSUER]
     assert response.headers["Cache-Control"] == "no-store"
     assert response.headers["Referrer-Policy"] == "no-referrer"
     assert response.body == b""
@@ -168,6 +170,29 @@ def test_authorization_handler_refuses_untrusted_endpoint_configuration(registry
                 registry=registry, clients=CLIENTS,
                 authorization_endpoint=url,
             )
+
+
+def test_authorization_code_is_bound_to_exact_resource(registry, approved_request):
+    authorization = OAuthAuthorizationHTTPHandler(
+        registry=registry, clients=CLIENTS,
+        authorization_endpoint=ISSUER + "/oauth/authorize",
+    ).handle_get(
+        AUTH_PARAMS, owner_id="owner-1",
+        approved_request_id=approved_request.request_id,
+    )
+    code = parse_qs(urlsplit(authorization.headers["Location"]).query)["code"][0]
+    with pytest.raises(AuthorizationCodeError, match="protected-resource mismatch"):
+        registry.exchange_authorization_code(
+            code=code, client_id=CLIENT.client_id, redirect_uri=REDIRECT,
+            code_verifier=VERIFIER, issuer=ISSUER,
+            resource="https://attacker.example/mcp", now=NOW,
+        )
+    # A failed resource comparison must not consume the code.
+    result = registry.exchange_authorization_code(
+        code=code, client_id=CLIENT.client_id, redirect_uri=REDIRECT,
+        code_verifier=VERIFIER, issuer=ISSUER, resource=RESOURCE, now=NOW,
+    )
+    assert result["resource"] == RESOURCE
 
 
 def test_token_http_handler_exchanges_code_with_strict_form_and_no_cache(registry, approved_request, token_service):

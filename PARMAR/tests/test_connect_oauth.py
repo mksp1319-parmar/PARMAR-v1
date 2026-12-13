@@ -33,6 +33,7 @@ def authorization_request(**overrides):
         "state": "state-value-with-adequate-entropy",
         "code_challenge": CHALLENGE,
         "code_challenge_method": "S256",
+        "resource": "https://parmar.example/mcp",
     }
     request.update(overrides)
     return request
@@ -44,6 +45,7 @@ def test_registered_public_client_and_exact_redirect_are_accepted():
     assert result.redirect_uri == CLIENT.redirect_uris[0]
     assert result.scopes == frozenset({"connect.tools.read"})
     assert result.code_challenge_method == "S256"
+    assert result.resource == "https://parmar.example/mcp"
 
 
 @pytest.mark.parametrize("redirect_uri", [
@@ -80,6 +82,17 @@ def test_duplicate_or_escalated_scopes_are_rejected():
         validate_authorization_request(authorization_request(scope="connect.tools.read connect.tools.read"), clients=REGISTRY)
     with pytest.raises(OAuthAuthorizationError):
         validate_authorization_request(authorization_request(scope="connect.tools.read connect.memory.read"), clients=REGISTRY)
+
+
+def test_missing_or_non_https_resource_is_rejected():
+    for value in (None, "http://parmar.example/mcp", "https://parmar.example/mcp?x=1", "https://user@parmar.example/mcp"):
+        request = authorization_request()
+        if value is None:
+            request.pop("resource")
+        else:
+            request["resource"] = value
+        with pytest.raises(OAuthAuthorizationError):
+            validate_authorization_request(request, clients=REGISTRY)
 
 
 def test_unknown_parameters_are_rejected():

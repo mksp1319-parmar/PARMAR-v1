@@ -62,6 +62,7 @@ class OAuthAuthorizationHTTPHandler:
         self._registry = registry
         self._clients = clients
         self._endpoint = authorization_endpoint
+        self._issuer = f"{parsed.scheme}://{parsed.netloc}"
 
     def handle_query_string(
         self,
@@ -131,7 +132,7 @@ class OAuthAuthorizationHTTPHandler:
             names = [key for key, _ in query]
             if len(set(names)) != len(names):
                 raise ValueError("Duplicate redirect query parameter.")
-            if any(key in {"code", "state", "error", "error_description"} for key in names):
+            if any(key in {"code", "state", "iss", "error", "error_description"} for key in names):
                 raise ValueError("Redirect query collides with OAuth response parameters.")
         except (UnicodeDecodeError, ValueError):
             return _response(400, {"error": "invalid_request"})
@@ -147,7 +148,7 @@ class OAuthAuthorizationHTTPHandler:
         except (OSError, RuntimeError, sqlite3.Error):
             return _response(503, {"error": "temporarily_unavailable"})
 
-        query.extend((("code", code), ("state", authorization.state)))
+        query.extend((("code", code), ("state", authorization.state), ("iss", self._issuer)))
         location = urlunsplit((
             redirect.scheme,
             redirect.netloc,
