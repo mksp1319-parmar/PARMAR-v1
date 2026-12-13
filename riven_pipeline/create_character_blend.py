@@ -1,7 +1,8 @@
 import bpy, sys, json, re
 from mathutils import Vector
 from pathlib import Path
-argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from riven_pipeline.photorealism.viseme_meshes import (\n    CANONICAL_VISEMES, activate_viseme, collect_viseme_meshes,\n    missing_visemes, reset_visemes,\n)\nargv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 def arg(k, default=None): return argv[argv.index(k)+1] if k in argv else default
 src, outdir = Path(arg("--input")), Path(arg("--outdir", "dist"))
 name = arg("--name", "Character").upper()
@@ -37,13 +38,13 @@ scene.world.color=(0.025,0.025,0.03)
 scene.render.filepath=str(outdir/f"{name}_preview_blender.png")
 bpy.ops.render.render(write_still=True)
 
-viseme_names=["viseme_CH","viseme_DD","viseme_E","viseme_FF","viseme_I","viseme_O","viseme_PP","viseme_RR","viseme_SS","viseme_TH","viseme_U","viseme_aa","viseme_kk","viseme_nn"]
-body_candidates=[o for o in objects if o.data.shape_keys is not None]
-body=next((o for o in body_candidates if set(viseme_names).issubset({k.name for k in o.data.shape_keys.key_blocks})),None)
-if body is None:
-    found={o.name:[k.name for k in o.data.shape_keys.key_blocks] for o in body_candidates}
-    raise SystemExit(f"No imported mesh contains all canonical speech-viseme shape keys: {found}")
-key_blocks=body.data.shape_keys.key_blocks
+viseme_names=list(CANONICAL_VISEMES)
+viseme_owners=collect_viseme_meshes(objects, viseme_names)
+missing=missing_visemes(viseme_owners)
+if missing:
+    found={o.name:[k.name for k in o.data.shape_keys.key_blocks] for o in objects if o.data.shape_keys is not None}
+    raise SystemExit(f"Missing canonical speech-viseme shape keys across all mesh objects: {missing}; found: {found}")
+viseme_mesh_report={name:[o.name for o in owners] for name,owners in viseme_owners.items()}
 viseme_dir=outdir/"visemes"
 viseme_dir.mkdir(parents=True,exist_ok=True)
 original_resolution=(scene.render.resolution_x,scene.render.resolution_y)
@@ -57,19 +58,16 @@ cam_data.ortho_scale=height*0.30
 scene.render.resolution_x=640
 scene.render.resolution_y=640
 for viseme in viseme_names:
-    for candidate in viseme_names:
-        key_blocks[candidate].value=0.0
-    key_blocks[viseme].value=1.0
+    activate_viseme(objects, viseme, viseme_names)
     scene.render.filepath=str(viseme_dir/f"{viseme}.png")
     bpy.ops.render.render(write_still=True)
-for viseme in viseme_names:
-    key_blocks[viseme].value=0.0
+reset_visemes(objects, viseme_names)
 scene.render.resolution_x,scene.render.resolution_y=original_resolution
 cam_data.ortho_scale=original_ortho
 cam.location=original_location
 cam.rotation_euler=original_rotation
 scene.render.filepath=str(outdir/f"{name}_preview_blender.png")
 bpy.ops.wm.save_as_mainfile(filepath=str(outdir/f"{name}.blend"))
-report={"character":name,"blend_file":str(outdir/f"{name}.blend"),"render_file":str(outdir/f"{name}_preview_blender.png"),"mesh_objects":len(objects),"armatures":len(armatures),"armature_bones":sum(len(o.data.bones) for o in armatures),"morph_meshes":sum(bool(getattr(o.data,"shape_keys",None)) for o in objects),"actions":len(bpy.data.actions),"speech_viseme_shape_count":len(viseme_names),"viseme_preview_count":len(list(viseme_dir.glob("*.png"))),"blender_version":bpy.app.version_string}
+report={"character":name,"blend_file":str(outdir/f"{name}.blend"),"render_file":str(outdir/f"{name}_preview_blender.png"),"mesh_objects":len(objects),"armatures":len(armatures),"armature_bones":sum(len(o.data.bones) for o in armatures),"morph_meshes":sum(bool(getattr(o.data,"shape_keys",None)) for o in objects),"actions":len(bpy.data.actions),"speech_viseme_shape_count":len(viseme_names),"viseme_preview_count":len(list(viseme_dir.glob("*.png"))),"viseme_mesh_owners":viseme_mesh_report,"blender_version":bpy.app.version_string}
 (outdir/f"{name}_blender_report.json").write_text(json.dumps(report,indent=2)+"\n")
 print(json.dumps(report,indent=2))
