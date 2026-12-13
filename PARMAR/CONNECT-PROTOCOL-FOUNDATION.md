@@ -490,3 +490,10 @@ The portable verifier checks the trusted and candidate checkpoint signatures, ou
 Added a signed validation report for each successfully verified portable delivery-evidence bundle. The report binds the evidence SHA-256, verification result, timestamp, key ID, canonical report digest, and HMAC signature. A separate verifier checks the report shape, digest, key ID, and signature without the source database.
 
 Successful report creation appends a dedicated SQLite hash-chained validation event containing report/evidence digests, key ID, and timestamp. The history can be integrity-checked and listed with a bounded limit. Failed evidence validation creates no success audit event. The local chain is tamper-evident, not immutable; it still requires independent backup/custody for stronger assurance. No network service, listener, automatic worker, restore, or runtime activation is introduced. Runtime NO-GO and owner approval requirements remain unchanged.
+
+
+## CONNECT-103 — validation report retention and anchored recovery
+
+Added an idempotent SQLite retention registry for signed delivery-validation reports. Retention verifies the report HMAC and canonical digest before storing the signed envelope, and links records through a local hash chain. Bounded listing and registry integrity verification are available.
+
+Added deterministic validation-report checkpoints, caller-key HMAC signing/verification, local checkpoint verification, and monotonic progression checks against an independently retained trusted checkpoint. The trusted prefix is compared against the exact local chain position; rollback and same-position fork are rejected. Checkpoints are not automatically published or independently immutable. Local retention and audit remain subject to the same SQLite custody boundary; keys and external anchors remain caller-managed. No network, worker, import, restore, listener, or runtime activation is enabled. Runtime NO-GO remains unchanged.
