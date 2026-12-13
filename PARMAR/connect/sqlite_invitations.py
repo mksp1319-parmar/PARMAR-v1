@@ -1959,7 +1959,7 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                 authority_timelines, authority_id, sequence,
             )
             if not isinstance(authority_key, bytes) or not hmac.compare_digest(trusted_authority, authority_key):
-                raise ValueError("CONNECT recovery authority key is not independently trusted by the verified cutover history.")
+                raise ValueError("CONNECT recovery authority key does not match the verified cutover history; it is not independently trusted.")
             revoked_id = cls._backup_key_id(cert.get("revoked_key_id"))
             if revoked_id in verified_revocations:
                 raise ValueError("CONNECT duplicate or replayed recovery revocation detected.")
@@ -5667,22 +5667,22 @@ class SQLiteInvitationRegistry(InvitationRegistry):
 
     @classmethod
     def sign_consent_recovery_authority_delegation_verification_anchor_receipt(
-        cls, *, receipt_id, nonce, anchor_key_id, anchor_sequence, checkpoint,
+        cls, *, receipt_id, nonce, anchor_key_id, anchor_sequence, checkpoint_envelope,
         issued_at, anchor_key,
     ):
         if not isinstance(anchor_key,bytes) or len(anchor_key)<32:
             raise ValueError("CONNECT delegation verification anchor key must be at least 32 bytes.")
         payload={"receipt_id":receipt_id,"nonce":nonce,"anchor_key_id":cls._backup_key_id(anchor_key_id),
-            "anchor_sequence":anchor_sequence,"checkpoint_sha256":checkpoint["checkpoint"]["checkpoint_sha256"],
-            "checkpoint_head_hash":checkpoint["checkpoint"]["head_hash"],
-            "checkpoint_export_count":checkpoint["checkpoint"]["export_count"],"issued_at":issued_at}
+            "anchor_sequence":anchor_sequence,"checkpoint_sha256":checkpoint_envelope["checkpoint"]["checkpoint_sha256"],
+            "checkpoint_head_hash":checkpoint_envelope["checkpoint"]["head_hash"],
+            "checkpoint_export_count":checkpoint_envelope["checkpoint"]["export_count"],"issued_at":issued_at}
         cls._canonical_authority_delegation_verification_anchor_receipt_payload({**payload,"signature":"0"*64})
         canonical=json.dumps(payload,sort_keys=True,separators=(",",":"),ensure_ascii=True,allow_nan=False).encode("ascii")
         return {**payload,"signature":hmac.new(anchor_key,canonical,hashlib.sha256).hexdigest()}
 
     def record_consent_recovery_authority_delegation_verification_anchor_receipt(
-        self, receipt, *, anchor_key, expected_anchor_key_id, checkpoint_key,
-        expected_checkpoint_key_id,
+        self, receipt, *, anchor_key, expected_anchor_key_id, checkpoint_envelope,
+        checkpoint_key, expected_checkpoint_key_id,
     ):
         payload=self._canonical_authority_delegation_verification_anchor_receipt_payload(receipt)
         anchor_id=self._backup_key_id(expected_anchor_key_id)
@@ -5693,16 +5693,11 @@ class SQLiteInvitationRegistry(InvitationRegistry):
             receipt["signature"],hmac.new(anchor_key,canonical,hashlib.sha256).hexdigest()):
             raise ValueError("CONNECT delegation verification anchor receipt signature is invalid.")
         cp=self.verify_signed_consent_recovery_authority_delegation_verification_export_registry_checkpoint(
-            {"format":"parmar-connect-signed-authority-delegation-verification-export-registry-checkpoint-v1",
-             "key_id":expected_checkpoint_key_id,"checkpoint":{
-                 "format":"parmar-connect-authority-delegation-verification-export-registry-checkpoint-v1",
-                 "export_count":payload["checkpoint_export_count"],"head_hash":payload["checkpoint_head_hash"],
-                 "checkpoint_sha256":payload["checkpoint_sha256"]},
-             "signature":hmac.new(checkpoint_key,json.dumps({
-                 "format":"parmar-connect-authority-delegation-verification-export-registry-checkpoint-v1",
-                 "export_count":payload["checkpoint_export_count"],"head_hash":payload["checkpoint_head_hash"]
-             },sort_keys=True,separators=(",",":"),ensure_ascii=True,allow_nan=False).encode("ascii"),hashlib.sha256).hexdigest()},
-            key=checkpoint_key,expected_key_id=expected_checkpoint_key_id)
+            checkpoint_envelope,key=checkpoint_key,expected_key_id=expected_checkpoint_key_id)
+        if (cp["checkpoint_sha256"]!=payload["checkpoint_sha256"]
+            or cp["head_hash"]!=payload["checkpoint_head_hash"]
+            or cp["export_count"]!=payload["checkpoint_export_count"]):
+            raise ValueError("CONNECT delegation verification anchor receipt does not bind the supplied signed checkpoint.")
         receipt_json=json.dumps(receipt,sort_keys=True,separators=(",",":"),ensure_ascii=True,allow_nan=False)
         receipt_digest=hashlib.sha256(receipt_json.encode("ascii")).hexdigest()
         with self._connect() as db:
