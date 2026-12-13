@@ -784,6 +784,19 @@
                 <div class="connect-request-list" id="connect-request-list" aria-live="polite"></div>
               </section>
 
+              <section class="connect-inbox-card" aria-labelledby="connect-consents-title">
+                <div class="connect-section-heading">
+                  <div><span class="eyebrow">ACTIVE AUTHORIZATIONS</span><h2 id="connect-consents-title">Approved connections</h2><p>Review existing consent and revoke access when it is no longer needed.</p></div>
+                  <button class="connect-refresh-button" id="connect-refresh-consents" type="button" aria-label="Refresh approved connections">Refresh ↻</button>
+                </div>
+                <div class="connect-inbox-state" id="connect-consent-state" role="status" aria-live="polite">
+                  <span class="connect-inbox-mark" aria-hidden="true">—</span>
+                  <strong>Checking approved connections</strong>
+                  <p>Only active owner-approved consents appear here.</p>
+                </div>
+                <div class="connect-request-list" id="connect-consent-list" aria-live="polite"></div>
+              </section>
+
               <section class="connect-boundary-card" aria-label="Connection security boundaries">
                 <div><span class="eyebrow">CURRENT PERMISSION</span><strong>Read-only capability access</strong><p>Only <code>connect.tools.read</code> is currently available. No project writes, memory access, provider execution, or consequential actions are granted.</p></div>
                 <div><span class="eyebrow">CLIENT COMPATIBILITY</span><strong>Not every AI chat supports linking</strong><p>Pasting a link into a chat does not automatically connect that AI. A compatible client integration must explicitly redeem the invitation.</p></div>
