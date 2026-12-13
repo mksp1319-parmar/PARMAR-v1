@@ -635,3 +635,10 @@ Added a consent-receipt-specific detached verifier that composes the existing no
 Normal rotations and emergency recoveries are merged into one strictly increasing cutover timeline. The verifier rejects duplicate/replayed revocations or recoveries, missing or extra recovery authorizations, mismatched certificates, unknown authorities, invalid old-key continuity, replacement-key proof failures, reused key IDs, and receipts that use a key on the wrong side of a cutover. The candidate/trusted progression verifier applies the identical recovery history to both packages and then enforces the exact trusted event prefix.
 
 Regression tests cover a valid emergency recovery with a pre-cutover receipt and a post-cutover receipt signed by the replacement key, plus missing/mismatched revocation evidence. All keys remain caller-held; no key is persisted or exported. HMAC remains shared-secret possession evidence, not asymmetric non-repudiation or independent proof of identity. No network, service, listener, worker, import, restore, or runtime activation is added. Runtime NO-GO and human approval boundaries remain unchanged.
+
+
+## CONNECT-121 — adversarial consent-recovery timeline verification
+
+Expanded regression coverage for emergency recovery trust-history boundaries. Tests now reject a recovery/revocation targeting a key that never became active, duplicate revocation certificates, a recovery authority whose supplied key differs from the independently trusted mapping, and a replacement key that cannot prove possession. A positive mixed-history case verifies a cooperative dual-signed rotation followed by an independently authorized emergency recovery at a later inclusive sequence.
+
+These checks exercise the detached verifier only. No production trust root, anchor identity, key material, external provider, network worker, listener, or runtime behavior is configured by the tests. HMAC remains shared-secret possession proof, not asymmetric non-repudiation. CI results must be checked independently; local source edits or queued workflows are not evidence of a passing test run. Runtime NO-GO and human approval boundaries remain unchanged.
