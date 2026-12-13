@@ -2564,6 +2564,35 @@ def test_connect_140_signed_trust_decisions_retain_allow_and_deny_outcomes(tmp_p
     with pytest.raises(ValueError):
         SQLiteInvitationRegistry.verify_consent_recovery_authority_delegation_verification_anchor_trust_decision_retention_history(
             tampered_retention, actor_keys=retention_keys)
+    retention_trusted = registry.export_consent_recovery_authority_delegation_verification_anchor_trust_decision_retention_history(
+        actor_keys=retention_keys, package_key=package_key,
+        package_key_id="retention-history-package")
+    retention_verified = SQLiteInvitationRegistry.verify_consent_recovery_authority_delegation_verification_anchor_trust_decision_retention_history_export(
+        retention_trusted, actor_keys=retention_keys, package_key=package_key,
+        expected_package_key_id="retention-history-package")
+    assert retention_verified["verified"] is True and retention_verified["event_count"] == 3
+    with pytest.raises(ValueError, match="missing a trusted actor key"):
+        SQLiteInvitationRegistry.verify_consent_recovery_authority_delegation_verification_anchor_trust_decision_retention_history_export(
+            retention_trusted, actor_keys={}, package_key=package_key,
+            expected_package_key_id="retention-history-package")
+    registry.record_consent_recovery_authority_delegation_verification_anchor_trust_decision_retention_event(
+        event_id="retention-set-2", decision_id="decision-allow-2", action="retain",
+        retention_until="2027-06-01T00:00:00+00:00", reason_code="standard_audit_retention",
+        actor_key_id="retention-authority", actor_sequence=5,
+        issued_at="2026-12-14T02:06:00+00:00", actor_key=retention_key)
+    retention_candidate = registry.export_consent_recovery_authority_delegation_verification_anchor_trust_decision_retention_history(
+        actor_keys=retention_keys, package_key=package_key,
+        package_key_id="retention-history-package")
+    retention_progression = SQLiteInvitationRegistry.verify_consent_recovery_authority_delegation_verification_anchor_trust_decision_retention_history_export_progression(
+        retention_trusted, retention_candidate, actor_keys=retention_keys,
+        package_key=package_key, expected_package_key_id="retention-history-package")
+    assert retention_progression["verified"] is True and retention_progression["progressed"] is True
+    tampered_retention_package = dict(retention_candidate)
+    tampered_retention_package["head_hash"] = "f" * 64
+    with pytest.raises(ValueError, match="package signature or digest is invalid"):
+        SQLiteInvitationRegistry.verify_consent_recovery_authority_delegation_verification_anchor_trust_decision_retention_history_export(
+            tampered_retention_package, actor_keys=retention_keys, package_key=package_key,
+            expected_package_key_id="retention-history-package")
 
     third = registry.evaluate_and_retain_consent_recovery_authority_delegation_verification_anchor_trust_decision(
         **common, revocations=[], decision_id="decision-allow-3", decision_sequence=3,
