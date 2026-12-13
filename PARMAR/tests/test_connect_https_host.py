@@ -1566,6 +1566,83 @@ def test_https_host_composes_oauth_pkce_bearer_mcp_and_owner_revocation(
     assert rotated_call_status == 200
     assert b"error" not in rotated_call_body.lower()
 
+    # Use a separate approved family to prove refresh-token replay is rejected
+    # at the HTTPS boundary and invalidates the successor access credential.
+    replay_invitation = registry.create(
+        owner_id="https-owner", scopes={"connect.tools.read"}
+    )
+    replay_pending = registry.submit_request(
+        invitation_id=replay_invitation.invitation_id,
+        invitation_token=replay_invitation.token,
+        client_id=client_id,
+        client_name="HTTPS OAuth Replay Test",
+        requested_scopes={"connect.tools.read"},
+    )
+    replay_approved = registry.decide(
+        owner_id="https-owner",
+        request_id=replay_pending.request_id,
+        decision="accept",
+        approved_scopes={"connect.tools.read"},
+    )
+    replay_params = {
+        **params,
+        "state": "host-refresh-replay-state-with-sufficient-entropy",
+    }
+    replay_auth_raw = request(
+        "GET", "/oauth/authorize?" + urlencode(replay_params)
+    )
+    replay_auth_status, replay_auth_headers, _body = split_response(replay_auth_raw)
+    assert replay_auth_status == 302
+    replay_auth_query = parse_qs(urlsplit(replay_auth_headers["location"]).query)
+    assert replay_auth_query["state"] == [replay_params["state"]]
+    replay_code = replay_auth_query["code"][0]
+    replay_code_form = urlencode({
+        "grant_type": "authorization_code",
+        "client_id": client_id,
+        "code": replay_code,
+        "redirect_uri": redirect_uri,
+        "code_verifier": verifier,
+        "resource": resource,
+    }).encode()
+    replay_code_raw = request(
+        "POST", "/oauth/token", replay_code_form,
+        {"Content-Type": "application/x-www-form-urlencoded"},
+    )
+    replay_code_status, _headers, replay_code_body = split_response(replay_code_raw)
+    assert replay_code_status == 200
+    replay_initial_tokens = json.loads(replay_code_body)
+
+    replay_refresh_form = urlencode({
+        "grant_type": "refresh_token",
+        "client_id": client_id,
+        "refresh_token": replay_initial_tokens["refresh_token"],
+        "resource": resource,
+    }).encode()
+    replay_refresh_raw = request(
+        "POST", "/oauth/token", replay_refresh_form,
+        {"Content-Type": "application/x-www-form-urlencoded"},
+    )
+    replay_refresh_status, _headers, replay_refresh_body = split_response(replay_refresh_raw)
+    assert replay_refresh_status == 200
+    replay_rotated_tokens = json.loads(replay_refresh_body)
+
+    reused_refresh_raw = request(
+        "POST", "/oauth/token", replay_refresh_form,
+        {"Content-Type": "application/x-www-form-urlencoded"},
+    )
+    reused_refresh_status, _headers, reused_refresh_body = split_response(reused_refresh_raw)
+    assert reused_refresh_status == 400
+    assert json.loads(reused_refresh_body)["error"] == "invalid_grant"
+    replayed_family_call = request(
+        "POST", "/mcp", call,
+        {
+            **bearer_headers,
+            "Authorization": "Bearer " + replay_rotated_tokens["access_token"],
+        },
+    )
+    replayed_family_status, _headers, _body = split_response(replayed_family_call)
+    assert replayed_family_status == 401
+
     missing_bearer_raw = request(
         "POST", "/mcp", call,
         {
