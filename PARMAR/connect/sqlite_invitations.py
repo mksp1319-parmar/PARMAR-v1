@@ -2168,6 +2168,106 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                 "advanced": candidate["report_count"] > trusted["report_count"],
                 "verified": True}
 
+    def export_recovery_delivery_validation_registry(self, *, checkpoint_key, checkpoint_key_id, package_key, package_key_id):
+        """Export retained signed reports and their audit chain as a portable package."""
+        checkpoint = self.create_recovery_delivery_validation_checkpoint()
+        signed_checkpoint = self.sign_recovery_delivery_validation_checkpoint(
+            checkpoint, key=checkpoint_key, key_id=checkpoint_key_id
+        )
+        self.verify_recovery_delivery_validation_report_registry()
+        with self._connect() as db:
+            rows = db.execute(
+                """SELECT report_sha256, key_id, created_at, report_json, previous_hash, event_hash
+                   FROM connect_recovery_delivery_validation_reports ORDER BY rowid"""
+            ).fetchall()
+        payload = {
+            "format": "parmar-connect-recovery-delivery-validation-registry-export-v1",
+            "checkpoint": signed_checkpoint,
+            "reports": [
+                {"report": json.loads(row["report_json"]), "previous_hash": row["previous_hash"],
+                 "event_hash": row["event_hash"]}
+                for row in rows
+            ],
+        }
+        canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"),
+                               ensure_ascii=True, allow_nan=False).encode("ascii")
+        safe_key_id = self._backup_key_id(package_key_id)
+        signature = hmac.new(package_key, canonical, hashlib.sha256).hexdigest()
+        return {**payload, "package_key_id": safe_key_id,
+                "package_sha256": hashlib.sha256(canonical).hexdigest(),
+                "package_signature": signature}
+
+    @classmethod
+    def verify_recovery_delivery_validation_registry_export(
+        cls, package, *, report_keys, checkpoint_key, checkpoint_key_id,
+        package_key, expected_package_key_id,
+    ):
+        """Verify a detached export and every retained report using caller-held keys."""
+        required = {"format", "checkpoint", "reports", "package_key_id",
+                    "package_sha256", "package_signature"}
+        if not isinstance(package, dict) or set(package) != required:
+            raise ValueError("CONNECT validation registry export shape is invalid.")
+        if package["format"] != "parmar-connect-recovery-delivery-validation-registry-export-v1":
+            raise ValueError("CONNECT validation registry export format is unsupported.")
+        safe_package_key_id = cls._backup_key_id(expected_package_key_id)
+        if package["package_key_id"] != safe_package_key_id:
+            raise ValueError("CONNECT validation registry export key ID mismatch.")
+        payload = {key: package[key] for key in ("format", "checkpoint", "reports")}
+        canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"),
+                               ensure_ascii=True, allow_nan=False).encode("ascii")
+        digest = hashlib.sha256(canonical).hexdigest()
+        if not isinstance(package["package_sha256"], str) or not hmac.compare_digest(
+            package["package_sha256"], digest
+        ):
+            raise ValueError("CONNECT validation registry export digest mismatch.")
+        if not isinstance(package_key, bytes) or len(package_key) < 32:
+            raise ValueError("CONNECT validation registry export key must be at least 32 bytes.")
+        expected_signature = hmac.new(package_key, canonical, hashlib.sha256).hexdigest()
+        if not isinstance(package["package_signature"], str) or not hmac.compare_digest(
+            package["package_signature"], expected_signature
+        ):
+            raise ValueError("CONNECT validation registry export signature verification failed.")
+        checkpoint = cls.verify_signed_recovery_delivery_validation_checkpoint(
+            package["checkpoint"], key=checkpoint_key, expected_key_id=checkpoint_key_id
+        )
+        reports = package["reports"]
+        if not isinstance(reports, list) or len(reports) != checkpoint["report_count"]:
+            raise ValueError("CONNECT validation registry export report count mismatch.")
+        previous_hash = "0" * 64
+        seen = set()
+        for item in reports:
+            if not isinstance(item, dict) or set(item) != {"report", "previous_hash", "event_hash"}:
+                raise ValueError("CONNECT validation registry export record is invalid.")
+            report = item["report"]
+            if not isinstance(report, dict):
+                raise ValueError("CONNECT validation registry export report is invalid.")
+            key_id = report.get("key_id")
+            key = report_keys.get(key_id) if isinstance(report_keys, dict) else None
+            if key is None:
+                raise ValueError("CONNECT validation registry export is missing a report verification key.")
+            verified = cls.verify_recovery_delivery_validation_report(
+                report, key=key, expected_key_id=key_id
+            )
+            report_digest = verified["report_sha256"]
+            if report_digest in seen or item["previous_hash"] != previous_hash:
+                raise ValueError("CONNECT validation registry export chain is invalid.")
+            fields = {
+                "report_sha256": report_digest, "key_id": key_id,
+                "created_at": report["created_at"], "previous_hash": previous_hash,
+            }
+            expected_event_hash = cls._recovery_delivery_validation_event_hash(fields)
+            if not isinstance(item["event_hash"], str) or not hmac.compare_digest(
+                item["event_hash"], expected_event_hash
+            ):
+                raise ValueError("CONNECT validation registry export event hash mismatch.")
+            seen.add(report_digest)
+            previous_hash = item["event_hash"]
+        head = previous_hash if reports else "0" * 64
+        if not hmac.compare_digest(head, checkpoint["head_hash"]):
+            raise ValueError("CONNECT validation registry export checkpoint head mismatch.")
+        return {"verified": True, "report_count": len(reports),
+                "head_hash": head, "package_sha256": digest}
+
     def verify_recovery_export_delivery_progression(
         self,
         trusted_envelope: dict[str, object],
