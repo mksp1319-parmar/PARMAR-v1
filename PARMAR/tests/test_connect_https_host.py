@@ -255,6 +255,45 @@ def _serve_tls_request(host, server_side, client_side, request, ca_cert, client_
     return response
 
 
+def _attempt_tls_request(host, server_side, client_side, request, server_ca, client_certificate=None, client_key=None):
+    failures = []
+
+    def serve():
+        try:
+            host.handle_connection(server_side)
+        except Exception as exc:
+            failures.append(exc)
+
+    thread = threading.Thread(target=serve, daemon=True)
+    thread.start()
+    client_context = ssl.create_default_context(
+        ssl.Purpose.SERVER_AUTH, cafile=str(server_ca)
+    )
+    client_context.check_hostname = True
+    client_context.minimum_version = ssl.TLSVersion.TLSv1_2
+    if client_certificate is not None:
+        client_context.load_cert_chain(str(client_certificate), str(client_key))
+    response = b""
+    try:
+        with client_context.wrap_socket(client_side, server_hostname="localhost") as tls:
+            try:
+                tls.sendall(request)
+                while True:
+                    chunk = tls.recv(4096)
+                    if not chunk:
+                        break
+                    response += chunk
+            except (ssl.SSLError, OSError):
+                pass
+    except (ssl.SSLError, OSError):
+        pass
+    finally:
+        thread.join(timeout=5)
+    assert not thread.is_alive()
+    assert not failures
+    return response
+
+
 @pytestmark_tls
 def test_real_tls_handshake_dispatches_discovery_through_external_adapter(
     tmp_path, server_certificate,
@@ -1203,3 +1242,82 @@ def test_real_mtls_redemption_link_fragment_owner_approval_and_replay(
     assert replay.startswith(b"HTTP/1.1 409 Conflict\r\n")
     assert len(registry.pending_for_owner(owner_id="mtls-owner")) == 0
     assert len(registry.approved_for_owner(owner_id="mtls-owner")) == 1
+
+
+
+@pytestmark_tls
+@pytest.mark.parametrize("client_certificate_mode", ["absent", "untrusted"])
+def test_mtls_host_rejects_absent_or_untrusted_client_certificates(
+    tmp_path, server_certificate, trusted_client_certificate,
+    client_certificate_mode,
+):
+    from PARMAR.connect.client_auth import (
+        MTLSClientRegistry,
+        MutualTLSClientIdentityResolver,
+        VerifiedClientIdentity,
+    )
+
+    server_cert, server_key = server_certificate
+    client_ca, _trusted_cert, _trusted_key = trusted_client_certificate
+    server_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    server_context.minimum_version = ssl.TLSVersion.TLSv1_2
+    server_context.load_cert_chain(str(server_cert), str(server_key))
+    server_context.verify_mode = ssl.CERT_REQUIRED
+    server_context.load_verify_locations(cafile=str(client_ca))
+
+    identity = VerifiedClientIdentity("mtls-deny-test", "mTLS Deny Test")
+    resolver = MutualTLSClientIdentityResolver(
+        MTLSClientRegistry((("0" * 64, identity),))
+    )
+    clients = OAuthClientRegistry((
+        OAuthClientRegistration(
+            client_id=identity.client_id,
+            redirect_uris=("https://client.example/callback",),
+            allowed_scopes=frozenset({"connect.tools.read"}),
+        ),
+    ))
+    registry = SQLiteInvitationRegistry(tmp_path / f"mtls-{client_certificate_mode}.sqlite3")
+    invitation = registry.create(
+        owner_id="mtls-deny-owner", scopes={"connect.tools.read"}
+    )
+    token_endpoint = OAuthTokenEndpoint(
+        registry=registry, clients=clients,
+        issuer="https://parmar.example",
+        resource="https://parmar.example/mcp",
+    )
+    adapter = ConnectExternalHTTPAdapter(
+        discovery=OAuthDiscovery(
+            issuer="https://parmar.example",
+            resource="https://parmar.example/mcp",
+            clients=clients,
+        ),
+        token_handler=OAuthTokenHTTPHandler(endpoint=token_endpoint),
+        mcp_transport=StreamableHTTPTransport(),
+        redemption_registry=registry,
+        client_identity_resolver=resolver,
+    )
+    host = make_host(tmp_path, tls_context=server_context, adapter=adapter)
+    payload = json.dumps({
+        "invitation_id": invitation.invitation_id,
+        "invitation_token": invitation.token,
+        "requested_scopes": ["connect.tools.read"],
+    }).encode()
+    request = (
+        b"POST /api/connect/redemptions HTTP/1.1\r\n"
+        b"Host: parmar.example\r\n"
+        b"Content-Type: application/json\r\n"
+        + f"Content-Length: {len(payload)}\r\n".encode()
+        + b"Connection: close\r\n\r\n"
+        + payload
+    )
+    client_cert = server_cert if client_certificate_mode == "untrusted" else None
+    client_key = server_key if client_certificate_mode == "untrusted" else None
+    server_side, client_side = socket.socketpair()
+    response = _attempt_tls_request(
+        host, server_side, client_side, request, server_cert,
+        client_certificate=client_cert, client_key=client_key,
+    )
+    assert response == b""
+    assert registry.pending_for_owner(owner_id="mtls-deny-owner") == ()
+    assert host._active_connections == 0
+    assert host.shutdown(wait=True, timeout=0) is True
