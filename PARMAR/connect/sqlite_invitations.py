@@ -6357,6 +6357,204 @@ class SQLiteInvitationRegistry(InvitationRegistry):
             previous_hash = event_hash
         return {"verified": True, "decision_count": len(rows), "head_hash": previous_hash}
 
+    @staticmethod
+    def _canonical_anchor_trust_decision_retention_payload(event):
+        fields = {"format", "event_id", "decision_id", "action", "retention_until",
+                  "reason_code", "actor_key_id", "actor_sequence", "issued_at"}
+        if not isinstance(event, dict) or set(event) != fields | {"signature"}:
+            raise ValueError("CONNECT trust decision retention event shape is invalid.")
+        payload = {key: event[key] for key in fields}
+        if payload["format"] != "parmar-connect-anchor-trust-decision-retention-v1":
+            raise ValueError("CONNECT trust decision retention event format is invalid.")
+        SQLiteInvitationRegistry._backup_key_id(payload["event_id"])
+        SQLiteInvitationRegistry._backup_key_id(payload["decision_id"])
+        SQLiteInvitationRegistry._backup_key_id(payload["actor_key_id"])
+        if payload["action"] not in {"retain", "hold", "release"}:
+            raise ValueError("CONNECT trust decision retention action is invalid.")
+        if type(payload["actor_sequence"]) is not int or payload["actor_sequence"] < 1:
+            raise ValueError("CONNECT trust decision retention sequence is invalid.")
+        if not isinstance(payload["reason_code"], str) or not payload["reason_code"] or len(payload["reason_code"]) > 96:
+            raise ValueError("CONNECT trust decision retention reason is invalid.")
+        for field in ("issued_at", "retention_until"):
+            value = payload[field]
+            if value is None and field == "retention_until":
+                continue
+            if not isinstance(value, str):
+                raise ValueError("CONNECT trust decision retention timestamp is invalid.")
+            try:
+                parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+            except ValueError as exc:
+                raise ValueError("CONNECT trust decision retention timestamp is invalid.") from exc
+            if parsed.tzinfo is None or parsed.utcoffset() is None:
+                raise ValueError("CONNECT trust decision retention timestamp must include a timezone.")
+        if payload["action"] == "retain" and payload["retention_until"] is None:
+            raise ValueError("CONNECT retain action requires a retention deadline.")
+        if payload["action"] != "retain" and payload["retention_until"] is not None:
+            raise ValueError("CONNECT hold/release events cannot alter the retention deadline.")
+        if not isinstance(event["signature"], str) or len(event["signature"]) != 64:
+            raise ValueError("CONNECT trust decision retention signature is invalid.")
+        return payload
+
+    def record_consent_recovery_authority_delegation_verification_anchor_trust_decision_retention_event(
+        self, *, event_id, decision_id, action, retention_until, reason_code,
+        actor_key_id, actor_sequence, issued_at, actor_key,
+    ):
+        """Append a signed retention/hold directive; never deletes decision evidence."""
+        safe_event_id = self._backup_key_id(event_id)
+        safe_decision_id = self._backup_key_id(decision_id)
+        safe_actor_id = self._backup_key_id(actor_key_id)
+        if not isinstance(actor_key, bytes) or len(actor_key) < 32:
+            raise ValueError("CONNECT retention event requires a caller-held actor key.")
+        payload = {
+            "format": "parmar-connect-anchor-trust-decision-retention-v1",
+            "event_id": safe_event_id, "decision_id": safe_decision_id,
+            "action": action, "retention_until": retention_until,
+            "reason_code": reason_code, "actor_key_id": safe_actor_id,
+            "actor_sequence": actor_sequence, "issued_at": issued_at,
+        }
+        probe = {**payload, "signature": "0" * 64}
+        self._canonical_anchor_trust_decision_retention_payload(probe)
+        canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"),
+                               ensure_ascii=True, allow_nan=False).encode("ascii")
+        event = {**payload, "signature": hmac.new(
+            actor_key, b"PARMAR-CONNECT-ANCHOR-TRUST-DECISION-RETENTION\\0" + canonical,
+            hashlib.sha256).hexdigest()}
+        with self._connect() as db:
+            db.execute("""CREATE TABLE IF NOT EXISTS connect_anchor_trust_decision_retention_events (
+                event_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                directive_id TEXT NOT NULL UNIQUE,
+                decision_id TEXT NOT NULL,
+                actor_key_id TEXT NOT NULL,
+                actor_sequence INTEGER NOT NULL CHECK(actor_sequence > 0),
+                event_json TEXT NOT NULL,
+                previous_hash TEXT NOT NULL,
+                event_hash TEXT NOT NULL UNIQUE
+            )""")
+            if not db.execute("SELECT 1 FROM connect_anchor_trust_decision_records WHERE decision_id=?",
+                              (safe_decision_id,)).fetchone():
+                raise ValueError("CONNECT retention directive references an unknown trust decision.")
+            db.execute("BEGIN IMMEDIATE")
+            prior = db.execute("SELECT actor_sequence FROM connect_anchor_trust_decision_retention_events "
+                               "WHERE actor_key_id=? ORDER BY event_id DESC LIMIT 1",
+                               (safe_actor_id,)).fetchone()
+            if prior and actor_sequence <= prior["actor_sequence"]:
+                db.rollback()
+                raise ValueError("CONNECT retention actor sequence rollback or replay detected.")
+            previous = db.execute("SELECT event_hash FROM connect_anchor_trust_decision_retention_events "
+                                  "ORDER BY event_id DESC LIMIT 1").fetchone()
+            previous_hash = previous["event_hash"] if previous else "0" * 64
+            event_json = json.dumps(event, sort_keys=True, separators=(",", ":"),
+                                    ensure_ascii=True, allow_nan=False)
+            event_hash = hashlib.sha256(json.dumps({
+                "directive_sha256": hashlib.sha256(event_json.encode("ascii")).hexdigest(),
+                "previous_hash": previous_hash,
+            }, sort_keys=True, separators=(",", ":"), ensure_ascii=True,
+               allow_nan=False).encode("ascii")).hexdigest()
+            db.execute("""INSERT INTO connect_anchor_trust_decision_retention_events
+                (directive_id, decision_id, actor_key_id, actor_sequence, event_json, previous_hash, event_hash)
+                VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                (safe_event_id, safe_decision_id, safe_actor_id, actor_sequence,
+                 event_json, previous_hash, event_hash))
+            db.commit()
+        return {"event": event, "event_hash": event_hash, "retained": True}
+
+    @classmethod
+    def verify_consent_recovery_authority_delegation_verification_anchor_trust_decision_retention_history(
+        cls, events, *, actor_keys,
+    ):
+        if not isinstance(events, list) or not isinstance(actor_keys, dict):
+            raise ValueError("CONNECT retention history or actor key map is invalid.")
+        previous_hash = "0" * 64
+        last_sequences, seen_ids = {}, set()
+        for item in events:
+            if not isinstance(item, dict) or set(item) != {"event", "previous_hash", "event_hash"}:
+                raise ValueError("CONNECT retention history entry shape is invalid.")
+            event = item["event"]
+            payload = cls._canonical_anchor_trust_decision_retention_payload(event)
+            actor_id = payload["actor_key_id"]
+            key = actor_keys.get(actor_id)
+            if not isinstance(key, bytes) or len(key) < 32:
+                raise ValueError("CONNECT retention history is missing a trusted actor key.")
+            canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"),
+                                   ensure_ascii=True, allow_nan=False).encode("ascii")
+            expected = hmac.new(key, b"PARMAR-CONNECT-ANCHOR-TRUST-DECISION-RETENTION\\0" + canonical,
+                                hashlib.sha256).hexdigest()
+            if not hmac.compare_digest(event["signature"], expected):
+                raise ValueError("CONNECT retention event signature is invalid.")
+            if (payload["event_id"] in seen_ids
+                or payload["actor_sequence"] <= last_sequences.get(actor_id, 0)
+                or item["previous_hash"] != previous_hash):
+                raise ValueError("CONNECT retention history identity, sequence, or chain mismatch.")
+            event_json = json.dumps(event, sort_keys=True, separators=(",", ":"),
+                                    ensure_ascii=True, allow_nan=False)
+            event_hash = hashlib.sha256(json.dumps({
+                "directive_sha256": hashlib.sha256(event_json.encode("ascii")).hexdigest(),
+                "previous_hash": previous_hash,
+            }, sort_keys=True, separators=(",", ":"), ensure_ascii=True,
+               allow_nan=False).encode("ascii")).hexdigest()
+            if event_hash != item["event_hash"]:
+                raise ValueError("CONNECT retention history event hash mismatch.")
+            seen_ids.add(payload["event_id"])
+            last_sequences[actor_id] = payload["actor_sequence"]
+            previous_hash = event_hash
+        return {"verified": True, "event_count": len(events), "head_hash": previous_hash}
+
+    def list_consent_recovery_authority_delegation_verification_anchor_trust_decision_retention_events(
+        self, *, actor_keys, limit=500,
+    ):
+        if type(limit) is not int or not 1 <= limit <= 5000:
+            raise ValueError("CONNECT retention history limit is invalid.")
+        with self._connect() as db:
+            db.execute("""CREATE TABLE IF NOT EXISTS connect_anchor_trust_decision_retention_events (
+                event_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                directive_id TEXT NOT NULL UNIQUE,
+                decision_id TEXT NOT NULL,
+                actor_key_id TEXT NOT NULL,
+                actor_sequence INTEGER NOT NULL CHECK(actor_sequence > 0),
+                event_json TEXT NOT NULL,
+                previous_hash TEXT NOT NULL,
+                event_hash TEXT NOT NULL UNIQUE
+            )""")
+            rows = db.execute("SELECT * FROM connect_anchor_trust_decision_retention_events ORDER BY event_id").fetchall()
+        events = [{"event": json.loads(row["event_json"]), "previous_hash": row["previous_hash"],
+                   "event_hash": row["event_hash"]} for row in rows]
+        self.verify_consent_recovery_authority_delegation_verification_anchor_trust_decision_retention_history(
+            events, actor_keys=actor_keys)
+        if len(events) > limit:
+            raise ValueError("CONNECT retention history limit would truncate verified history.")
+        return events
+
+    def get_consent_recovery_authority_delegation_verification_anchor_trust_decision_retention_status(
+        self, decision_id, *, actor_keys, as_of,
+    ):
+        safe_id = self._backup_key_id(decision_id)
+        try:
+            instant = datetime.fromisoformat(as_of.replace("Z", "+00:00"))
+        except (AttributeError, ValueError) as exc:
+            raise ValueError("CONNECT retention evaluation timestamp is invalid.") from exc
+        if instant.tzinfo is None or instant.utcoffset() is None:
+            raise ValueError("CONNECT retention evaluation timestamp must include a timezone.")
+        events = self.list_consent_recovery_authority_delegation_verification_anchor_trust_decision_retention_events(
+            actor_keys=actor_keys, limit=5000)
+        selected = [item["event"] for item in events if item["event"]["decision_id"] == safe_id]
+        if not selected:
+            return {"decision_id": safe_id, "status": "unclassified",
+                    "held": False, "expiry_eligible": False}
+        held, deadline = False, None
+        for event in selected:
+            if event["action"] == "retain":
+                deadline = datetime.fromisoformat(event["retention_until"].replace("Z", "+00:00"))
+            elif event["action"] == "hold":
+                held = True
+            elif event["action"] == "release":
+                held = False
+        expired = deadline is not None and datetime.fromisoformat(as_of.replace("Z", "+00:00")) >= deadline
+        status = "legal_hold" if held else ("retention_expired" if expired else "retained")
+        return {"decision_id": safe_id, "status": status, "held": held,
+                "retention_until": deadline.isoformat() if deadline else None,
+                "expiry_eligible": bool(expired and not held),
+                "destructive_purge_performed": False}
+
     def export_consent_recovery_authority_delegation_verification_anchor_trust_decision_history(
         self, *, decision_keys, package_key, package_key_id, limit=500,
     ):
