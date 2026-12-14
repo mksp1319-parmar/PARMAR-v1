@@ -270,39 +270,6 @@ const lifecyclePresentation = {
   BLOCKED: { className: 'blocked', label: 'BLOCKED' },
 };
 
-const homeCoreStateMap = {
-  UNKNOWN: 'IDLE',
-  IDLE: 'IDLE',
-  LISTENING: 'LISTENING',
-  THINKING: 'THINKING',
-  ANALYZING: 'UNDERSTANDING',
-  RISK_CHECK: 'AWAITING_APPROVAL',
-  WAITING_FOR_HUMAN: 'AWAITING_APPROVAL',
-  ENFORCEMENT_ALLOWED: 'EXECUTING',
-  PROVIDER: 'THINKING',
-  RESPONSE_SAFETY: 'UNDERSTANDING',
-  RELEASED: 'COMPLETED',
-  WITHHELD: 'BLOCKED',
-  PROVIDER_FAILED: 'FAILED',
-  BLOCKED: 'BLOCKED',
-};
-
-const homeCoreStateLabels = {
-  IDLE: 'PRESENCE',
-  LISTENING: 'LISTENING',
-  INPUT_RECEIVED: 'INPUT RECEIVED',
-  UNDERSTANDING: 'UNDERSTANDING',
-  THINKING: 'THINKING',
-  RESEARCHING: 'RESEARCHING',
-  COORDINATING: 'COORDINATING',
-  AWAITING_APPROVAL: 'AWAITING APPROVAL',
-  EXECUTING: 'EXECUTING',
-  COMPLETED: 'COMPLETED',
-  FAILED: 'FAILED',
-  BLOCKED: 'BLOCKED',
-  OFFLINE: 'OFFLINE',
-};
-
 const supportedResultStatuses = new Set([
   ...Object.keys(lifecyclePresentation),
   'SAFE',
@@ -395,30 +362,6 @@ const dom = {
   chatModeBadge: document.getElementById('chat-mode-badge'),
   chatKeyboardHint: document.getElementById('chat-keyboard-hint'),
   historyStatus: document.getElementById('history-status'),
-  homeContinueList: document.getElementById('home-continue-list'),
-  homeAttention: document.getElementById('home-attention'),
-  homeReadinessState: document.getElementById('home-readiness-state'),
-  homeRecentConversations: document.getElementById('home-recent-conversations'),
-  homeRecentResearch: document.getElementById('home-recent-research'),
-  homeRecentSimulations: document.getElementById('home-recent-simulations'),
-  homeRecentDecisions: document.getElementById('home-recent-decisions'),
-  homeMemoryHighlights: document.getElementById('home-memory-highlights'),
-  homeMemoryStatus: document.getElementById('home-memory-status'),
-  homeDate: document.getElementById('home-date'),
-  homeClock: document.getElementById('home-clock'),
-  homeVokiStatus: document.getElementById('home-voki-status'),
-  homeCoreStage: document.querySelector('[data-home-core-stage]'),
-  homeCoreState: document.getElementById('home-core-state'),
-  homeChatComposer: document.getElementById('home-chat-composer'),
-  homeChatInput: document.getElementById('home-chat-input'),
-  homeCommandPlus: document.getElementById('home-command-plus'),
-  homeCommandMenu: document.getElementById('home-command-menu'),
-  homeCommandSearchPanel: document.getElementById('home-command-search-panel'),
-  homeCommandSearchInput: document.getElementById('home-command-search-input'),
-  homeCommandSearchResults: document.getElementById('home-command-search-results'),
-  homeCommandSearchStatus: document.getElementById('home-command-search-status'),
-  homeVoiceButton: document.getElementById('home-command-voice'),
-  homeCommandStatus: document.getElementById('home-command-status'),
   globalSearch: document.getElementById('global-search'),
   globalSearchInput: document.getElementById('global-search-input'),
   globalSearchResults: document.getElementById('global-search-results'),
@@ -2236,18 +2179,6 @@ function normalizeStatus(value) {
   return String(value || 'UNKNOWN').toUpperCase();
 }
 
-function setHomeCoreState(rawState) {
-  if (!dom.homeCoreStage || !dom.homeCoreState) return;
-  const requested = normalizeStatus(rawState);
-  const stateKey = requested === 'OFFLINE'
-    ? 'OFFLINE'
-    : homeCoreStateLabels[requested]
-      ? requested
-      : homeCoreStateMap[requested] || 'IDLE';
-  dom.homeCoreStage.dataset.coreState = stateKey;
-  dom.homeCoreState.textContent = homeCoreStateLabels[stateKey] || 'PRESENCE';
-}
-
 function displayList(value, fallback) {
   if (Array.isArray(value)) return value.map((item) => String(item)).join(' • ');
   if (typeof value === 'string' && value.trim()) return value;
@@ -2269,15 +2200,6 @@ function setVokiState(rawState) {
   document.body.dataset.vokiState = lifecyclePresentation[key] ? key : 'UNKNOWN';
   if (dom.vokiState) {
     dom.vokiState.textContent = presentation.label;
-  }
-  if (dom.homeVokiStatus) {
-    dom.homeVokiStatus.textContent = key === 'UNKNOWN' ? 'LOCAL PRESENCE' : presentation.label;
-  }
-  if (dom.homeCoreStage) {
-    const mappedState = key === 'PROVIDER' && state.selectedChatTools.has('web-search')
-      ? 'RESEARCHING'
-      : homeCoreStateMap[key] || 'IDLE';
-    setHomeCoreState(mappedState);
   }
   if (dom.systemLifecycleValue && dom.systemState) {
     dom.systemLifecycleValue.textContent = dom.systemState.textContent.trim() || 'Not assessed';
@@ -3506,54 +3428,6 @@ function renderMemories() {
     return item;
   });
   dom.memoryList.replaceChildren(...items);
-  renderHomeMemoryHighlights();
-}
-
-function renderHomeMemoryHighlights() {
-  if (!dom.homeMemoryHighlights) return;
-  const memories = [...state.memories]
-    .sort((first, second) => Number(Date.parse(second.updatedAt || second.createdAt || ''))
-      - Number(Date.parse(first.updatedAt || first.createdAt || '')))
-    .slice(0, 4);
-  dom.homeMemoryHighlights.replaceChildren();
-
-  if (dom.homeMemoryStatus) {
-    const authenticatedUnavailable = state.authMode === 'authenticated'
-      && state.memoryStorage !== 'DURABLE_LOCAL';
-    dom.homeMemoryStatus.textContent = authenticatedUnavailable
-      ? 'Memory status unavailable'
-      : `${state.memories.length} saved ${state.memories.length === 1 ? 'memory' : 'memories'}`;
-  }
-
-  if (!memories.length) {
-    const empty = document.createElement('p');
-    empty.className = 'home-memory-empty';
-    empty.textContent = state.authMode === 'checking'
-      ? 'Checking your saved memories…'
-      : state.authMode === 'authenticated' && state.memoryStorage !== 'DURABLE_LOCAL'
-        ? 'Saved memories are unavailable until the server responds.'
-        : 'No saved memories yet.';
-    dom.homeMemoryHighlights.appendChild(empty);
-    return;
-  }
-
-  memories.forEach((memory) => {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'home-memory-highlight';
-    button.dataset.memorySearch = memory.text;
-    const title = document.createElement('strong');
-    title.textContent = memory.text.slice(0, 90);
-    const detail = document.createElement('small');
-    detail.textContent = memory.updatedAt || memory.createdAt
-      ? `Saved ${homeTimestamp(memory.updatedAt || memory.createdAt)}`
-      : 'Saved by you';
-    const arrow = document.createElement('span');
-    arrow.setAttribute('aria-hidden', 'true');
-    arrow.textContent = '›';
-    button.append(title, detail, arrow);
-    dom.homeMemoryHighlights.appendChild(button);
-  });
 }
 
 async function addMemory(event) {
@@ -3874,8 +3748,8 @@ function continueConversation(conversationId) {
   if (isCompactChatHistoryViewport()) setChatHistoryOpen(false, { focus: true });
 }
 
-function homeTimestamp(value) {
-  const timestamp = homeTimestampValue(value);
+function formatTimestamp(value) {
+  const timestamp = timestampValue(value);
   if (!Number.isFinite(timestamp)) return '';
   return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(new Date(timestamp));
 }
@@ -3886,7 +3760,7 @@ function homeTimestampValue(value) {
   return Number.isFinite(timestamp) ? timestamp : NaN;
 }
 
-function appendHomeWorkItem(container, { title, detail, timestamp, actionLabel, onOpen }) {
+) {
   if (!container) return;
   const item = document.createElement('article');
   item.className = 'home-work-item';
@@ -3913,19 +3787,6 @@ function appendHomeWorkItem(container, { title, detail, timestamp, actionLabel, 
     item.appendChild(action);
   }
   container.appendChild(item);
-}
-
-function renderHomeWorkList(container, records, emptyMessage) {
-  if (!container) return;
-  container.replaceChildren();
-  if (!records.length) {
-    const empty = document.createElement('p');
-    empty.className = 'home-work-empty';
-    empty.textContent = emptyMessage;
-    container.appendChild(empty);
-    return;
-  }
-  records.forEach((record) => appendHomeWorkItem(container, record));
 }
 
 function researchHistoryRecords() {
@@ -4026,120 +3887,6 @@ function renderResearchWorkspace() {
   });
 }
 
-function renderHome() {
-  if (!dom.homeContinueList) return;
-  const readinessState = String(document.body.dataset.state || 'UNKNOWN').toUpperCase();
-  if (dom.homeReadinessState) {
-    dom.homeReadinessState.textContent = state.requestInFlight
-      ? 'REQUEST IN PROGRESS'
-      : readinessState === 'UNKNOWN'
-        ? 'NO STATE ASSERTED'
-        : lifecyclePresentation[readinessState]?.label || 'NO STATE ASSERTED';
-  }
-  if (dom.homeAttention) {
-    dom.homeAttention.hidden = !(
-      state.pendingApprovalId
-      && readinessState === 'WAITING_FOR_HUMAN'
-      && dom.approvalActions
-      && !dom.approvalActions.hidden
-    );
-  }
-
-  const availableConversations = state.sessions.filter((session) => (
-    session.messages.length > 0
-    || (state.authMode === 'authenticated' && state.serverConversationIds.has(session.id))
-  ));
-  const latestConversations = availableConversations.slice(0, 3);
-  dom.homeContinueList.replaceChildren();
-  if (latestConversations.length) {
-    latestConversations.slice(0, 3).forEach((session) => {
-      const firstUserMessage = session.messages.find((message) => message.role === 'user');
-      const title = String(session.title || firstUserMessage?.text || '').trim();
-      if (!title) return;
-      appendHomeWorkItem(dom.homeContinueList, {
-        title: title.slice(0, 72),
-        detail: state.currentSessionId === session.id ? 'Current conversation' : 'Conversation',
-        timestamp: session.updatedAt || session.createdAt,
-        actionLabel: 'Continue',
-        onOpen: () => continueConversation(session.id),
-      });
-    });
-  }
-  if (!dom.homeContinueList.childElementCount) {
-    const empty = document.createElement('div');
-    empty.className = 'home-continue-empty';
-    const title = document.createElement('strong');
-    const detail = document.createElement('span');
-    if (state.authMode === 'checking' || (state.authMode === 'authenticated' && state.historyLoading)) {
-      title.textContent = 'Loading your conversations';
-      detail.textContent = 'Your server-backed history will appear here when available.';
-    } else if (state.authMode === 'authenticated' && !state.activeProfileId) {
-      title.textContent = state.profiles.length ? 'Select a profile' : 'Create a profile';
-      detail.textContent = state.profiles.length
-        ? 'Choose an owned profile in Chat to load its separate conversation history.'
-        : 'Create a profile in Chat before starting an authenticated conversation.';
-    } else if (state.authMode === 'authenticated' && state.historyError) {
-      title.textContent = 'History is unavailable';
-      detail.textContent = 'PARMAR could not load your conversations. Try again from Chats / History.';
-    } else if (historyStorageUnavailable && state.authMode !== 'authenticated') {
-      title.textContent = 'Local history is unavailable';
-      detail.textContent = 'Browser storage could not be read. Existing conversations were not changed.';
-    } else {
-      title.textContent = 'A clear place to begin';
-      detail.textContent = 'Your conversations will appear here after you start one.';
-    }
-    empty.append(title, detail);
-    dom.homeContinueList.appendChild(empty);
-  }
-
-  const conversationRecords = latestConversations.map((session) => {
-    const firstUserMessage = session.messages.find((message) => message.role === 'user');
-    return {
-      title: String(session.title || firstUserMessage?.text || 'Conversation').trim().slice(0, 72),
-      detail: 'Conversation',
-      timestamp: session.updatedAt || session.createdAt,
-      actionLabel: 'Open',
-      onOpen: () => continueConversation(session.id),
-    };
-  });
-  const researchRecords = researchHistoryRecords().slice(0, 3).map((record) => {
-    const sources = record.presentation?.sources || [];
-    return {
-      title: record.title,
-      detail: Array.isArray(sources) && sources.length
-        ? `${sources.length} saved sources`
-        : 'Research result saved with conversation',
-      timestamp: record.timestamp,
-      actionLabel: 'Open',
-      onOpen: () => continueConversation(record.sessionId),
-    };
-  });
-  const simulations = state.audit.filter((entry) => entry.kind === 'simulation').slice(0, 3).map((entry) => ({
-    title: entry.request || 'Scenario review',
-    detail: entry.status || 'Simulation recorded',
-    timestamp: entry.timestamp,
-    actionLabel: 'Open simulator',
-    onOpen: () => selectSection('simulator'),
-  }));
-  const decisions = state.audit.filter((entry) => entry.kind === 'decision').slice(0, 3).map((entry) => ({
-    title: entry.request || 'PARMAR review',
-    detail: entry.status || 'Review recorded',
-    timestamp: entry.timestamp,
-    actionLabel: 'Review in Core',
-    onOpen: () => {
-      if (dom.requestInput) dom.requestInput.value = entry.request || '';
-      selectSection('core');
-      dom.requestInput?.focus();
-    },
-  }));
-  renderHomeWorkList(dom.homeRecentConversations, conversationRecords, 'No conversations yet.');
-  renderHomeWorkList(dom.homeRecentResearch, researchRecords, 'No saved research in available conversations.');
-  renderHomeWorkList(dom.homeRecentSimulations, simulations, 'No simulations recorded here yet.');
-  renderHomeWorkList(dom.homeRecentDecisions, decisions, 'No decisions recorded here yet.');
-  renderResearchWorkspace();
-  renderHomeMemoryHighlights();
-}
-
 function updateHomeClock(now = new Date()) {
   if (dom.homeDate) {
     dom.homeDate.textContent = new Intl.DateTimeFormat(undefined, {
@@ -4157,7 +3904,7 @@ function updateHomeClock(now = new Date()) {
   }
 }
 
-function homeSearchRecords(query) {
+function searchLoadedRecords(query) {
   const normalizedQuery = String(query || '').trim().toLocaleLowerCase();
   if (!normalizedQuery) return [];
   const records = [];
@@ -4216,31 +3963,19 @@ function homeSearchRecords(query) {
     .slice(0, 8);
 }
 
-function renderHomeSearchResults(query, target = 'global') {
-  const commandTarget = target === 'command';
-  const resultsElement = commandTarget
-    ? dom.homeCommandSearchResults
-    : dom.globalSearchResults;
-  const inputElement = commandTarget
-    ? dom.homeCommandSearchInput
-    : dom.globalSearchInput;
-  const statusElement = commandTarget
-    ? dom.homeCommandSearchStatus
-    : dom.globalSearchStatus;
-  if (!resultsElement || !inputElement) return [];
+function renderGlobalSearchResults(query) {
+  if (!dom.globalSearchResults || !dom.globalSearchInput) return [];
   const trimmedQuery = String(query || '').trim();
-  const records = homeSearchRecords(trimmedQuery);
-  resultsElement.replaceChildren();
-  resultsElement.hidden = !trimmedQuery;
-  inputElement.setAttribute('aria-expanded', String(Boolean(trimmedQuery)));
-
+  const records = searchLoadedRecords(trimmedQuery);
+  dom.globalSearchResults.replaceChildren();
+  dom.globalSearchResults.hidden = !trimmedQuery;
+  dom.globalSearchInput.setAttribute('aria-expanded', String(Boolean(trimmedQuery)));
   if (trimmedQuery && !records.length) {
     const empty = document.createElement('p');
     empty.className = 'global-search-empty';
     empty.textContent = 'No matches in currently loaded conversations, memories, research, or activity.';
-    resultsElement.appendChild(empty);
+    dom.globalSearchResults.appendChild(empty);
   }
-
   records.forEach((record, index) => {
     const button = document.createElement('button');
     button.type = 'button';
@@ -4253,28 +3988,19 @@ function renderHomeSearchResults(query, target = 'global') {
     const detail = document.createElement('small');
     detail.textContent = record.detail;
     button.append(title, detail);
-    button.addEventListener('click', () => openHomeSearchResult(record, trimmedQuery, target));
-    resultsElement.appendChild(button);
+    button.addEventListener('click', () => openGlobalSearchResult(record, trimmedQuery));
+    dom.globalSearchResults.appendChild(button);
   });
-
-  if (statusElement && trimmedQuery) {
-    statusElement.textContent = records.length
+  if (dom.globalSearchStatus && trimmedQuery) {
+    dom.globalSearchStatus.textContent = records.length
       ? `${records.length} matching loaded ${records.length === 1 ? 'result' : 'results'}.`
       : 'No matching loaded results.';
   }
   return records;
 }
-
-function openHomeSearchResult(record, query, target = 'global') {
-  const commandTarget = target === 'command';
-  const resultsElement = commandTarget
-    ? dom.homeCommandSearchResults
-    : dom.globalSearchResults;
-  const inputElement = commandTarget
-    ? dom.homeCommandSearchInput
-    : dom.globalSearchInput;
-  if (resultsElement) resultsElement.hidden = true;
-  inputElement?.setAttribute('aria-expanded', 'false');
+function openGlobalSearchResult(record, query) {
+  if (dom.globalSearchResults) dom.globalSearchResults.hidden = true;
+  dom.globalSearchInput?.setAttribute('aria-expanded', 'false');
   if (record.kind === 'conversation' || record.kind === 'research') {
     continueConversation(record.sessionId);
     return;
@@ -4287,78 +4013,6 @@ function openHomeSearchResult(record, query, target = 'global') {
     return;
   }
   if (record.kind === 'activity') selectSection('audit');
-}
-
-function sendHomeChatMessage(event) {
-  event.preventDefault();
-  const candidate = String(dom.homeChatInput?.value || '');
-  const limited = truncateChatPrompt(candidate);
-  if (limited !== candidate) {
-    dom.homeChatInput.value = limited;
-    resizeHomeChatInput();
-    if (dom.homeCommandStatus) {
-      dom.homeCommandStatus.textContent = 'The prompt limit is 10,000 words. The extra input was not accepted.';
-    }
-    return;
-  }
-  const message = limited.trim();
-  if (!message || !dom.chatInput) return;
-  dom.chatInput.value = message;
-  dom.homeChatInput.value = '';
-  resizeHomeChatInput();
-  setHomeCoreState(state.selectedChatTools.has('web-search') ? 'RESEARCHING' : 'INPUT_RECEIVED');
-  selectSection('chat');
-  submitChatMessage();
-}
-
-function applyHomePromptLimit(candidate) {
-  const limited = truncateChatPrompt(candidate);
-  if (limited !== candidate && dom.homeCommandStatus) {
-    dom.homeCommandStatus.textContent = 'The prompt limit is 10,000 words. The extra input was not accepted.';
-  }
-  return limited;
-}
-
-function setHomeMode(mode, { focus = false } = {}) {
-  const root = document.getElementById('section-home');
-  const validModes = new Set(['presence', 'exploration', 'mission']);
-  if (!root || !validModes.has(mode)) return;
-
-  root.dataset.homeMode = mode;
-  document.body.dataset.homeMode = mode;
-  root.querySelectorAll('[data-home-mode-panel]').forEach((panel) => {
-    panel.hidden = panel.dataset.homeModePanel !== mode;
-  });
-  root.querySelectorAll('[data-home-mode-button]').forEach((button) => {
-    const active = button.dataset.homeModeButton === mode;
-    button.setAttribute('aria-pressed', String(active));
-    if (active && focus) button.focus();
-  });
-  if (mode === 'mission') renderHome();
-}
-
-function setHomeCommandMenu(open) {
-  if (!dom.homeCommandMenu || !dom.homeCommandPlus) return;
-  dom.homeCommandMenu.hidden = !open;
-  dom.homeCommandPlus.setAttribute('aria-expanded', String(open));
-  if (open) dom.homeCommandMenu.querySelector('button:not(:disabled)')?.focus();
-}
-
-function setHomeCommandSearch(open) {
-  if (!dom.homeCommandSearchPanel) return;
-  dom.homeCommandSearchPanel.hidden = !open;
-  if (open) {
-    dom.homeCommandSearchInput?.focus();
-  } else {
-    if (dom.homeCommandSearchResults) dom.homeCommandSearchResults.hidden = true;
-    dom.homeCommandSearchInput?.setAttribute('aria-expanded', 'false');
-  }
-}
-
-function resizeHomeChatInput() {
-  if (!dom.homeChatInput) return;
-  dom.homeChatInput.style.height = 'auto';
-  dom.homeChatInput.style.height = `${Math.min(dom.homeChatInput.scrollHeight, 132)}px`;
 }
 
 async function refreshServerConversationHistory({ navigateToChat = true } = {}) {
