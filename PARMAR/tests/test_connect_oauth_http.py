@@ -106,6 +106,7 @@ def test_authorization_handler_requires_authenticated_owner_and_server_selected_
     handler = OAuthAuthorizationHTTPHandler(
         registry=registry, clients=CLIENTS,
         authorization_endpoint=ISSUER + "/oauth/authorize",
+        resource=RESOURCE,
     )
     selected = approved_request.request_id if request_id == "approved" else request_id
     response = handler.handle_get(
@@ -118,6 +119,7 @@ def test_authorization_handler_rejects_unapproved_or_wrong_client_request(regist
     handler = OAuthAuthorizationHTTPHandler(
         registry=registry, clients=CLIENTS,
         authorization_endpoint=ISSUER + "/oauth/authorize",
+        resource=RESOURCE,
     )
     forged = dict(AUTH_PARAMS, client_id="other-client")
     response = handler.handle_get(
@@ -132,6 +134,7 @@ def test_authorization_handler_never_accepts_request_id_from_oauth_parameters(re
     handler = OAuthAuthorizationHTTPHandler(
         registry=registry, clients=CLIENTS,
         authorization_endpoint=ISSUER + "/oauth/authorize",
+        resource=RESOURCE,
     )
     params = dict(AUTH_PARAMS, request_id=approved_request.request_id)
     response = handler.handle_get(
@@ -146,6 +149,7 @@ def test_authorization_query_parser_rejects_duplicate_and_malformed_parameters(r
     handler = OAuthAuthorizationHTTPHandler(
         registry=registry, clients=CLIENTS,
         authorization_endpoint=ISSUER + "/oauth/authorize",
+        resource=RESOURCE,
     )
     valid = urlencode(AUTH_PARAMS)
     duplicate = valid + "&client_id=attacker"
@@ -178,6 +182,7 @@ def test_authorization_code_is_bound_to_exact_resource(registry, approved_reques
     authorization = OAuthAuthorizationHTTPHandler(
         registry=registry, clients=CLIENTS,
         authorization_endpoint=ISSUER + "/oauth/authorize",
+        resource=RESOURCE,
     ).handle_get(
         AUTH_PARAMS, owner_id="owner-1",
         approved_request_id=approved_request.request_id,
@@ -225,6 +230,7 @@ def test_token_http_handler_exchanges_code_with_strict_form_and_no_cache(registr
     authorization = OAuthAuthorizationHTTPHandler(
         registry=registry, clients=CLIENTS,
         authorization_endpoint=ISSUER + "/oauth/authorize",
+        resource=RESOURCE,
     ).handle_get(
         AUTH_PARAMS, owner_id="owner-1",
         approved_request_id=approved_request.request_id,
