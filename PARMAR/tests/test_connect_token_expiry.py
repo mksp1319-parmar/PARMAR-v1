@@ -33,6 +33,7 @@ AUTHORIZATION = OAuthAuthorizationRequest(
     scopes=frozenset({"connect.tools.read"}),
     state="state-value-with-adequate-entropy",
     code_challenge=CHALLENGE,
+    resource=RESOURCE,
 )
 
 

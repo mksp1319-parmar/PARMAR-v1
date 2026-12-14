@@ -25,6 +25,7 @@ AUTHORIZATION = OAuthAuthorizationRequest(
     scopes=frozenset({"connect.tools.read"}),
     state="rotation-state-with-adequate-entropy",
     code_challenge=CHALLENGE,
+    resource=RESOURCE,
 )
 
 
