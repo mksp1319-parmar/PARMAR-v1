@@ -78,6 +78,19 @@ const earthTexture = earthTextureLoader.load('https://threejs.org/examples/textu
   undefined, () => { window.dispatchEvent(new CustomEvent('parmar-home-scene-status', { detail: { earth: 'texture-unavailable' } })); });
 const earthCloudTexture = earthTextureLoader.load('https://threejs.org/examples/textures/planets/earth_clouds_1024.png',
   (texture) => { texture.colorSpace = THREE.SRGBColorSpace; }, undefined, () => {});
+const earthGroup = new THREE.Group();
+earthGroup.position.set(0, -0.35, -4.8);
+scene.add(earthGroup);
+const earthGeo = new THREE.SphereGeometry(4.4, 64, 64);
+const earthMat = new THREE.MeshStandardMaterial({ map: earthTexture, roughness: 0.75, metalness: 0.15 });
+const earthMesh = new THREE.Mesh(earthGeo, earthMat);
+earthGroup.add(earthMesh);
+const cloudMesh = new THREE.Mesh(
+  new THREE.SphereGeometry(4.45, 64, 64),
+  new THREE.MeshStandardMaterial({ map: earthCloudTexture, transparent: true, opacity: 0.22, depthWrite: false })
+);
+earthGroup.add(cloudMesh);
+
 // Atmospheric Fresnel Rim
 const atmosMat = new THREE.ShaderMaterial({
   transparent: true,
