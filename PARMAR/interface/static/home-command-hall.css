@@ -15,7 +15,7 @@
   --font-display: 'Orbitron', sans-serif;
   --font-sans: 'Inter', sans-serif;
   --font-mono: 'JetBrains Mono', monospace;
-}#section-home .parmar-command-hall html, #section-home .parmar-command-hall body{
+}#section-home .parmar-command-hall{
   width: 100%;
   height: 100%;
   overflow: hidden;
