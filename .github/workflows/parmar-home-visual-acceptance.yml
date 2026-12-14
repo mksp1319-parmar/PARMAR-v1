@@ -52,6 +52,15 @@ jobs:
           CI: "true"
         run: npx playwright test home-experience.spec.cjs
 
+      - name: Retain locally bundled Command Hall runtime
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: parmar-home-command-hall-runtime
+          path: PARMAR/interface/static/vendor/home-command-hall.js
+          if-no-files-found: warn
+          retention-days: 14
+
       - name: Retain Home screenshots and Playwright report
         if: always()
         uses: actions/upload-artifact@v4
