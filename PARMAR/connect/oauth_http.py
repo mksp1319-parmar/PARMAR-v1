@@ -15,7 +15,7 @@ from types import MappingProxyType
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from .http import HTTPResponse
-from .oauth import OAuthAuthorizationError, OAuthClientRegistry, validate_authorization_request
+from .oauth import OAuthAuthorizationError, OAuthClientRegistry, _valid_resource_identifier, validate_authorization_request
 from .sqlite_invitations import AuthorizationCodeError, SQLiteInvitationRegistry
 from .tokens import OAuthTokenEndpoint
 
@@ -44,6 +44,7 @@ class OAuthAuthorizationHTTPHandler:
         registry: SQLiteInvitationRegistry,
         clients: OAuthClientRegistry,
         authorization_endpoint: str,
+        resource: str,
     ) -> None:
         if type(registry) is not SQLiteInvitationRegistry or type(clients) is not OAuthClientRegistry:
             raise TypeError("Trusted SQLite storage and static OAuth clients are required.")
@@ -61,8 +62,11 @@ class OAuthAuthorizationHTTPHandler:
             raise ValueError("Authorization endpoint must be a canonical HTTPS URL.")
         self._registry = registry
         self._clients = clients
+        if not _valid_resource_identifier(resource):
+            raise ValueError("Protected-resource identifier must be a canonical HTTPS URI.")
         self._endpoint = authorization_endpoint
         self._issuer = f"{parsed.scheme}://{parsed.netloc}"
+        self._resource = resource
 
     def handle_query_string(
         self,
@@ -117,6 +121,8 @@ class OAuthAuthorizationHTTPHandler:
             authorization = validate_authorization_request(params, clients=self._clients)
         except OAuthAuthorizationError:
             return _response(400, {"error": "invalid_request"})
+        if authorization.resource != self._resource:
+            return _response(400, {"error": "invalid_target"})
         redirect = urlsplit(authorization.redirect_uri)
         try:
             if re.search(r"%(?![0-9A-Fa-f]{2})", redirect.query):
