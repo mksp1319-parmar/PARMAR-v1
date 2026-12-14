@@ -104,7 +104,7 @@ test('mobile edge gestures open navigation and reach the restricted AETHER works
     composerStartX + 200, composer.y + composer.height / 2);
   await expect(page.locator('body')).toHaveAttribute('data-left-panel-state', 'closed');
   await page.locator('#sidebar-toggle').click();
-  await page.locator('#sidebar button[data-section="home"]').click();
+  await page.locator('#sidebar button[data-section="chat"]').click();
 
   await touchSwipe(page, 1, 420, 1, 700);
   await expect(page.locator('body')).toHaveAttribute('data-left-panel-state', 'closed');
@@ -162,7 +162,7 @@ test('primary destinations, Settings, Customize, and Integrations retain their a
   }
 
   await page.locator('#settings-home-back').click();
-  await expect(page.locator('#section-home')).toHaveClass(/\bactive\b/);
+  await expect(page.locator('#section-chat')).toHaveClass(/\bactive\b/);
   await page.locator('#sidebar [data-section="settings"]').click();
   await expect(page.locator('#settings-home-view')).toBeVisible();
 
@@ -219,7 +219,7 @@ for (const viewport of viewports) {
 
       if (destination === 'voki') {
         await page.getByRole('button', { name: 'Return to PARMAR workspace' }).click();
-        await expect(page.locator('#section-home')).toHaveClass(/\bactive\b/);
+        await expect(page.locator('#section-chat')).toHaveClass(/\bactive\b/);
       }
     }
 
@@ -232,7 +232,7 @@ for (const viewport of viewports) {
       const home = page.locator('#sidebar .nav-item[data-section="home"]');
       await home.focus();
       await page.keyboard.press('Enter');
-      await expect(page.locator('#section-home')).toHaveClass(/\bactive\b/);
+      await expect(page.locator('#section-chat')).toHaveClass(/\bactive\b/);
     }
 
     await openNavigation(page);
