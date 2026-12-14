@@ -75,6 +75,7 @@ def test_authorization_handler_issues_code_only_for_trusted_owner_approved_reque
     handler = OAuthAuthorizationHTTPHandler(
         registry=registry, clients=CLIENTS,
         authorization_endpoint=ISSUER + "/oauth/authorize",
+        resource=RESOURCE,
     )
     response = handler.handle_get(
         AUTH_PARAMS, owner_id="owner-1",
@@ -169,6 +170,7 @@ def test_authorization_handler_refuses_untrusted_endpoint_configuration(registry
             OAuthAuthorizationHTTPHandler(
                 registry=registry, clients=CLIENTS,
                 authorization_endpoint=url,
+                resource=RESOURCE,
             )
 
 
@@ -194,6 +196,30 @@ def test_authorization_code_is_bound_to_exact_resource(registry, approved_reques
     )
     assert result["resource"] == RESOURCE
 
+
+
+def test_authorization_handler_rejects_resource_other_than_configured_resource(registry, approved_request):
+    handler = OAuthAuthorizationHTTPHandler(
+        registry=registry, clients=CLIENTS,
+        authorization_endpoint=ISSUER + "/oauth/authorize",
+        resource=RESOURCE,
+    )
+    wrong_target = dict(AUTH_PARAMS, resource="https://attacker.example/mcp")
+    response = handler.handle_get(
+        wrong_target, owner_id="owner-1",
+        approved_request_id=approved_request.request_id,
+    )
+    assert response.status == 400
+    assert json.loads(response.body)["error"] == "invalid_target"
+
+
+def test_authorization_handler_rejects_noncanonical_configured_resource(registry):
+    with pytest.raises(ValueError):
+        OAuthAuthorizationHTTPHandler(
+            registry=registry, clients=CLIENTS,
+            authorization_endpoint=ISSUER + "/oauth/authorize",
+            resource="http://parmar.example/mcp",
+        )
 
 def test_token_http_handler_exchanges_code_with_strict_form_and_no_cache(registry, approved_request, token_service):
     authorization = OAuthAuthorizationHTTPHandler(
