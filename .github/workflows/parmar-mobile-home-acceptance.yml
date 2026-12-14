@@ -44,6 +44,12 @@ jobs:
           CI: "true"
         run: npx playwright test mobile-home-reference.spec.cjs
 
+      - name: Generate Mobile Home-specific acceptance report
+        if: always()
+        run: |
+          rm -f PARMAR/interface/visual-tests/artifacts/visual-acceptance.md
+          node PARMAR/interface/visual-tests/render-mobile-home-report.cjs
+
       - name: Retain Mobile Home screenshots and Playwright report
         if: always()
         uses: actions/upload-artifact@v4
