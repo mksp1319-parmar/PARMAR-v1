@@ -1099,7 +1099,7 @@ body[data-active-section="home"] .topbar .global-search {
 #section-home .home-blackops-vignette{position:absolute;inset:0;z-index:1;pointer-events:none;background:radial-gradient(circle at 50% 44%,transparent 25%,rgba(2,5,5,.48) 78%,rgba(2,5,5,.88) 100%),linear-gradient(180deg,rgba(2,5,5,.28),transparent 22%,transparent 76%,rgba(2,5,5,.68))}
 #section-home .home-mode-panel.home-presence{position:relative;z-index:2;min-height:inherit}
 #section-home .home-reference-architecture{opacity:.2;pointer-events:none}
-#section-home .home-reference-copy,#section-home .home-intelligence-field{display:none!important}
+#section-home .home-reference-copy{display:none!important}
 #section-home .home-core-stage{z-index:3}
 #section-home .home-knot-object{display:none!important}
 #section-home .home-core-halo{opacity:.42}
@@ -1126,7 +1126,7 @@ body[data-active-section="home"] .topbar .global-search {
 #section-home .home-blackops-toast{position:absolute;z-index:8;top:76px;left:50%;transform:translate(-50%,-8px);display:flex;gap:10px;max-width:min(90%,520px);padding:8px 14px;border:1px solid rgba(207,185,148,.35);border-radius:999px;background:rgba(7,10,10,.9);color:#e9e4d8;font-size:11px;opacity:0;pointer-events:none;transition:opacity .2s,transform .2s}
 #section-home .home-blackops-toast.visible{opacity:1;transform:translate(-50%,0)}
 #section-home .home-blackops-toast span:first-child{color:#c9a66e;font-variant-numeric:tabular-nums}
-#section-home .home-command-surface,#section-home .home-reference-dock{position:relative;z-index:6}
+#section-home .home-command-surface,#section-home .home-reference-dock{z-index:6}
 .nav-item .nav-mark.nav-icon{width:34px;height:34px;border:1px solid rgba(207,185,148,.2);border-radius:9px;background:linear-gradient(145deg,rgba(22,25,25,.9),rgba(9,12,12,.9));color:#c9b58e;box-shadow:inset 0 1px rgba(255,255,255,.04)}
 .nav-item .nav-mark.nav-icon svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round}
 .nav-item.active .nav-mark.nav-icon{border-color:rgba(205,171,112,.56);background:rgba(107,77,37,.22);color:#e1c18c;box-shadow:0 0 16px rgba(190,147,83,.13),inset 0 0 10px rgba(190,147,83,.08)}
@@ -1154,3 +1154,24 @@ body[data-active-section="home"] .topbar .global-search {
 
 .sidebar-toggle span{display:block;width:18px;height:1.6px;border-radius:2px;background:currentColor;transition:transform .18s ease,opacity .18s ease}
 .sidebar-toggle span+span{width:13px;margin-top:5px;margin-right:5px}
+
+/* Reuse the established intelligence-field slot so responsive acceptance remains intact. */
+#section-home.home-5000 .home-intelligence-field{top:clamp(92px,16vh,164px);right:clamp(18px,2.5vw,42px);left:auto;width:min(238px,19vw);padding:14px 15px;gap:8px;border:1px solid rgba(207,185,148,.22);border-radius:12px;background:linear-gradient(145deg,rgba(11,15,15,.78),rgba(5,9,9,.62));box-shadow:0 16px 38px rgba(0,0,0,.2),inset 0 1px rgba(255,255,255,.035);backdrop-filter:blur(14px)}
+#section-home.home-5000 .home-orb-shell{display:none}
+#section-home.home-5000 #orb-canvas{display:block;width:100%;max-width:205px;height:auto;margin:0 auto}
+#section-home.home-5000 .home-intelligence-caption{gap:5px;text-align:left}
+#section-home.home-5000 .home-intelligence-caption span{color:#d7c5a4;font-size:9px;letter-spacing:.15em}
+#section-home.home-5000 .home-intelligence-caption small{color:rgba(210,211,204,.62);font-size:9px}
+#section-home.home-5000 #orb-wave{display:block;width:72px;height:18px;margin-left:auto}
+#section-home.home-5000 .home-command-surface{top:auto;right:auto;bottom:clamp(88px,12vh,118px);left:50%;width:min(580px,52vw);max-width:580px;transform:translateX(-50%)}
+@media(max-width:1100px){
+#section-home.home-5000 .home-intelligence-field{width:min(210px,21vw)}
+#section-home.home-5000 .home-command-surface{width:min(540px,58vw)}
+}
+@media(max-width:760px){
+#section-home.home-5000 .home-intelligence-field{top:78px;right:12px;left:auto;width:min(128px,35vw);padding:9px}
+#section-home.home-5000 #orb-canvas{max-width:104px}
+#section-home.home-5000 .home-intelligence-caption span{font-size:7px}
+#section-home.home-5000 .home-intelligence-caption small{font-size:7px}
+#section-home.home-5000 .home-command-surface{top:auto;right:12px;bottom:calc(env(safe-area-inset-bottom,0px) + 82px);left:12px;width:auto;max-width:none;transform:none}
+}
