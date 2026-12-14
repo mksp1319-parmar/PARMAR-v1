@@ -13,7 +13,7 @@ const buildSource = fs.readFileSync(path.join(__dirname, '..', 'interface', 'bui
 function homeSection() {
   const start=html.indexOf('<section class="section-view active" data-section="home"');
   assert.notEqual(start,-1,'Home section must exist in the PARMAR workspace.');
-  const tags=/<\\/?section\\b[^>]*>/g;
+  const tags=/<\/?section\b[^>]*>/g;
   tags.lastIndex=start;
   let depth=0, match;
   while((match=tags.exec(html))){
