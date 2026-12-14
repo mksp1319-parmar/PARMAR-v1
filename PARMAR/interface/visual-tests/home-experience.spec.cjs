@@ -40,7 +40,7 @@ for (const viewport of [
       return {
         viewportWidth: document.documentElement.clientWidth,
         documentWidth: document.documentElement.scrollWidth,
-        root: rect('.parmar-command-hall'),
+        root: (() => { const box = root.getBoundingClientRect(); return { left: box.left, right: box.right, top: box.top, bottom: box.bottom, width: box.width, height: box.height }; })(),
         canvas: rect('#command-hall-canvas'),
         hero: rect('.hero-header'),
         composer: rect('.composer-wrap'),
@@ -103,6 +103,6 @@ test('Home quick links route through the existing PARMAR navigation', async ({ p
   const home = await openHome(page, 1366, 900);
   await home.locator('[data-command-route="voki"]').first().click();
   await expect(page.locator('#section-voki')).toHaveClass(/active/);
-  await page.locator('.nav-item[data-section="home"]').click();
+  await page.locator('#section-voki [data-section="home"]').first().click();
   await expect(home).toHaveClass(/active/);
 });
