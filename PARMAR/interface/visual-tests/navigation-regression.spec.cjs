@@ -229,8 +229,8 @@ for (const viewport of viewports) {
       await expect(page.locator('#sidebar-toggle')).toBeFocused();
       await expect(page.locator('#sidebar')).toHaveAttribute('aria-hidden', 'true');
     } else {
-      const home = page.locator('#sidebar .nav-item[data-section="home"]');
-      await home.focus();
+      const chats = page.locator('#sidebar .nav-item[data-section="chat"]');
+      await chats.focus();
       await page.keyboard.press('Enter');
       await expect(page.locator('#section-chat')).toHaveClass(/\bactive\b/);
     }
