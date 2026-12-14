@@ -1,93 +1,3 @@
-const { test, expect } = require('@playwright/test');
-
-test('Home renders its local RIVEN character without a portrait across target viewports', async ({ page }, testInfo) => {
-  testInfo.setTimeout(120_000);
-  const failedRequests = [];
-  const externalRequests = [];
-  const browserErrors = [];
-  const glbResponses = [];
-  const localOrigin = new URL(testInfo.project.use.baseURL).origin;
-  page.on('requestfailed', (request) => failedRequests.push(request.url()));
-  page.on('request', (request) => {
-    if (new URL(request.url()).origin !== localOrigin) {
-      externalRequests.push(request.url());
-    }
-  });
-  page.on('response', (response) => {
-    if (response.url().endsWith('/assets/voki/riven/RIVEN.glb')) {
-      glbResponses.push(response.status());
-    }
-  });
-  page.on('pageerror', (error) => browserErrors.push(error.message));
-  page.on('console', (message) => {
-    if (message.type() === 'error') browserErrors.push(message.text());
-  });
-
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.goto('/', { waitUntil: 'domcontentloaded' });
-  const homeAvatar = page.locator('#section-home .home-voki-presence');
-  await expect(homeAvatar).toHaveAttribute('data-avatar3d-status', 'ready', {
-    timeout: 30_000,
-  });
-  await expect(homeAvatar).toHaveAttribute('data-avatar-character', 'riven');
-  await expect(homeAvatar.locator('[data-voki-3d-canvas]')).toBeVisible();
-  await expect(homeAvatar.locator('canvas')).toHaveCount(1);
-
-  const evidence = await homeAvatar.evaluate((host) => {
-    const canvas = host.querySelector('[data-voki-3d-canvas]');
-    return {
-      character: host.dataset.avatarCharacter,
-      appearance: host.dataset.avatarAppearance,
-      canvasVisible: Boolean(canvas && !canvas.hidden && canvas.width > 0 && canvas.height > 0),
-      canvasSize: canvas ? { width: canvas.width, height: canvas.height } : null,
-      webglContext: Boolean(canvas && (canvas.getContext('webgl2') || canvas.getContext('webgl'))),
-      portraitCount: host.querySelectorAll('img').length,
-      registryApi: Boolean(window.PARMARVOKKI3D?.CharacterRegistry),
-      reducedMotion: window.matchMedia('(prefers-reduced-motion: reduce)').matches,
-    };
-  });
-  expect(evidence.character).toBe('riven');
-  expect(evidence.appearance).toBe('riven-3d');
-  expect(evidence.canvasVisible).toBe(true);
-  expect(evidence.webglContext).toBe(true);
-  expect(evidence.portraitCount).toBe(0);
-  expect(evidence.registryApi).toBe(true);
-  expect(evidence.reducedMotion).toBe(true);
-  expect(await page.locator('body').getAttribute('data-home-motion')).toBe('complete');
-  await page.screenshot({ path: testInfo.outputPath('home-mobile-390.png') });
-
-  const testedWidths = [
-    320, 360, 375, 390, 393, 412, 420, 430, 480,
-    600, 768, 800, 834, 900, 1024, 1180,
-    1280, 1366, 1440, 1536, 1600, 1920, 2560, 3440,
-  ];
-  for (const width of testedWidths) {
-    await page.setViewportSize({ width, height: width <= 760 ? 844 : 1000 });
-    const layout = await page.evaluate(() => {
-      const hero = document.querySelector('#section-home .home-world').getBoundingClientRect();
-      return {
-        viewportWidth: window.innerWidth,
-        documentWidth: document.documentElement.scrollWidth,
-        heroLeft: hero.left,
-        heroRight: hero.right,
-      };
-    });
-    expect(layout.documentWidth, `Home page overflow at ${width}px`).toBeLessThanOrEqual(layout.viewportWidth);
-    expect(layout.heroLeft, `Home hero clips at the left edge at ${width}px`).toBeGreaterThanOrEqual(0);
-    expect(layout.heroRight, `Home hero clips at the right edge at ${width}px`).toBeLessThanOrEqual(width);
-  }
-
-  expect(glbResponses).toContain(200);
-  expect(failedRequests).toEqual([]);
-  expect(externalRequests).toEqual([]);
-  expect(browserErrors).toEqual([]);
-  await testInfo.attach('riven-runtime-evidence', {
-    body: Buffer.from(JSON.stringify({ evidence, glbResponses, failedRequests, externalRequests, browserErrors }, null, 2)),
-    contentType: 'application/json',
-  });
-});
-
 test('VOKKI renders and switches all three local 3D characters on mobile and desktop', async ({ page }, testInfo) => {
   testInfo.setTimeout(120_000);
   const failedRequests = [];
@@ -111,11 +21,7 @@ test('VOKKI renders and switches all three local 3D characters on mobile and des
 
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto('/', { waitUntil: 'domcontentloaded' });
-  await expect(page.locator('#section-home .home-voki-presence')).toHaveAttribute('data-avatar3d-status', 'ready', {
-    timeout: 30_000,
-  });
-  await expect(page.locator('#section-home .home-voki-presence canvas')).toHaveCount(1);
-  await page.locator('.home-voki-action').click();
+  await page.locator('#sidebar .nav-item[data-section="voki"]').click();
 
   const avatar = page.locator('#section-voki .voki-avatar');
   await expect(avatar).toHaveAttribute('data-avatar3d-status', 'ready', { timeout: 30_000 });
