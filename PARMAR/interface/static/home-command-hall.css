@@ -580,6 +580,10 @@
 
 /* PARMAR integration overrides: keep the new Home inside the existing workspace. */
 #section-home { position:relative; min-height:0; }
+#section-home.active {
+  display:block; position:relative; width:100%; max-width:none; margin:0; padding:0;
+  grid-template-columns:minmax(0,1fr); grid-template-rows:auto; gap:0;
+}
 #section-home .parmar-command-hall {
   position:relative; isolation:isolate; overflow:hidden; width:100%;
   height:clamp(680px, calc(100svh - 156px), 980px); min-height:680px;
