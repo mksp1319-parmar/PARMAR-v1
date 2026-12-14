@@ -1388,6 +1388,7 @@ def test_https_host_composes_oauth_pkce_bearer_mcp_and_owner_revocation(
     authorization_handler = OAuthAuthorizationHTTPHandler(
         registry=registry, clients=clients,
         authorization_endpoint=issuer + "/oauth/authorize",
+        resource=resource,
     )
     access_resolver = SQLiteAccessTokenResolver(
         registry=registry, clients=clients, issuer=issuer, resource=resource
