@@ -1432,7 +1432,6 @@ function setRequestPending(pending) {
   document.body.dataset.requestPending = String(pending);
   renderChatSendState();
   renderChatAvailability();
-  renderHome();
 }
 
 function beginRequest() {
@@ -1550,7 +1549,7 @@ function clearAuthenticatedState(message, { broadcast = false, navigateToChat = 
     renderAuditEntries();
     renderMemories();
     resetReviewState(message);
-    if (navigateToChat) selectSection(state.currentSessionId ? 'chat' : 'home');
+    if (navigateToChat) selectSection('chat');
     if (broadcast) notifyOtherTabs('session-ended');
   }
 }
@@ -2064,7 +2063,7 @@ async function refreshAuthenticationState({ expired = false, broadcast = false, 
       renderMemories();
       state.currentSessionId = state.sessions[0]?.id || null;
       if (state.currentSessionId) renderSessionMessages();
-      if (navigateToChat) selectSection(state.currentSessionId ? 'chat' : 'home');
+      if (navigateToChat) selectSection('chat');
     } else if (expired) {
       clearAuthenticatedState(
         'Your authenticated session could not be verified. You are now using local demo mode.',
@@ -2988,7 +2987,7 @@ function leaveSettingsHome() {
     window.history.back();
     return;
   }
-  selectSection('home');
+  selectSection('chat');
 }
 
 function restoreSettingsRoute(event) {
@@ -3740,7 +3739,6 @@ async function clearAllMemories() {
 
 function renderHistory() {
   if (!dom.historyList) return;
-  renderHome();
   const query = state.historyQuery.trim().toLocaleLowerCase();
   const conversations = state.sessions
     .filter((session) => (
@@ -4536,7 +4534,6 @@ function resetReviewState(message = 'PARMAR is ready for a request.') {
   if (dom.approvalConflicts) dom.approvalConflicts.textContent = 'No explicit conflict detected.';
   if (dom.approvalSafety) dom.approvalSafety.textContent = 'Awaiting review.';
   if (dom.approvalAlternative) dom.approvalAlternative.textContent = 'A recommendation will appear when available.';
-  renderHome();
 }
 
 function resizeChatInput() {
@@ -5403,7 +5400,6 @@ function renderAuditEntries() {
   if (dom.auditList) dom.auditList.innerHTML = markup || '<div class="audit-item"><strong>NO RECORDS</strong><span>No governance activity captured yet.</span></div>';
   if (dom.auditListCore) dom.auditListCore.innerHTML = markup || '<div class="audit-item"><strong>NO RECORDS</strong><span>No governance activity captured yet.</span></div>';
   if (dom.auditListSecondary) dom.auditListSecondary.innerHTML = markup || '<div class="audit-item"><strong>NO RECORDS</strong><span>No governance activity captured yet.</span></div>';
-  renderHome();
 }
 
 function addAuditEntry(request, status, riskLevel, message, kind = 'decision') {
@@ -5711,7 +5707,6 @@ function showRequestUnavailable(message) {
   if (dom.approvalConflicts) dom.approvalConflicts.textContent = 'No explicit conflict detected.';
   if (dom.approvalSafety) dom.approvalSafety.textContent = 'Awaiting review.';
   if (dom.approvalAlternative) dom.approvalAlternative.textContent = 'A recommendation will appear when available.';
-  renderHome();
 }
 
 async function analyzeRequest() {
@@ -6227,8 +6222,6 @@ function startNewChat() {
 
 function bindEvents() {
   window.addEventListener('parmar-aether-status-changed', renderSystemOverview);
-  updateHomeClock();
-  window.setInterval(() => updateHomeClock(), 30_000);
   renderKnowledge();
   renderLearning();
   renderWorkflow();
@@ -7368,7 +7361,7 @@ function initialize() {
   else {
     const sectionRoute = new URL(window.location.href).searchParams.get('section');
     if (sectionRoute && WORKSPACE_SECTION_IDS.has(sectionRoute)) selectSection(sectionRoute);
-    else selectSection('home');
+    else selectSection('chat');
   }
   configureCrossTabAuthentication();
   refreshAuthenticationState({ navigateToChat: false });
