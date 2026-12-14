@@ -15,6 +15,9 @@ from PARMAR.connect.tokens import OAuthTokenEndpoint
 
 VERIFIER = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
 CHALLENGE = base64.urlsafe_b64encode(hashlib.sha256(VERIFIER.encode()).digest()).rstrip(b"=").decode()
+
+ISSUER = "https://parmar.example"
+RESOURCE = "https://parmar.example/mcp"
 AUTH_PARAMS = {
     "response_type": "code",
     "resource": RESOURCE,
@@ -26,8 +29,6 @@ AUTH_PARAMS = {
     "code_challenge_method": "S256",
 }
 
-ISSUER = "https://parmar.example"
-RESOURCE = "https://parmar.example/mcp"
 CLIENTS = OAuthClientRegistry((
     OAuthClientRegistration(
         client_id="test-client",
@@ -248,7 +249,8 @@ def test_external_adapter_full_owner_consent_oauth_mcp_and_revocation(tmp_path):
     metadata = adapter.handle("GET", "/.well-known/oauth-authorization-server", b"", {})
     assert metadata is not None and metadata.status == 200
 
-    # Authorization code is issued only from host-resolved owner/approval context.    authorized = adapter.handle(
+    # Authorization code is issued only from host-resolved owner/approval context.
+    authorized = adapter.handle(
         "GET", "/oauth/authorize", b"", {},
         query_string=urlencode(AUTH_PARAMS), host_context=object(),
     )
