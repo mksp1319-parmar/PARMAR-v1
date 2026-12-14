@@ -2483,7 +2483,7 @@ function openDiscoveryTarget(targetId, trigger) {
   section?.scrollIntoView({ behavior: motionIsReduced() ? 'auto' : 'smooth', block: 'nearest' });
 }
 
-function bindHomeApprovalActions() {
+function bindApprovalActions() {
   dom.approvalActions?.querySelectorAll('button[data-decision]').forEach((button) => {
     const decision = button.dataset.decision;
     if (!decision) return;
@@ -2690,7 +2690,6 @@ function selectSection(sectionName, navKey = sectionName) {
   });
 
   const sectionLabels = {
-    home: 'Home',
     core: 'Decision review',
     approvals: 'Approvals',
     chat: 'Chats / History',
@@ -2796,10 +2795,6 @@ function navigateWorkspaceAction(button) {
   }
   selectSection(button.dataset.section, button.dataset.navKey || button.dataset.section);
   if (button.dataset.section === 'voki') dom.vokiInput?.focus({ preventScroll: true });
-  if (button.dataset.homeFocus === 'request') dom.requestInput?.focus();
-  if (button.dataset.homeFocus === 'approval') {
-    dom.approvalActions?.querySelector('button[data-decision]')?.focus();
-  }
 }
 
 function activateSettingsCategory(button) {
@@ -2888,7 +2883,7 @@ function navigateSettingsCategory(button, { historyMode = 'push', focus = true }
 function openSettingsHome() {
   const section = document.body.dataset.activeSection;
   if (section !== 'settings') {
-    const priorState = { ...(window.history.state || {}), parmarSection: section || 'home' };
+    const priorState = { ...(window.history.state || {}), parmarSection: section || 'chat' };
     window.history.replaceState(priorState, '', window.location.href);
     writeSettingsHistory(null, { returnSection: section || 'home' });
     selectSection('settings');
@@ -6138,7 +6133,7 @@ function bindEvents() {
     dom.simulatePhoneRisk.addEventListener('click', () => runPhoneSimulation('risk'));
   }
 
-  bindHomeApprovalActions();
+  bindApprovalActions();
 
   if (dom.runScenario) {
     dom.runScenario.addEventListener('click', () => {
