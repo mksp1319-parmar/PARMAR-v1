@@ -1093,8 +1093,8 @@ body[data-active-section="home"] .topbar .global-search {
 
 
 /* PARMAR Command Hall integration — Home-scoped scene and navigation icon refresh. */
-#section-home.home-blackops-surface{position:relative;isolation:isolate;overflow:hidden;min-height:calc(100svh - 68px);background:#030707}
-#section-home.home-blackops-surface .home-infinite{position:relative;min-height:calc(100svh - 68px);overflow:hidden;isolation:isolate;background:transparent}
+#section-home[data-home-skin="blackops"]{position:relative;isolation:isolate;overflow:hidden;min-height:calc(100svh - 68px);background:#030707}
+#section-home[data-home-skin="blackops"] .home-infinite{position:relative;min-height:calc(100svh - 68px);overflow:hidden;isolation:isolate;background:transparent}
 #section-home .home-blackops-canvas{position:absolute;inset:0;z-index:0;width:100%;height:100%;display:block;pointer-events:none}
 #section-home .home-blackops-vignette{position:absolute;inset:0;z-index:1;pointer-events:none;background:radial-gradient(circle at 50% 44%,transparent 25%,rgba(2,5,5,.48) 78%,rgba(2,5,5,.88) 100%),linear-gradient(180deg,rgba(2,5,5,.28),transparent 22%,transparent 76%,rgba(2,5,5,.68))}
 #section-home .home-mode-panel.home-presence{position:relative;z-index:2;min-height:inherit}
@@ -1134,7 +1134,7 @@ body[data-active-section="home"] .topbar .global-search {
 .sidebar-toggle span{background:currentColor}
 @media(max-width:1100px){#section-home .home-blackops-left,#section-home .home-blackops-right{width:min(210px,21vw)}}
 @media(max-width:760px){
-#section-home.home-blackops-surface,#section-home.home-blackops-surface .home-infinite{min-height:calc(100svh - 58px)}
+#section-home[data-home-skin="blackops"],#section-home[data-home-skin="blackops"] .home-infinite{min-height:calc(100svh - 58px)}
 #section-home .home-blackops-heading{top:14px;width:78%;gap:9px}
 #section-home .home-blackops-heading h2{font-size:16px}
 #section-home .home-blackops-heading p{font-size:6px;letter-spacing:.1em}
