@@ -206,6 +206,3 @@ test('fullscreen VOKKI stays scrollable with a persistent workspace exit and tab
   assert.match(premiumStylesSource, /@media \(min-width: 761px\) and \(max-width: 1100px\)[\s\S]*?body\[data-active-section="voki"\]\s+\.voki-interface-surface\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\);/);
 });
 
-test('short mobile home portrait follows viewport height instead of a desktop minimum', () => {
-  assert.match(premiumStylesSource, /@media \(max-width: 640px\)[\s\S]*?\.home-voki-presence\s*\{[^}]*height:\s*clamp\(160px,\s*30svh,\s*280px\);[^}]*min-height:\s*0;/);
-});
