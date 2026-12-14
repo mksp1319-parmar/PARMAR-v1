@@ -74,6 +74,8 @@ test('Mobile composer remains reachable at reduced keyboard viewport',async({pag
   await page.setViewportSize({width:390,height:560});
   const layout=await measure(home);
   expect(await input.evaluate(el=>document.activeElement===el)).toBe(true);
+  expect(layout.composer.position).toBe('fixed');
+  expect(layout.composer.bottom).toBeLessThanOrEqual(560);
   expect(layout.composer.bottom).toBeLessThanOrEqual(layout.root.bottom+1);
   expect(layout.composer.top).toBeGreaterThanOrEqual(layout.root.top-1);
   expect(layout.document.width).toBeLessThanOrEqual(390);
