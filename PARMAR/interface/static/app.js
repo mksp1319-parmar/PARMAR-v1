@@ -3760,35 +3760,6 @@ function timestampValue(value) {
   return Number.isFinite(timestamp) ? timestamp : NaN;
 }
 
-) {
-  if (!container) return;
-  const item = document.createElement('article');
-  item.className = 'home-work-item';
-  const copy = document.createElement('div');
-  copy.className = 'home-work-copy';
-  const titleElement = document.createElement('strong');
-  titleElement.textContent = title;
-  const detailElement = document.createElement('span');
-  detailElement.textContent = detail;
-  copy.append(titleElement, detailElement);
-  const metadata = formatTimestamp(timestamp);
-  if (metadata) {
-    const dateElement = document.createElement('time');
-    dateElement.textContent = metadata;
-    copy.appendChild(dateElement);
-  }
-  item.appendChild(copy);
-  if (actionLabel && onOpen) {
-    const action = document.createElement('button');
-    action.className = 'home-work-open';
-    action.type = 'button';
-    action.textContent = actionLabel;
-    action.addEventListener('click', onOpen);
-    item.appendChild(action);
-  }
-  container.appendChild(item);
-}
-
 function researchHistoryRecords() {
   return state.sessions.flatMap((session) => session.messages
     .filter((message) => (
