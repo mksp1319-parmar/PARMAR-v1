@@ -18,7 +18,7 @@ for (const viewport of viewports) {
 
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
     await page.goto('/');
-    await expect(page.locator('#section-home')).toHaveClass(/active/);
+    await expect(page.locator('#section-chat')).toHaveClass(/active/);
     await expect(page.locator('.mobile-bottom-nav, .mobile-bottom-item')).toHaveCount(0);
     await expect(page.locator('.voki-ecosystem-launcher')).toHaveCount(0);
 
