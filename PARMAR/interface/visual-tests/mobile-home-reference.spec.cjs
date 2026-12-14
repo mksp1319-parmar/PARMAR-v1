@@ -25,8 +25,10 @@ async function measure(home) {
   return home.evaluate((section) => {
     const root=section.querySelector('.parmar-command-hall');
     const rect=(selector)=>{
-      const box=root.querySelector(selector).getBoundingClientRect();
-      const style=getComputedStyle(root.querySelector(selector));
+      const element=root.matches(selector) ? root : root.querySelector(selector);
+      if (!element) throw new Error('Missing mobile Home layout element: '+selector);
+      const box=element.getBoundingClientRect();
+      const style=getComputedStyle(element);
       return {left:box.left,right:box.right,top:box.top,bottom:box.bottom,width:box.width,height:box.height,display:style.display,position:style.position};
     };
     const controls=['#home-command-plus','#home-chat-input','#home-command-voice','.send-btn'].map(rect);
