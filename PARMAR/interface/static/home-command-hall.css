@@ -620,7 +620,8 @@
 #section-home .parmar-command-hall .vokki-panel { width:240px; min-width:200px; padding:12px; display:flex; flex-direction:column; gap:8px; color:#e2e8f0; text-align:left; cursor:pointer; }
 #section-home .parmar-command-hall .vokki-roles { display:block; font:10px/1.4 "JetBrains Mono",monospace; color:#94a3b8; }
 #section-home .parmar-command-hall .vokki-panel canvas { width:100%; height:22px; }
-#section-home .parmar-command-hall .command-hall-fallback { display:none; position:absolute; inset:0; z-index:2; align-items:center; justify-content:center; flex-direction:column; gap:12px; text-align:center; padding:28px; color:#dce5e2; background:radial-gradient(circle at 50% 38%,rgba(25,65,58,.42),transparent 38%),linear-gradient(145deg,#040808,#090f10); }
+#section-home .parmar-command-hall .command-hall-fallback { display:flex; position:absolute; inset:0; z-index:2; align-items:center; justify-content:center; flex-direction:column; gap:12px; text-align:center; padding:28px; color:#dce5e2; background:radial-gradient(circle at 50% 38%,rgba(25,65,58,.42),transparent 38%),linear-gradient(145deg,#040808,#090f10); }
+#section-home .parmar-command-hall.webgl-ready .command-hall-fallback { display:none; }
 #section-home .parmar-command-hall.webgl-unavailable .command-hall-fallback { display:flex; }
 #section-home .parmar-command-hall .fallback-knot { font-size:96px; line-height:1; color:#c99a61; text-shadow:0 0 36px rgba(201,154,97,.3); }
 #section-home .parmar-command-hall .orb-target { color:#34d399; }
