@@ -2269,7 +2269,6 @@ function setVokiState(rawState) {
   }
 
   document.body.dataset.vokiState = lifecyclePresentation[key] ? key : 'UNKNOWN';
-  state.homeVokiAvatar?.setLifecycle(lifecyclePresentation[key] ? key : 'UNKNOWN');
   if (dom.vokiState) {
     dom.vokiState.textContent = presentation.label;
   }
@@ -6267,125 +6266,6 @@ function bindEvents() {
       }
     }
   });
-  dom.homeChatComposer?.addEventListener('submit', sendHomeChatMessage);
-  dom.homeChatInput?.addEventListener('input', () => {
-    const candidate = dom.homeChatInput.value;
-    const limited = applyHomePromptLimit(candidate);
-    if (limited !== candidate) {
-      dom.homeChatInput.value = limited;
-      dom.homeChatInput.setSelectionRange(limited.length, limited.length);
-    }
-    resizeHomeChatInput();
-  });
-  dom.homeChatInput?.addEventListener('paste', (event) => {
-    if (!event.clipboardData) return;
-    event.preventDefault();
-    const pasted = event.clipboardData.getData('text');
-    const start = dom.homeChatInput.selectionStart;
-    const end = dom.homeChatInput.selectionEnd;
-    const candidate = `${dom.homeChatInput.value.slice(0, start)}${pasted}${dom.homeChatInput.value.slice(end)}`;
-    const limited = applyHomePromptLimit(candidate);
-    dom.homeChatInput.value = limited;
-    dom.homeChatInput.setSelectionRange(limited.length, limited.length);
-    dom.homeChatInput.dispatchEvent(new Event('input', { bubbles: true }));
-  });
-  dom.homeChatInput?.addEventListener('keydown', (event) => {
-    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
-      event.preventDefault();
-      dom.homeChatComposer?.requestSubmit();
-    }
-  });
-  dom.homeCommandPlus?.addEventListener('click', () => {
-    setHomeCommandMenu(Boolean(dom.homeCommandMenu?.hidden));
-  });
-  dom.homeCommandMenu?.addEventListener('click', (event) => {
-    const button = event.target instanceof Element
-      ? event.target.closest('button')
-      : null;
-    if (button?.hasAttribute('data-home-search')) {
-      setHomeCommandMenu(false);
-      setHomeCommandSearch(true);
-      return;
-    }
-    if (button) {
-      setHomeCommandMenu(false);
-    }
-  });
-  dom.homeCommandSearchInput?.addEventListener('keydown', (event) => {
-    if (event.key !== 'Enter' || event.isComposing) return;
-    event.preventDefault();
-    const firstResult = homeSearchRecords(dom.homeCommandSearchInput.value)[0];
-    if (firstResult) openHomeSearchResult(firstResult, dom.homeCommandSearchInput.value, 'command');
-    else renderHomeSearchResults(dom.homeCommandSearchInput.value, 'command');
-  });
-  dom.homeCommandSearchInput?.addEventListener('input', () => {
-    renderHomeSearchResults(dom.homeCommandSearchInput.value, 'command');
-  });
-  dom.homeCommandSearchPanel?.querySelector('[data-home-search-close]')?.addEventListener('click', () => {
-    setHomeCommandSearch(false);
-    dom.homeCommandPlus?.focus();
-  });
-  document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && dom.homeCommandMenu && !dom.homeCommandMenu.hidden) {
-      setHomeCommandMenu(false);
-      dom.homeCommandPlus?.focus();
-    }
-    if (event.key === 'Escape' && dom.homeCommandSearchPanel && !dom.homeCommandSearchPanel.hidden) {
-      setHomeCommandSearch(false);
-      dom.homeCommandPlus?.focus();
-    }
-  });
-  document.querySelectorAll('[data-home-mode-button]').forEach((button) => {
-    button.addEventListener('click', () => setHomeMode(button.dataset.homeModeButton, { focus: true }));
-  });
-  dom.homeVoiceButton?.addEventListener('click', () => {
-    const voiceInterface = state.vokiInterface;
-    const voiceInput = voiceInterface?.voiceInput;
-    if (!voiceInterface || !voiceInput) {
-      if (dom.homeCommandStatus) {
-        dom.homeCommandStatus.textContent = 'On-device speech recognition is unavailable.';
-      }
-      return;
-    }
-    if (state.chatVoiceInputActive && voiceInput.recognition) {
-      voiceInterface.cancelVoiceInput();
-      return;
-    }
-    if (state.chatVoiceStartPending) return;
-    state.chatVoiceInputActive = true;
-    state.chatVoiceStartPending = true;
-    const start = voiceInterface.startVoiceInput((transcript) => {
-      if (!dom.homeChatInput || !transcript.trim()) return;
-      dom.homeChatInput.value = transcript.trim();
-      resizeHomeChatInput();
-      dom.homeChatInput.focus({ preventScroll: true });
-    });
-    Promise.resolve(start).then((started) => {
-      state.chatVoiceStartPending = false;
-      if (started || !state.chatVoiceInputActive) return;
-      state.chatVoiceInputActive = false;
-      dom.homeVoiceButton?.setAttribute('aria-pressed', 'false');
-      if (dom.homeCommandStatus) {
-        dom.homeCommandStatus.textContent = voiceInput.message || 'On-device speech recognition is unavailable.';
-      }
-    }, () => {
-      state.chatVoiceStartPending = false;
-      state.chatVoiceInputActive = false;
-      dom.homeVoiceButton?.setAttribute('aria-pressed', 'false');
-      if (dom.homeCommandStatus) {
-        dom.homeCommandStatus.textContent = 'Voice input could not start. No audio was sent to a transcription service.';
-      }
-    });
-  });
-  dom.homeMemoryHighlights?.addEventListener('click', (event) => {
-    const button = event.target.closest('button[data-memory-search]');
-    if (!button) return;
-    state.memoryQuery = button.dataset.memorySearch || '';
-    if (dom.memorySearch) dom.memorySearch.value = state.memoryQuery;
-    renderMemories();
-    selectSection('memory');
-  });
-
   dom.developmentLoginBtn?.addEventListener('click', startDevelopmentSession);
   dom.logoutBtn?.addEventListener('click', logoutAuthenticatedSession);
   dom.refreshSessionBtn?.addEventListener('click', async () => {
@@ -6402,7 +6282,7 @@ function bindEvents() {
     void createAuthenticatedProfile(event);
   });
 
-  document.querySelectorAll('.nav-item, .sidebar-brand[data-section], .home-reference-dock [data-section], .text-button[data-section], .text-button[data-action], .workspace-launch[data-section], .capability-button[data-section], .capability-button[data-action], .capability-menu [data-section], .composer-voki[data-section], .home-command-action[data-section], .home-command-action[data-action], .home-dashboard-card [data-section], .home-quote-card[data-section], .settings-workspace-link[data-section], .settings-workspace-link[data-action], .settings-integration-link[data-customize-category]').forEach((button) => {
+  document.querySelectorAll('.nav-item, .sidebar-brand[data-section], .text-button[data-section], .text-button[data-action], .workspace-launch[data-section], .capability-button[data-section], .capability-button[data-action], .capability-menu [data-section], .composer-voki[data-section], .settings-workspace-link[data-section], .settings-workspace-link[data-action], .settings-integration-link[data-customize-category]').forEach((button) => {
     button.addEventListener('click', () => navigateWorkspaceAction(button));
   });
   dom.settingsLogoutBtn?.addEventListener('click', () => dom.logoutBtn?.click());
@@ -7292,13 +7172,6 @@ function initializeHomeSpatialEngine() {
 }
 
 function initialize() {
-  initializeHomeSpatialEngine();
-  const updateHomeConnectivity = () => {
-    setHomeCoreState(navigator.onLine === false ? 'OFFLINE' : 'IDLE');
-  };
-  updateHomeConnectivity();
-  window.addEventListener('online', updateHomeConnectivity);
-  window.addEventListener('offline', updateHomeConnectivity);
   state.currentSessionId = null;
   state.chatHistoryCompactViewport = isCompactChatHistoryViewport();
   setChatHistoryOpen(!state.chatHistoryCompactViewport);
@@ -7309,12 +7182,6 @@ function initialize() {
   renderPhoneStatus();
   void loadProviderReadiness();
   loadScenarios();
-  const homeAvatarRoot = document.querySelector('[data-voki-home-avatar]');
-  if (homeAvatarRoot && window.PARMARVOKKIAvatar?.VOKKIAvatarPresentation) {
-    state.homeVokiAvatar = new window.PARMARVOKKIAvatar.VOKKIAvatarPresentation({
-      root: homeAvatarRoot,
-    });
-  }
   const vokiRoot = document.querySelector('[data-voki-interface]');
   if (vokiRoot && window.PARMARVOKKIInterface?.VOKKIInterface) {
     state.vokiInterface = new window.PARMARVOKKIInterface.VOKKIInterface({
@@ -7335,12 +7202,7 @@ function initialize() {
         setChatControlStatus(message || '', voiceState === 'ERROR' ? 'unavailable' : 'active');
         const pressed = ['REQUESTING_PERMISSION', 'LISTENING', 'CANCELLING'].includes(voiceState);
         dom.chatMicrophoneButton?.setAttribute('aria-pressed', String(pressed));
-        dom.homeVoiceButton?.setAttribute('aria-pressed', String(pressed));
-        if (dom.homeCommandStatus) {
-          dom.homeCommandStatus.textContent = message || (
-            voiceState === 'LISTENING' ? 'Listening…' : 'Voice input ready'
-          );
-        }
+
         if ((voiceState === 'IDLE' || voiceState === 'ERROR') && !state.chatVoiceStartPending) {
           state.chatVoiceInputActive = false;
         }
