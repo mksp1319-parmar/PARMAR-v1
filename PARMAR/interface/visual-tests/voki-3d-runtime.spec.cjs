@@ -1,3 +1,5 @@
+const { test, expect } = require('@playwright/test');
+
 test('VOKKI renders and switches all three local 3D characters on mobile and desktop', async ({ page }, testInfo) => {
   testInfo.setTimeout(120_000);
   const failedRequests = [];
