@@ -1164,72 +1164,46 @@
       earthGroup = new THREE.Group();
       earthGroup.position.set(0, 1.25, -5.8);
 
-      const earthCanvas = document.createElement('canvas');
-      earthCanvas.width = 1024;
-      earthCanvas.height = 512;
-      const eCtx = earthCanvas.getContext('2d');
-
-      eCtx.fillStyle = '#040709';
-      eCtx.fillRect(0, 0, 1024, 512);
-
-      const continentBlobs = [
-        { x: 240, y: 170, rx: 95, ry: 65 },
-        { x: 310, y: 320, rx: 60, ry: 85 },
-        { x: 510, y: 155, rx: 75, ry: 50 },
-        { x: 525, y: 275, rx: 75, ry: 85 },
-        { x: 700, y: 185, rx: 135, ry: 75 },
-        { x: 810, y: 345, rx: 55, ry: 40 }
-      ];
-
-      continentBlobs.forEach(c => {
-        const grad = eCtx.createRadialGradient(c.x, c.y, 8, c.x, c.y, Math.max(c.rx, c.ry));
-        grad.addColorStop(0, 'rgba(42, 54, 60, 0.92)');
-        grad.addColorStop(1, 'rgba(10, 14, 17, 0)');
-        eCtx.fillStyle = grad;
-        eCtx.beginPath();
-        eCtx.ellipse(c.x, c.y, c.rx, c.ry, 0.2, 0, Math.PI * 2);
-        eCtx.fill();
-
-        // Warm golden-amber nighttime city light clusters
-        for (let i = 0; i < 310; i++) {
-          const angle = Math.random() * Math.PI * 2;
-          const dist = Math.pow(Math.random(), 0.72);
-          const px = c.x + Math.cos(angle) * c.rx * dist * 0.86;
-          const py = c.y + Math.sin(angle) * c.ry * dist * 0.86;
-          const isWarm = Math.random() > 0.2;
-          eCtx.fillStyle = isWarm ? 'rgba(255, 206, 112, 0.9)' : 'rgba(46, 229, 157, 0.68)';
-          const sz = Math.random() * 1.9 + 0.5;
-          eCtx.fillRect(px, py, sz, sz);
-        }
-      });
-
-      eCtx.strokeStyle = 'rgba(200, 225, 235, 0.08)';
-      eCtx.lineWidth = 1;
-      for (let gx = 0; gx <= 1024; gx += 64) {
-        eCtx.beginPath();
-        eCtx.moveTo(gx, 0);
-        eCtx.lineTo(gx, 512);
-        eCtx.stroke();
-      }
-      for (let gy = 0; gy <= 512; gy += 64) {
-        eCtx.beginPath();
-        eCtx.moveTo(0, gy);
-        eCtx.lineTo(1024, gy);
-        eCtx.stroke();
-      }
-
-      const earthTexture = new THREE.CanvasTexture(earthCanvas);
+      // Real Earth imagery: equirectangular satellite-style texture on a true sphere.
+      // If the remote texture cannot load, keep a neutral dark globe rather than inventing continents.
+      const earthTextureLoader = new THREE.TextureLoader();
+      earthTextureLoader.setCrossOrigin('anonymous');
+      const earthTexture = earthTextureLoader.load(
+        'https://threejs.org/examples/textures/planets/earth_atmos_2048.jpg',
+        texture => { texture.colorSpace = THREE.SRGBColorSpace; texture.anisotropy = renderer.capabilities.getMaxAnisotropy(); },
+        undefined,
+        () => console.warn('PARMAR Earth imagery unavailable; showing neutral fallback globe.')
+      );
       const earthSphere = new THREE.Mesh(
-        new THREE.SphereGeometry(4.38, 64, 64),
+        new THREE.SphereGeometry(4.38, 96, 96),
         new THREE.MeshStandardMaterial({
           map: earthTexture,
-          roughness: 0.52,
-          metalness: 0.32,
-          emissive: new THREE.Color(0x16201e),
-          emissiveIntensity: 0.8
+          color: 0xffffff,
+          roughness: 0.88,
+          metalness: 0.02,
+          emissive: new THREE.Color(0x07131b),
+          emissiveIntensity: 0.12
         })
       );
       earthGroup.add(earthSphere);
+
+      const cloudTexture = earthTextureLoader.load(
+        'https://threejs.org/examples/textures/planets/earth_clouds_1024.png',
+        texture => { texture.colorSpace = THREE.SRGBColorSpace; texture.anisotropy = renderer.capabilities.getMaxAnisotropy(); },
+        undefined,
+        () => console.warn('PARMAR cloud layer unavailable.')
+      );
+      const cloudSphere = new THREE.Mesh(
+        new THREE.SphereGeometry(4.405, 96, 96),
+        new THREE.MeshStandardMaterial({
+          map: cloudTexture,
+          transparent: true,
+          opacity: 0.24,
+          depthWrite: false,
+          blending: THREE.NormalBlending
+        })
+      );
+      earthGroup.add(cloudSphere);
 
       // Custom Fresnel Atmospheric Rim Glow Shader
       const fresnelMat = new THREE.ShaderMaterial({
@@ -1385,24 +1359,12 @@
     }
 
     // =========================================================================
-    // 3. RIGHT HUD PANEL: INTELLIGENCE ORB (AMERICAS DOT-MATRIX + GRATICULE)
+    // 3. RIGHT HUD PANEL: INTELLIGENCE ORB (REAL EARTH TEXTURE)
     // =========================================================================
     let orbAngle = 0;
-    function isAmericasPoint(latDeg, lonDeg) {
-      if (latDeg >= 15 && latDeg <= 68 && lonDeg >= -135 && lonDeg <= -58) {
-        if (latDeg < 30 && lonDeg < -105) return false;
-        return true;
-      }
-      if (latDeg >= 7 && latDeg < 15 && lonDeg >= -92 && lonDeg <= -77) {
-        return true;
-      }
-      if (latDeg >= -54 && latDeg < 11 && lonDeg >= -81 && lonDeg <= -35) {
-        if (latDeg < -22 && lonDeg > -52) return false;
-        return true;
-      }
-      return false;
-    }
-
+    const orbEarthImage = new Image();
+    orbEarthImage.crossOrigin = 'anonymous';
+    orbEarthImage.src = 'https://threejs.org/examples/textures/planets/earth_atmos_2048.jpg';
     function renderIntelligenceOrb() {
       const canvas = document.getElementById('orb-canvas');
       if (!canvas) return;
@@ -1412,93 +1374,43 @@
         canvas.width = Math.floor(rect.width * dpr);
         canvas.height = Math.floor(rect.height * dpr);
       }
-
       const ctx = canvas.getContext('2d');
-      const w = canvas.width;
-      const h = canvas.height;
+      const w = canvas.width, h = canvas.height;
       ctx.clearRect(0, 0, w, h);
-
-      const cx = w / 2;
-      const cy = h / 2;
-      const radius = Math.min(w, h) * 0.35;
-
-      const bgGlow = ctx.createRadialGradient(cx, cy, radius * 0.15, cx, cy, radius * 1.38);
-      bgGlow.addColorStop(0, 'rgba(46, 229, 157, 0.16)');
-      bgGlow.addColorStop(0.65, 'rgba(210, 225, 235, 0.06)');
-      bgGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
-      ctx.fillStyle = bgGlow;
-      ctx.fillRect(0, 0, w, h);
-
-      ctx.beginPath();
-      ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(8, 11, 13, 0.9)';
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(226, 232, 240, 0.45)';
-      ctx.lineWidth = 1.2 * dpr;
-      ctx.stroke();
-
-      orbAngle += 0.012;
-      const centerLon = -78 + Math.sin(orbAngle * 0.65) * 26;
-      const centerLonRad = (centerLon * Math.PI) / 180;
-
-      for (let lat = -60; lat <= 60; lat += 30) {
-        const latRad = (lat * Math.PI) / 180;
-        const rLat = Math.cos(latRad) * radius;
-        const yLat = cy - Math.sin(latRad) * radius;
-        ctx.beginPath();
-        ctx.ellipse(cx, yLat, rLat, rLat * 0.2, 0, 0, Math.PI * 2);
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.1)';
-        ctx.lineWidth = 0.8 * dpr;
-        ctx.stroke();
-      }
-
-      for (let lat = -65; lat <= 72; lat += 4.2) {
-        const latRad = (lat * Math.PI) / 180;
-        const cosLat = Math.cos(latRad);
-        const sinLat = Math.sin(latRad);
-        const lonStep = 4.5 / Math.max(0.32, cosLat);
-
-        for (let lon = -180; lon < 180; lon += lonStep) {
-          const isLand = isAmericasPoint(lat, lon) ||
-            (Math.sin(lat * 0.14) * Math.cos(lon * 0.09) > 0.62);
-          if (!isLand) continue;
-
-          const relLon = (lon * Math.PI) / 180 - centerLonRad;
-          const x3d = radius * cosLat * Math.sin(relLon);
-          const y3d = -radius * sinLat;
-          const z3d = radius * cosLat * Math.cos(relLon);
-
-          if (z3d > 0) {
-            const depthAlpha = Math.pow(z3d / radius, 0.65);
-            const isNodeHotspot = (Math.abs(lat - 38) < 5 && Math.abs(lon + 95) < 8) ||
-                                  (Math.abs(lat + 15) < 5 && Math.abs(lon + 55) < 8);
-            ctx.fillStyle = isNodeHotspot
-              ? `rgba(46, 229, 157, ${0.95 * depthAlpha})`
-              : `rgba(241, 245, 249, ${0.92 * depthAlpha})`;
-            ctx.beginPath();
-            ctx.arc(cx + x3d, cy + y3d, (isNodeHotspot ? 1.8 : 1.15) * dpr, 0, Math.PI * 2);
-            ctx.fill();
-          }
-        }
-      }
-
+      const cx = w / 2, cy = h / 2, radius = Math.min(w, h) * 0.35;
+      const glow = ctx.createRadialGradient(cx, cy, radius * .72, cx, cy, radius * 1.42);
+      glow.addColorStop(0, 'rgba(91,177,220,.20)');
+      glow.addColorStop(.72, 'rgba(46,229,157,.07)');
+      glow.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = glow; ctx.fillRect(0,0,w,h);
       ctx.save();
-      ctx.translate(cx, cy);
-      ctx.rotate(-0.34);
-
-      ctx.beginPath();
-      ctx.ellipse(0, 0, radius * 1.42, radius * 0.34, 0, 0, Math.PI * 2);
-      ctx.strokeStyle = 'rgba(226, 232, 240, 0.36)';
-      ctx.lineWidth = 1.1 * dpr;
-      ctx.stroke();
-
-      const satX = Math.cos(orbAngle * 1.8) * radius * 1.42;
-      const satY = Math.sin(orbAngle * 1.8) * radius * 0.34;
-      ctx.beginPath();
-      ctx.arc(satX, satY, 2.6 * dpr, 0, Math.PI * 2);
-      ctx.fillStyle = '#2ee59d';
-      ctx.fill();
+      ctx.beginPath(); ctx.arc(cx,cy,radius,0,Math.PI*2); ctx.clip();
+      if (orbEarthImage.complete && orbEarthImage.naturalWidth) {
+        const spin = (orbAngle * 18) % orbEarthImage.naturalWidth;
+        const scale = (radius * 2) / orbEarthImage.height;
+        const drawW = orbEarthImage.width * scale, drawH = radius * 2;
+        const offset = -((spin * scale) % drawW);
+        for (let x = offset - drawW; x < radius * 2; x += drawW) {
+          ctx.drawImage(orbEarthImage, x, 0, drawW, drawH);
+        }
+      } else {
+        ctx.fillStyle = '#102633'; ctx.fillRect(cx-radius,cy-radius,radius*2,radius*2);
+      }
+      const shade = ctx.createRadialGradient(cx-radius*.28,cy-radius*.34,radius*.05,cx,cy,radius*1.12);
+      shade.addColorStop(0,'rgba(255,255,255,.12)');
+      shade.addColorStop(.58,'rgba(4,12,19,.06)');
+      shade.addColorStop(1,'rgba(0,0,0,.82)');
+      ctx.fillStyle=shade;ctx.fillRect(cx-radius,cy-radius,radius*2,radius*2);
       ctx.restore();
+      ctx.beginPath();ctx.arc(cx,cy,radius,0,Math.PI*2);
+      ctx.strokeStyle='rgba(205,231,245,.68)';ctx.lineWidth=1.25*dpr;ctx.stroke();
+      ctx.save();ctx.translate(cx,cy);ctx.rotate(-.34);
+      ctx.beginPath();ctx.ellipse(0,0,radius*1.42,radius*.34,0,0,Math.PI*2);
+      ctx.strokeStyle='rgba(226,232,240,.48)';ctx.lineWidth=1.1*dpr;ctx.stroke();
+      const satX=Math.cos(orbAngle*1.8)*radius*1.42,satY=Math.sin(orbAngle*1.8)*radius*.34;
+      ctx.beginPath();ctx.arc(satX,satY,2.6*dpr,0,Math.PI*2);ctx.fillStyle='#2ee59d';ctx.fill();
+      ctx.restore();
+      orbAngle += .0018;
     }
 
     // =========================================================================
@@ -1628,7 +1540,7 @@
       });
 
       if (tabName !== 'Home') {
-        showSystemToast(`Switched surface context to ${tabName} • Human Oversight Active`);
+        showSystemToast(`${tabName} surface is not connected in this standalone preview. No navigation or system action was performed.`);
       } else {
         showSystemToast('PARMAR Command Hall • Primary Home Surface');
       }
@@ -1666,18 +1578,39 @@
     });
 
     let isListening = false;
+    let speechRecognition = null;
     function toggleVoiceInput() {
-      isListening = !isListening;
+      const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
       const micBtn = document.getElementById('mic-btn');
-      if (isListening) {
+      const input = document.getElementById('command-input');
+      if (!SpeechRecognition) {
+        showSystemToast('Voice input is not supported in this browser. Type your directive instead.');
+        return;
+      }
+      if (isListening && speechRecognition) { speechRecognition.stop(); return; }
+      speechRecognition = new SpeechRecognition();
+      speechRecognition.lang = document.documentElement.lang || 'en-IN';
+      speechRecognition.interimResults = true;
+      speechRecognition.continuous = false;
+      speechRecognition.onstart = () => {
+        isListening = true;
         micBtn.style.borderColor = '#2ee59d';
         micBtn.style.boxShadow = '0 0 16px rgba(46, 229, 157, 0.6)';
-        showSystemToast('VOKKI Acoustic Capture Active — Speak your directive...');
-      } else {
+        showSystemToast('Voice capture active. Speak now.');
+      };
+      speechRecognition.onresult = event => {
+        let transcript = '';
+        for (let i = event.resultIndex; i < event.results.length; i++) transcript += event.results[i][0].transcript;
+        input.value = transcript.trim();
+      };
+      speechRecognition.onerror = event => showSystemToast('Voice input error: ' + event.error);
+      speechRecognition.onend = () => {
+        isListening = false;
         micBtn.style.borderColor = '';
         micBtn.style.boxShadow = '';
-        showSystemToast('Acoustic Capture Standby');
-      }
+      };
+      try { speechRecognition.start(); }
+      catch (error) { showSystemToast('Voice capture could not start. Check microphone permission.'); }
     }
 
     function closeResponseBox() {
@@ -1702,9 +1635,8 @@
       corePulseBoost += 0.9;
       const responseBox = document.getElementById('parmar-response-box');
       const responseText = document.getElementById('parmar-response-text');
-      const previewQuery = query.length > 180 ? query.slice(0, 180) + '...' : query;
-
-      responseText.innerHTML = `<span class="text-slate-400 font-mono text-xs">[DIRECTIVE (${wordCount}w): "${previewQuery.replace(/</g, '&lt;')}"]</span><br/>Predictive risk assessment complete. Zero anomalies detected across active nodes. Awaiting your explicit authorization under Human Oversight protocol.`;
+      const safeQuery = query.replace(/[&<>"]/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[ch]));
+      responseText.innerHTML = `<span class="text-slate-400 font-mono text-xs">[DIRECTIVE (${wordCount}w): "${safeQuery.slice(0,180)}"]</span><br/><strong>Not connected to a PARMAR reasoning backend.</strong> Your directive has not been assessed, no risk scan has run, and no system state has been changed. Connect an approved PARMAR runtime to receive a verified response.`;
       responseBox.classList.remove('hidden');
       input.value = '';
     });
