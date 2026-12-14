@@ -28,12 +28,12 @@ def test_authorization_server_metadata_is_standards_shaped_and_truthful():
     assert metadata["grant_types_supported"] == ("authorization_code", "refresh_token")
     assert metadata["token_endpoint_auth_methods_supported"] == ("none",)
     assert metadata["code_challenge_methods_supported"] == ("S256",)
+    assert metadata["authorization_response_iss_parameter_supported"] is True
     assert metadata["scopes_supported"] == ("connect.tools.read",)
     assert "revocation_endpoint" not in metadata
     assert "jwks_uri" not in metadata
     assert "registration_endpoint" not in metadata
     assert "client_id_metadata_document_supported" not in metadata
-    assert "authorization_response_iss_parameter_supported" not in metadata
 
 
 def test_protected_resource_metadata_is_resource_and_issuer_bound():
