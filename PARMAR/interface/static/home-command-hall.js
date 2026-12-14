@@ -24,8 +24,6 @@ renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
 renderer.setSize(sceneWidth, sceneHeight, false);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.15;
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.15;
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x030606);
@@ -349,6 +347,8 @@ root.querySelectorAll('[data-command-route]').forEach(button=>button.addEventLis
   const nav=document.querySelector('.nav-item[data-section="'+section+'"]');
   nav?.click();
 }));
+root.dataset.sceneStatus = 'ready';
+root.classList.add('webgl-ready');
 animate();
 }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded',initializeCommandHall,{once:true});
