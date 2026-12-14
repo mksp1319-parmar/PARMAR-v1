@@ -90,10 +90,10 @@ This changes the next integration target. PARMAR must not add or advertise DCR m
 
 | Requirement / capability | Current code evidence | Status |
 |---|---|---|
-| Authorization request resource binding | `OAuthAuthorizationHTTPHandler` accepts the fixed seven-field authorization request; `validate_authorization_request` does not accept or bind the MCP `resource` parameter. Token exchange already requires an exact configured `resource`. | Gap |
-| Authorization response issuer identification | Authorization redirect currently returns `code` and `state`; it does not return RFC 9207 `iss`. | Gap |
+| Authorization request resource binding | Authorization request validation requires an HTTPS `resource`; the authorization HTTP handler now additionally compares it to the exact host-configured protected-resource identifier before issuing a code. Code exchange and token resolution independently enforce the same resource. | Implemented; regression-tested |
+| Authorization response issuer identification | Authorization redirect returns `code`, `state`, and the configured issuer as RFC 9207 `iss`; the authorization-server metadata advertises `authorization_response_iss_parameter_supported: true`. | Implemented; regression-tested |
 | Discovery: CIMD support | Authorization-server metadata does not publish `client_id_metadata_document_supported`. | Not implemented; correctly not advertised |
-| Discovery: issuer response parameter | Metadata does not publish `authorization_response_iss_parameter_supported`. | Not implemented; correctly not advertised |
+| Discovery: issuer response parameter | Metadata publishes `authorization_response_iss_parameter_supported: true`, matching the actual authorization response. | Implemented; regression-tested |
 | CIMD client metadata resolution | Static pre-registered client allowlist only; no HTTPS metadata-document fetch, validation, or cache. | Not implemented |
 | DCR | No registration endpoint; metadata omits `registration_endpoint`. | Not implemented and not selected for new development |
 
@@ -115,11 +115,10 @@ No CIMD support flag, registration endpoint, or new client compatibility claim s
 
 ## Next safe implementation order
 
-1. Close the current MCP authorization conformance gaps: bind the authorization request to the exact configured `resource`, add RFC 9207 authorization-response issuer identification, and test issuer/resource mismatch and replay behavior. Do not weaken owner-consent or exact redirect matching.
-2. Design and implement CIMD behind an opt-in, unmounted adapter only after the SSRF-resistant metadata-fetch boundary, strict document validation, cache policy, and abuse controls have dedicated threat-model review and tests. Do not advertise CIMD until it is operational.
-3. Keep DCR disabled for new development unless a named legacy client demonstrably requires it; if ever added, treat it as a separately reviewed compatibility fallback, not the default registration mechanism.
-4. Identify one named client and version, verify its official supported MCP/OAuth connection mechanism, then build a reproducible end-to-end compatibility test before adding any verified descriptor.
-5. Complete independent TLS/CA, OAuth, secret-handling, rate-limit, audit-retention, monitoring, and account-authorization review before any production listener or runtime activation.
+1. Design CIMD behind an opt-in, unmounted adapter only after the SSRF-resistant metadata-fetch boundary, strict document validation, cache policy, and abuse controls have dedicated threat-model review and tests. Do not advertise CIMD until it is operational.
+2. Keep DCR disabled for new development unless a named legacy client demonstrably requires it; if ever added, treat it as a separately reviewed compatibility fallback, not the default registration mechanism.
+3. Identify one named client and version, verify its official supported MCP/OAuth connection mechanism, then build a reproducible end-to-end compatibility test before adding any verified descriptor.
+4. Complete independent TLS/CA, OAuth, secret-handling, rate-limit, audit-retention, monitoring, and account-authorization review before any production listener or runtime activation.
 
 ## Acceptance criteria for a real client connection
 
