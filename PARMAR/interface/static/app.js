@@ -3754,7 +3754,7 @@ function formatTimestamp(value) {
   return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(new Date(timestamp));
 }
 
-function homeTimestampValue(value) {
+function timestampValue(value) {
   if (typeof value === 'number') return value;
   const timestamp = Date.parse(value);
   return Number.isFinite(timestamp) ? timestamp : NaN;
@@ -3771,7 +3771,7 @@ function homeTimestampValue(value) {
   const detailElement = document.createElement('span');
   detailElement.textContent = detail;
   copy.append(titleElement, detailElement);
-  const metadata = homeTimestamp(timestamp);
+  const metadata = formatTimestamp(timestamp);
   if (metadata) {
     const dateElement = document.createElement('time');
     dateElement.textContent = metadata;
@@ -3809,8 +3809,8 @@ function researchHistoryRecords() {
         timestamp: message.timestamp || session.updatedAt,
       };
     }))
-    .sort((first, second) => (homeTimestampValue(second.timestamp) || 0)
-      - (homeTimestampValue(first.timestamp) || 0));
+    .sort((first, second) => (timestampValue(second.timestamp) || 0)
+      - (timestampValue(first.timestamp) || 0));
 }
 
 function renderResearchWorkspace() {
@@ -3868,7 +3868,7 @@ function renderResearchWorkspace() {
       ? 'Validated sources'
       : String(record.presentation?.status || 'Research result unavailable').replaceAll('_', ' ');
     heading.appendChild(status);
-    const timestamp = homeTimestamp(record.timestamp);
+    const timestamp = formatTimestamp(record.timestamp);
     if (timestamp) {
       const time = document.createElement('time');
       time.textContent = timestamp;
@@ -3887,22 +3887,6 @@ function renderResearchWorkspace() {
   });
 }
 
-function updateHomeClock(now = new Date()) {
-  if (dom.homeDate) {
-    dom.homeDate.textContent = new Intl.DateTimeFormat(undefined, {
-      weekday: 'short',
-      day: '2-digit',
-      month: 'short',
-      year: 'numeric',
-    }).format(now);
-  }
-  if (dom.homeClock) {
-    dom.homeClock.textContent = new Intl.DateTimeFormat(undefined, {
-      hour: '2-digit',
-      minute: '2-digit',
-    }).format(now);
-  }
-}
 
 function searchLoadedRecords(query) {
   const normalizedQuery = String(query || '').trim().toLocaleLowerCase();
@@ -3958,8 +3942,8 @@ function searchLoadedRecords(query) {
   });
 
   return records
-    .sort((first, second) => (homeTimestampValue(second.timestamp) || 0)
-      - (homeTimestampValue(first.timestamp) || 0))
+    .sort((first, second) => (timestampValue(second.timestamp) || 0)
+      - (timestampValue(first.timestamp) || 0))
     .slice(0, 8);
 }
 
@@ -5038,7 +5022,7 @@ function renderAuditEntries() {
   const entries = state.audit.slice(0, 6);
 
   const markup = entries.map((entry) => {
-    const timestamp = homeTimestamp(entry.timestamp);
+    const timestamp = formatTimestamp(entry.timestamp);
     return `
       <div class="audit-item">
         <strong>${escapeHtml(entry.status || 'STATUS')}</strong>
@@ -5898,13 +5882,13 @@ function bindEvents() {
   }
   dom.copyDecisionSummary?.addEventListener('click', () => { void copyDecisionSummary(); });
   dom.globalSearchInput?.addEventListener('input', () => {
-    renderHomeSearchResults(dom.globalSearchInput.value);
+    renderGlobalSearchResults(dom.globalSearchInput.value);
   });
   dom.globalSearch?.addEventListener('submit', (event) => {
     event.preventDefault();
-    const firstResult = homeSearchRecords(dom.globalSearchInput?.value || '')[0];
-    if (firstResult) openHomeSearchResult(firstResult, dom.globalSearchInput?.value || '');
-    else renderHomeSearchResults(dom.globalSearchInput?.value || '');
+    const firstResult = searchLoadedRecords(dom.globalSearchInput?.value || '')[0];
+    if (firstResult) openGlobalSearchResult(firstResult, dom.globalSearchInput?.value || '');
+    else renderGlobalSearchResults(dom.globalSearchInput?.value || '');
   });
   dom.globalSearchInput?.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') {
