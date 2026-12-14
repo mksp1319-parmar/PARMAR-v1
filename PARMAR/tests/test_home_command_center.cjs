@@ -28,6 +28,7 @@ test('Latest Command Hall is the actual PARMAR Home surface, not a separate prot
   const home=homeSection();
   assert.match(home,/class="parmar-command-hall"/);
   assert.match(home,/id="command-hall-canvas"/);
+  assert.match(home,/id="home-core-state"/);
   assert.match(home,/class="hero-header"/);
   assert.match(home,/class="left-hud desktop-only"/);
   assert.match(home,/class="right-hud desktop-only"/);
