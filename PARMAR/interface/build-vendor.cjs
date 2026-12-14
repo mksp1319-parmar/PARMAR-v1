@@ -22,9 +22,4 @@ Promise.all([
     bundle: true, minify: true, platform: 'browser', format: 'iife',
     target: ['es2020'], outfile: path.join(vendorDirectory, 'voki-3d.js'),
   }),
-  build({
-    entryPoints: [path.join(__dirname, 'static', 'home-command-hall.js')],
-    bundle: true, minify: true, platform: 'browser', format: 'iife',
-    target: ['es2020'], outfile: path.join(vendorDirectory, 'home-command-hall.js'),
-  }),
 ]).catch((error) => { console.error(error); process.exitCode = 1; });
