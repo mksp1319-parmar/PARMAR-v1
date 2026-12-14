@@ -35,7 +35,7 @@
 #section-home .home-blackops-toast span:first-child{color:#c9a66e;font-variant-numeric:tabular-nums}
 #section-home .home-command-surface,#section-home .home-reference-dock{z-index:6}
 .nav-item .nav-mark.nav-icon{width:34px;height:34px;border:1px solid rgba(207,185,148,.2);border-radius:9px;background:linear-gradient(145deg,rgba(22,25,25,.9),rgba(9,12,12,.9));color:#c9b58e;box-shadow:inset 0 1px rgba(255,255,255,.04)}
-.nav-item .nav-mark.nav-icon svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round}
+.nav-item .nav-mark.nav-icon svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round}
 .nav-item.active .nav-mark.nav-icon{border-color:rgba(205,171,112,.56);background:rgba(107,77,37,.22);color:#e1c18c;box-shadow:0 0 16px rgba(190,147,83,.13),inset 0 0 10px rgba(190,147,83,.08)}
 .sidebar-toggle{align-items:center;justify-content:center}
 .sidebar-toggle span{background:currentColor}
