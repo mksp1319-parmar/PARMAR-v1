@@ -9,8 +9,12 @@
     <link rel="stylesheet" href="/static/premium.css" />
     <link rel="stylesheet" href="/static/design-system.css" />
     <link rel="stylesheet" href="/static/chat-redesign.css" />
-    <link rel="stylesheet" href="/static/home-experience.css" />
     <link rel="stylesheet" href="/static/mobile-home-reference.css" />
+    <link rel="stylesheet" href="/static/home-command-hall.css" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Orbitron:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <script type="importmap">{"imports":{"three":"https://unpkg.com/three@0.160.0/build/three.module.js","three/addons/":"https://unpkg.com/three@0.160.0/examples/jsm/"}}</script>
   </head>
   <body data-state="UNKNOWN" data-active-section="home" data-theme="midnight" data-animation="normal" data-voki-state="UNKNOWN" data-left-panel-state="closed" data-right-panel-state="closed" data-gesture-state="idle">
     <div class="app-shell">
@@ -123,151 +127,101 @@
         </header>
 
         <main class="workspace">
-          <section class="section-view active home-5000" data-section="home" id="section-home" data-home-mode="presence" aria-labelledby="home-title">
-            <h1 class="sr-only" id="home-title">PARMAR Infinite Intelligence</h1>
-            <div class="home-infinite">
-              <section class="home-mode-panel home-presence" data-home-mode-panel="presence" aria-label="Presence mode">
-                <div class="home-reference-architecture" aria-hidden="true">
-                  <div class="home-architecture-arch"></div>
-                  <div class="home-architecture-horizon"></div>
-                  <div class="home-architecture-floor"></div>
-                </div>
-                <aside class="home-intelligence-field" aria-label="PARMAR intelligence visualization">
-                  <div class="home-orb-shell" aria-hidden="true">
-                    <span class="home-orb-ring home-orb-ring-a"></span>
-                    <span class="home-orb-ring home-orb-ring-b"></span>
-                    <span class="home-orb-core"></span>
-                    <span class="home-orb-node home-orb-node-a"></span>
-                    <span class="home-orb-node home-orb-node-b"></span>
-                    <span class="home-orb-node home-orb-node-c"></span>
-                  </div>
-                  <div class="home-intelligence-caption"><span>PARMAR / INTELLIGENCE FIELD</span><small>Spatial context visualization</small></div>
-                </aside>
-                <div class="home-reference-copy" aria-hidden="true">
-                  <span class="home-reference-kicker">PARMAR · INFINITE INTELLIGENCE</span>
-                  <span class="home-reference-rule"></span>
-                  <span class="home-reference-subtitle">A quieter way to work beyond limits.</span>
-                </div>
-                <div class="home-core-stage" data-home-core-stage data-core-state="UNKNOWN">
-                  <div class="home-core-halo" aria-hidden="true"></div>
-                  <div class="home-knot-object" aria-hidden="true">
-                    <img src="/static/assets/parmar-emblem-transparent.png" alt="" />
-                    <span></span>
-                  </div>
-                  <span class="home-core-state" id="home-core-state" role="status" aria-live="polite">PRESENCE</span>
-                </div>
+          <section class="section-view active" data-section="home" id="section-home" aria-labelledby="home-title">
+  <div class="parmar-command-hall" data-home-core-stage data-core-state="UNKNOWN">
+    <canvas id="command-hall-canvas" aria-hidden="true"></canvas>
+    <div class="vignette-overlay" aria-hidden="true"></div>
+    <div class="command-hall-fallback" role="status" aria-live="polite">
+      <span class="fallback-knot" aria-hidden="true">∞</span>
+      <strong>PARMAR COMMAND HALL</strong>
+      <small>3D rendering is unavailable in this browser. Workspace controls remain available.</small>
+    </div>
 
-                <button class="home-stage-avatar home-command-action" type="button" data-voki-home-avatar data-voki-avatar-host data-expression="unavailable" data-lifecycle-state="UNKNOWN" data-avatar-kind="loading" data-section="voki" aria-label="Open VOKKI">
-                  <span class="home-avatar-orbit home-avatar-orbit-one" aria-hidden="true"></span>
-                  <span class="home-avatar-orbit home-avatar-orbit-two" aria-hidden="true"></span>
-                  <canvas class="voki-avatar-3d-canvas home-avatar-canvas" data-voki-3d-canvas aria-label="VOKKI real-time 3D character" hidden></canvas>
-                  <span class="home-avatar-status" data-voki-3d-status role="status" aria-live="polite">Preparing local 3D character…</span>
-                  <span class="home-avatar-caption" aria-hidden="true"><strong>VOKKI</strong><small id="home-voki-status">LOCAL PRESENCE</small></span>
-                </button>
+    <header class="hero-header">
+      <div class="hero-title-row"><span class="hero-line left"></span><h1 class="hero-title" id="home-title">PARMAR</h1><span class="hero-line right"></span></div>
+      <p class="hero-subtitle">PREDICTIVE AI · RISK MEDIATION · AUTONOMOUS REASONING</p>
+    </header>
 
-                <aside class="home-reference-status" aria-label="Human oversight and system status">
-                  <button type="button" data-section="core" class="home-reference-status-item">
-                    <span class="home-status-emblem" aria-hidden="true">◇</span>
-                    <span><strong>HUMAN OVERSIGHT</strong><small>Authority remains with you</small></span>
-                    <span class="home-status-arrow" aria-hidden="true">↗</span>
-                  </button>
-                  <button type="button" data-section="system" class="home-reference-status-item">
-                    <span class="home-status-emblem home-status-emblem-wave" aria-hidden="true">∿</span>
-                    <span><strong>SYSTEM INTEGRITY</strong><small>Inspect actual subsystem states</small></span>
-                    <span class="home-status-arrow" aria-hidden="true">↗</span>
-                  </button>
-                </aside>
-                <nav class="home-reference-dock" aria-label="Home quick launch">
-                  <button type="button" data-section="chat"><span aria-hidden="true">◫</span><small>CHATS</small></button>
-                  <button type="button" data-section="voki"><span aria-hidden="true">◉</span><small>VOKKI</small></button>
-                  <button type="button" data-section="aether"><span aria-hidden="true">◎</span><small>AETHER</small></button>
-                  <button type="button" data-section="workflow"><span aria-hidden="true">⌘</span><small>WORKSPACE</small></button>
-                </nav>
-              </section>
+    <aside class="left-hud desktop-only" aria-label="Governance status">
+      <div class="hud-card chamfer">
+        <div class="card-header"><span class="status-dot"></span><span>Runtime Gate</span></div>
+        <div class="kv-list">
+          <div class="kv-row"><span>Runtime</span><strong class="val emerald">NO-GO</strong></div>
+          <div class="kv-row"><span>Operating mode</span><strong class="val">Policy-only</strong></div>
+          <div class="kv-row"><span>External actions</span><strong class="val">Approval pending</strong></div>
+        </div>
+      </div>
+      <div class="hud-card chamfer">
+        <div class="card-header"><span aria-hidden="true">◇</span><span>Human Oversight</span></div>
+        <div class="oversight-status emerald">Authority retained by you</div>
+        <div class="oversight-sub">No autonomous final action.</div>
+        <div class="segment-bar" aria-hidden="true"><span class="seg on"></span><span class="seg on"></span><span class="seg on"></span><span class="seg on"></span><span class="seg on"></span><span class="seg on"></span><span class="seg on"></span><span class="seg on"></span><span class="seg"></span><span class="seg"></span></div>
+      </div>
+      <div class="hud-card chamfer">
+        <div class="card-header"><span aria-hidden="true">⌁</span><span>Independent Checks</span></div>
+        <div class="oversight-status">Model · Rules · Simulator</div>
+        <div class="oversight-sub">Review before any human decision.</div>
+      </div>
+    </aside>
 
-              <section class="home-mode-panel home-exploration" data-home-mode-panel="exploration" aria-labelledby="home-explore-title" hidden>
-                <header class="home-mode-heading">
-                  <span>EXPLORATION</span>
-                  <h2 id="home-explore-title">The intelligence universe</h2>
-                  <p>Open only the workspace you need.</p>
-                </header>
-                <div class="home-explore-grid">
-                  <button class="home-explore-link home-command-action" type="button" data-section="knowledge"><span>Knowledge</span><small>Knowledge hub</small><i aria-hidden="true">↗</i></button>
-                  <button class="home-explore-link home-command-action" type="button" data-section="workflow"><span>Projects</span><small>Visual workflow builder</small><i aria-hidden="true">↗</i></button>
-                  <button class="home-explore-link home-command-action" type="button" data-action="research-chat"><span>Research</span><small>Research conversation</small><i aria-hidden="true">↗</i></button>
-                  <button class="home-explore-link home-command-action" type="button" data-section="memory"><span>Memory</span><small>Saved context</small><i aria-hidden="true">↗</i></button>
-                  <button class="home-explore-link home-command-action" type="button" data-section="aether"><span>AETHER</span><small>Browser workspace</small><i aria-hidden="true">↗</i></button>
-                  <button class="home-explore-link home-command-action" type="button" data-section="customize" data-customize-category="tools-capabilities"><span>Tools</span><small>Capability status</small><i aria-hidden="true">↗</i></button>
-                </div>
-                <div class="home-explore-records">
-                  <section><h3>Recent conversations</h3><div id="home-recent-conversations"></div></section>
-                  <section><h3>Research</h3><div id="home-recent-research"></div></section>
-                  <section><h3>Simulations</h3><div id="home-recent-simulations"></div></section>
-                  <section><h3>Decisions</h3><div id="home-recent-decisions"></div></section>
-                </div>
-                <div class="home-memory-highlights" id="home-memory-highlights" aria-live="polite"></div>
-              </section>
+    <aside class="right-hud desktop-only" aria-label="Intelligence visualization">
+      <div class="hud-card orb-card chamfer">
+        <div class="card-header"><span class="orb-target" aria-hidden="true">◎</span><span>Intelligence Orb</span></div>
+        <div class="orb-viewport"><canvas id="orb-canvas" width="230" height="210" aria-label="Animated intelligence visualization"></canvas></div>
+        <div class="orb-footer"><span class="scan-label emerald">LOCAL VISUALIZATION</span><canvas id="orb-wave" width="90" height="22" aria-hidden="true"></canvas></div>
+      </div>
+    </aside>
 
-              <section class="home-mode-panel home-mission" data-home-mode-panel="mission" aria-labelledby="home-mission-title" hidden>
-                <header class="home-mode-heading">
-                  <span>MISSION</span>
-                  <h2 id="home-mission-title">Current governed activity</h2>
-                  <p>Only available system state is displayed.</p>
-                </header>
-                <div class="home-mission-state">
-                  <span>PARMAR STATE</span>
-                  <strong id="home-readiness-state">NO STATE ASSERTED</strong>
-                  <small id="home-memory-status">Memory status loading</small>
-                </div>
-                <section class="home-human-alert" id="home-attention" aria-labelledby="home-attention-title" hidden>
-                  <span aria-hidden="true">!</span>
-                  <div><small>HUMAN DECISION REQUIRED</small><h2 id="home-attention-title">A governed review is waiting</h2><p>Nothing proceeds until you decide.</p></div>
-                  <button type="button" data-section="core" data-home-focus="approval">Open pending review <i aria-hidden="true">↗</i></button>
-                </section>
-                <section class="home-mission-continuity" aria-labelledby="home-continue-title">
-                  <div><span>CONTINUITY</span><button class="home-command-action" type="button" data-section="chat">All conversations <i aria-hidden="true">↗</i></button></div>
-                  <h3 id="home-continue-title">Recent conversations</h3>
-                  <div class="home-continue-list" id="home-continue-list" aria-live="polite"></div>
-                </section>
-                <p class="home-mission-unavailable">Task execution, workflow coordination, and agent activity data are unavailable in this runtime.</p>
-              </section>
+    <section class="composer-wrap" aria-label="PARMAR command composer">
+      <form class="composer-shell home-command-surface" id="home-chat-composer" autocomplete="off">
+        <div class="home-command-menu" id="home-command-menu" role="menu" hidden>
+          <button class="home-command-action" type="button" role="menuitem" data-command-new-chat><span>New conversation</span><small>Open Chat</small></button>
+          <button class="home-command-action" type="button" role="menuitem" data-section="voki"><span>VOKKI</span><small>Open assistant workspace</small></button>
+          <button class="home-command-action" type="button" role="menuitem" data-home-search><span>Search loaded data</span><small>Conversations and memories</small></button>
+          <button type="button" role="menuitem" disabled><span>Files</span><small>Unavailable in this runtime</small></button>
+        </div>
+        <div class="home-command-search" id="home-command-search-panel" hidden>
+          <label for="home-command-search-input">Search loaded PARMAR data</label>
+          <div><input id="home-command-search-input" type="search" placeholder="Search loaded data…" autocomplete="off" aria-controls="home-command-search-results" aria-expanded="false" /><button type="button" data-home-search-close aria-label="Close search">×</button></div>
+          <div class="home-command-search-results" id="home-command-search-results" role="listbox" aria-label="Loaded PARMAR search results" hidden></div>
+          <p class="sr-only" id="home-command-search-status" role="status" aria-live="polite"></p>
+        </div>
+        <div class="composer-inner">
+          <button class="circle-btn" id="home-command-plus" type="button" aria-label="Open command options" aria-expanded="false" aria-controls="home-command-menu"><span aria-hidden="true">＋</span></button>
+          <label class="sr-only" for="home-chat-input">Ask PARMAR</label>
+          <textarea id="home-chat-input" rows="1" data-home-command-limit="10000" placeholder="Ask PARMAR anything…" aria-describedby="home-command-status"></textarea>
+          <button class="circle-btn mic-active" id="home-command-voice" type="button" aria-label="Use on-device voice input" aria-pressed="false" title="Voice input"><span aria-hidden="true">◉</span></button>
+          <button class="circle-btn send-btn" type="submit" aria-label="Send message to PARMAR"><span aria-hidden="true">↑</span></button>
+        </div>
+        <div class="composer-footer"><span id="home-command-status" role="status" aria-live="polite">Text input ready · 10,000-word limit</span><span class="composer-boundary">HUMAN-LED</span></div>
+      </form>
+    </section>
 
-              <form class="home-command-surface" id="home-chat-composer">
-                <div class="home-command-menu" id="home-command-menu" role="menu" hidden>
-                  <button class="home-command-action" type="button" role="menuitem" data-action="new-chat"><span>New conversation</span><small>Open Chat</small></button>
-                  <button class="home-command-action" type="button" role="menuitem" data-action="research-chat"><span>Research</span><small>Open research conversation</small></button>
-                  <button class="home-command-action" type="button" role="menuitem" data-section="voki"><span>VOKKI</span><small>Open dedicated interface</small></button>
-                  <button type="button" role="menuitem" data-home-search><span>Search loaded data</span><small>Conversations, memories and activity</small></button>
-                  <button type="button" role="menuitem" disabled><span>Files</span><small>Unavailable</small></button>
-                  <button type="button" role="menuitem" disabled><span>Images</span><small>Unavailable</small></button>
-                </div>
-                <div class="home-command-search" id="home-command-search-panel" hidden>
-                  <label for="home-command-search-input">Search loaded PARMAR data</label>
-                  <div>
-                    <input id="home-command-search-input" type="search" placeholder="Search loaded data…" autocomplete="off" aria-controls="home-command-search-results" aria-expanded="false" />
-                    <button type="button" data-home-search-close aria-label="Close search">×</button>
-                  </div>
-                  <div class="home-command-search-results" id="home-command-search-results" role="listbox" aria-label="Loaded PARMAR search results" hidden></div>
-                  <p class="sr-only" id="home-command-search-status" role="status" aria-live="polite"></p>
-                </div>
-                <div class="home-command-row">
-                  <button class="home-command-plus" id="home-command-plus" type="button" aria-label="Open command options" aria-expanded="false" aria-controls="home-command-menu"><span aria-hidden="true">＋</span></button>
-                  <label class="sr-only" for="home-chat-input">Ask PARMAR</label>
-                  <textarea id="home-chat-input" rows="1" data-home-command-limit="10000" placeholder="Ask PARMAR…" aria-describedby="home-command-status"></textarea>
-                  <button class="home-command-voice" id="home-command-voice" type="button" aria-label="Use on-device voice input" aria-pressed="false" title="Use on-device voice input"><span aria-hidden="true">◉</span></button>
-                  <button class="home-command-send" type="submit" aria-label="Send message to PARMAR"><span aria-hidden="true">↗</span></button>
-                </div>
-                <div class="home-command-footer">
-                  <div class="home-mode-switcher" role="group" aria-label="Home mode">
-                    <button type="button" data-home-mode-button="presence" aria-pressed="true">Presence</button>
-                    <button type="button" data-home-mode-button="exploration" aria-pressed="false">Explore</button>
-                    <button type="button" data-home-mode-button="mission" aria-pressed="false">Mission</button>
-                  </div>
-                  <span id="home-command-status" role="status" aria-live="polite">Text input ready</span>
-                </div>
-              </form>
-            </div>
-          </section>
+    <footer class="bottom-dock desktop-only" aria-label="Home quick access">
+      <div class="quick-panel chamfer">
+        <div class="quick-title"><span class="emerald" aria-hidden="true">✦</span><span>Quick Access</span></div>
+        <div class="quick-grid">
+          <button class="quick-tile" type="button" data-command-new-chat><span aria-hidden="true">＋</span><span>New Chat</span></button>
+          <button class="quick-tile" type="button" data-command-route="voki"><span aria-hidden="true">◉</span><span>VOKKI</span></button>
+          <button class="quick-tile" type="button" data-command-route="aether"><span aria-hidden="true">◎</span><span>AETHER</span></button>
+          <button class="quick-tile" type="button" data-command-route="memory"><span aria-hidden="true">▦</span><span>Memory</span></button>
+        </div>
+      </div>
+      <div class="center-dock">
+        <button class="dock-action" type="button" data-command-route="core"><span aria-hidden="true">◇</span><span>Oversight</span></button>
+        <button class="dock-action" type="button" data-command-route="system"><span aria-hidden="true">⌁</span><span>System</span></button>
+        <button class="center-medallion" id="home-command-recenter" type="button" title="Recenter Command Hall" aria-label="Recenter Command Hall"><span aria-hidden="true">∞</span></button>
+        <button class="dock-action" type="button" data-command-route="audit"><span aria-hidden="true">▥</span><span>Activity</span></button>
+        <button class="dock-action" type="button" data-command-route="customize"><span aria-hidden="true">⚙</span><span>Customize</span></button>
+      </div>
+      <button class="vokki-panel chamfer" type="button" data-command-route="voki" aria-label="Open VOKKI workspace">
+        <span class="vokki-top"><span class="vokki-title"><span class="status-dot"></span><span>VOKKI</span></span><span class="vokki-ready">OPEN</span></span>
+        <span class="vokki-roles" id="home-voki-status">Assistant status loading</span>
+        <canvas id="vokki-wave" width="240" height="22" aria-hidden="true"></canvas>
+      </button>
+    </footer>
+  </div>
+</section>
 
           <section class="section-view core-workspace" data-section="core" id="section-core" aria-labelledby="core-title">
             <div class="view-heading"><div><span class="eyebrow">PARMAR / GOVERNANCE WORKSPACE</span><h1 id="core-title">Decision review</h1></div><p>Reasoning, safety review, and human-governed decisions. Every request follows the existing PARMAR pipeline.</p></div>
@@ -1109,5 +1063,6 @@
     <script src="/static/chat-markdown.js"></script>
     <script src="/static/app.js"></script>
     <script src="/static/aether-desktop.js"></script>
+    <script type="module" src="/static/home-command-hall.js"></script>
   </body>
 </html>
