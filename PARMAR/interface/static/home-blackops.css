@@ -7,7 +7,8 @@
 #section-home .home-reference-architecture{opacity:.2;pointer-events:none}
 #section-home .home-reference-copy{display:none!important}
 #section-home .home-core-stage{z-index:3}
-#section-home .home-knot-object{display:none!important}
+#section-home .home-knot-object{opacity:.22;pointer-events:none}
+#section-home .home-knot-object img{opacity:.3;filter:brightness(1.18) saturate(.72)}
 #section-home .home-core-halo{opacity:.42}
 #section-home .home-blackops-heading{position:absolute;z-index:4;top:clamp(18px,3vh,38px);left:50%;transform:translateX(-50%);width:min(520px,58%);display:flex;align-items:center;gap:16px;text-align:center;pointer-events:none}
 #section-home .home-blackops-heading h2{color:#f0eee8;font:500 clamp(18px,2vw,27px)/1.1 "Avenir Next",Avenir,sans-serif;letter-spacing:.34em;padding-left:.34em}
