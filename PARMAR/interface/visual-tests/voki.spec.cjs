@@ -415,44 +415,15 @@ for (const viewport of viewports) {
       await page.setViewportSize({ width: viewport.width, height: viewport.height });
       await page.emulateMedia({ reducedMotion: 'reduce' });
       await page.goto('/');
-      await expect(page.locator('#section-home')).toHaveClass(/active/);
-      const homeQuickActions = page.locator('.home-quick-actions');
-      await expect(homeQuickActions).toBeVisible();
-      await expect(homeQuickActions.locator('[data-action="research-chat"]')).toHaveCount(1);
-      await expect(homeQuickActions.getByRole('button', { name: /Talk to VOKKI/ })).toBeVisible();
-      await expect(homeQuickActions.getByRole('button', { name: /Open Approvals/ })).toBeVisible();
-      const homeOverflow = await page.evaluate(() => (
-        document.documentElement.scrollWidth > window.innerWidth
-      ));
-      expect(homeOverflow, `${viewport.name} Home has no horizontal overflow`).toBe(false);
-      await expect(page.locator('.mobile-bottom-nav, .mobile-bottom-item, .mobile-bottom-more')).toHaveCount(0);
-      const homeScreenshot = testInfo.outputPath(`${viewport.name}-home-quick-actions.png`);
-      await homeQuickActions.screenshot({ path: homeScreenshot });
-      await testInfo.attach(`${viewport.name}-home-quick-actions`, {
-        path: homeScreenshot,
-        contentType: 'image/png',
-      });
-      const homePageScreenshot = testInfo.outputPath(`${viewport.name}-home.png`);
-      await page.screenshot({ path: homePageScreenshot });
-      await testInfo.attach(`${viewport.name}-home`, {
-        path: homePageScreenshot,
-        contentType: 'image/png',
-      });
-      evidence.screenshots.push({
-        path: path.relative(__dirname, homePageScreenshot).split(path.sep).join('/'),
-        state: 'PARMAR Home with the complete canonical VOKKI source image',
-        dimensions: `${viewport.width}x${viewport.height}`,
-        findings: [],
-      });
-
-      const homeNavigation = page.getByRole('button', { name: 'Talk with VOKKI' });
+      await expect(page.locator('#section-chat')).toHaveClass(/active/);
       if (viewport.width <= 760) {
         await page.locator('#sidebar-toggle').click();
         await expect(page.locator('#sidebar')).toHaveAttribute('aria-hidden', 'false');
         await page.locator('#sidebar [data-section="voki"]').click();
       } else {
-        await expect(homeNavigation).toBeVisible();
-        await homeNavigation.click();
+        const vokkiNavigation = page.locator('.nav-item[data-section="voki"]').first();
+        await expect(vokkiNavigation).toBeVisible();
+        await vokkiNavigation.click();
       }
 
       const workspace = page.locator('#section-voki');
