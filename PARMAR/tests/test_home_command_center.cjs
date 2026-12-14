@@ -13,9 +13,15 @@ const buildSource = fs.readFileSync(path.join(__dirname, '..', 'interface', 'bui
 function homeSection() {
   const start=html.indexOf('<section class="section-view active" data-section="home"');
   assert.notEqual(start,-1,'Home section must exist in the PARMAR workspace.');
-  const end=html.indexOf('</section>',start);
-  assert.notEqual(end,-1,'Home section must close.');
-  return html.slice(start,end+10);
+  const tags=/<\\/?section\\b[^>]*>/g;
+  tags.lastIndex=start;
+  let depth=0, match;
+  while((match=tags.exec(html))){
+    if(match[0].startsWith('</section')) depth--;
+    else depth++;
+    if(depth===0) return html.slice(start,tags.lastIndex);
+  }
+  assert.fail('Home section must close.');
 }
 
 test('Latest Command Hall is the actual PARMAR Home surface, not a separate prototype',()=>{
@@ -47,7 +53,7 @@ test('Home composer preserves the existing PARMAR chat submission and search wir
 
 test('New Home controls route into existing sections without introducing a second navigation system',()=>{
   const home=homeSection();
-  for(const section of ['voki','aether','memory','core','system','audit','customize']) {
+  for(const section of ['voki','aether','memory','approvals','system','audit','customize']) {
     assert.match(home,new RegExp('data-command-route="'+section+'"'));
   }
   assert.match(home,/data-command-new-chat/);
