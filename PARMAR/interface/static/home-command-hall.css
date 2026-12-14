@@ -644,7 +644,7 @@
  #section-home .parmar-command-hall .hero-header { top:16px; }
  #section-home .parmar-command-hall .hero-title { font-size:24px; }
  #section-home .parmar-command-hall .hero-subtitle { font-size:8px; letter-spacing:.13em; }
- #section-home .parmar-command-hall .composer-wrap { bottom:18px; width:calc(100% - 24px); }
+ #section-home .parmar-command-hall .composer-wrap { position:fixed; left:50%; bottom:calc(12px + env(safe-area-inset-bottom)); width:calc(100% - 24px); }
  #section-home .parmar-command-hall .bottom-dock { display:none; }
  #section-home .parmar-command-hall .left-hud,
  #section-home .parmar-command-hall .right-hud { display:none !important; }
