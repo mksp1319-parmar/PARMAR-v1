@@ -1,12 +1,12 @@
 {
   "file": "/home/runner/work/PARMAR-v1/PARMAR-v1/dist/nyra/NYRA.glb",
-  "file_size_bytes": 11111284,
+  "file_size_bytes": 12948764,
   "mesh_count": 9,
   "skin_count": 1,
   "joint_count": 53,
   "has_joint_weight_attributes": true,
-  "morph_target_name_count": 92,
-  "max_morph_targets_per_primitive": 92,
+  "morph_target_name_count": 107,
+  "max_morph_targets_per_primitive": 107,
   "animation_count": 12,
   "animation_names": [
     "fall",
@@ -23,8 +23,7 @@
     "walk_back"
   ],
   "missing_required_clips": [],
-  "speech_viseme_names_found": [],
-  "speech_viseme_names_missing": [
+  "speech_viseme_names_found": [
     "viseme_CH",
     "viseme_DD",
     "viseme_E",
@@ -41,11 +40,16 @@
     "viseme_nn",
     "viseme_sil"
   ],
+  "speech_viseme_names_missing": [],
+  "speech_viseme_morph_count": 15,
+  "speech_viseme_accessor_errors": [],
+  "speech_viseme_deformation_errors": [],
+  "speech_viseme_complete": true,
   "status": "PASS",
   "errors": [],
   "limitations": [
-    "Upstream includes body/face morphs, eyelid blink and gaze morphs, but not a complete speech-viseme set.",
-    "Speech lip-sync morph targets must be authored separately; this build does not claim speech-viseme support.",
+    "The 15 speech-viseme targets are procedurally authored localized mouth deformations; they are structural and visual-preview candidates, not artist-approved facial performances.",
+    "This validation confirms morph-target presence and accessor integrity, not phoneme timing, audio synchronization, or natural-language lip-sync quality.",
     "Upstream documents generated outputs as CC0-1.0 when derived only from CC0 sources; upstream generator code is GPL-3.0-or-later."
   ]
 }
