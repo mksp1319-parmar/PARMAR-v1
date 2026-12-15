@@ -465,3 +465,59 @@ class CIMDMetadataCache:
             raise CIMDValidationError("CIMD fetcher returned metadata for a different client identity.")
         self.put(document)
         return document
+
+
+class OAuthClientResolver(__import__("PARMAR.connect.oauth", fromlist=["OAuthClientRegistry"]).OAuthClientRegistry):
+    """Static-first OAuth client resolver with opt-in CIMD metadata lookup.
+
+    CIMD supplies identity and exact redirect URIs only. Scope ceilings are
+    deployment policy, and SQLite owner approval remains mandatory.
+    """
+
+    def __init__(
+        self,
+        *,
+        static_clients,
+        cimd_cache: CIMDMetadataCache,
+        enabled: bool = False,
+        allowed_scopes: frozenset[str],
+        fetcher: Callable[[str], CIMDMetadataDocument] = fetch_cimd_metadata,
+    ) -> None:
+        from .oauth import OAuthClientRegistry
+        from .invitations import ALLOWED_SCOPES
+
+        if type(static_clients) is not OAuthClientRegistry:
+            raise TypeError("A validated static OAuthClientRegistry is required.")
+        if type(cimd_cache) is not CIMDMetadataCache:
+            raise TypeError("A bounded CIMDMetadataCache is required.")
+        if type(enabled) is not bool:
+            raise TypeError("CIMD opt-in flag must be boolean.")
+        if type(allowed_scopes) is not frozenset or not allowed_scopes or not allowed_scopes.issubset(ALLOWED_SCOPES):
+            raise ValueError("CIMD scope ceiling must be a non-empty subset of CONNECT scopes.")
+        if not callable(fetcher):
+            raise TypeError("CIMD fetcher must be callable.")
+        super().__init__(static_clients.all_clients())
+        self._static_clients = static_clients
+        self._cimd_cache = cimd_cache
+        self._enabled = enabled
+        self._allowed_scopes = allowed_scopes
+        self._fetcher = fetcher
+
+    def get(self, client_id: str):
+        static = self._static_clients.get(client_id)
+        if static is not None:
+            return static
+        if not self._enabled or not isinstance(client_id, str) or not client_id.startswith("https://"):
+            return None
+        try:
+            document = self._cimd_cache.get_or_fetch(client_id, fetcher=self._fetcher)
+            from .oauth import OAuthClientRegistration
+            return OAuthClientRegistration(
+                client_id=document.client_id,
+                redirect_uris=document.redirect_uris,
+                allowed_scopes=self._allowed_scopes,
+                client_name=document.client_name or "CIMD public client",
+                token_endpoint_auth_method=document.token_endpoint_auth_method,
+            )
+        except (CIMDValidationError, ValueError, TypeError):
+            return None
