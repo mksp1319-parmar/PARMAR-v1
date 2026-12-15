@@ -20,6 +20,21 @@ MAX_CIMD_DOCUMENT_BYTES = 32_768
 MAX_CIMD_REDIRECT_URIS = 20
 MAX_CIMD_REDIRECT_URI_LENGTH = 2_048
 MAX_CIMD_URL_LENGTH = 2_048
+
+
+def _is_public_unicast(address: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    """Require globally routable unicast; is_global alone includes multicast."""
+    return (
+        address.is_global
+        and not address.is_private
+        and not address.is_loopback
+        and not address.is_link_local
+        and not address.is_multicast
+        and not address.is_reserved
+        and not address.is_unspecified
+    )
+
+
 _HEX_ESCAPE = re.compile(r"%(?![0-9A-Fa-f]{2})")
 
 
@@ -119,7 +134,7 @@ def resolve_public_addresses(
             address = ipaddress.ip_address(raw)
         except (IndexError, TypeError, ValueError) as exc:
             raise CIMDValidationError("CIMD DNS response contains an invalid address.") from exc
-        if not address.is_global:
+        if not _is_public_unicast(address):
             raise CIMDValidationError("CIMD hostname resolves to a non-public address.")
         normalized = str(address)
         if normalized not in addresses:
@@ -239,7 +254,7 @@ class _PinnedHTTPSConnection(http.client.HTTPSConnection):
     ) -> None:
         super().__init__(hostname, port=port, timeout=timeout, context=context)
         address = ipaddress.ip_address(pinned_address)
-        if not address.is_global:
+        if not _is_public_unicast(address):
             raise CIMDValidationError("CIMD connection address is not globally routable.")
         self._pinned_address = str(address)
 
