@@ -29,6 +29,18 @@ _AUTHORIZATION_FIELDS = frozenset({
 })
 
 
+def _valid_client_id(value: object) -> bool:
+    if isinstance(value, str) and _CLIENT_ID_RE.fullmatch(value):
+        return True
+    if isinstance(value, str) and value.startswith("https://"):
+        try:
+            from .cimd import validate_cimd_url
+            return validate_cimd_url(value) == value
+        except (ValueError, ImportError):
+            return False
+    return False
+
+
 def _valid_resource_identifier(value: object) -> bool:
     if (not isinstance(value, str) or not value or len(value) > 2048
         or any(ord(char) <= 32 or ord(char) == 127 for char in value)):
@@ -89,7 +101,7 @@ class OAuthClientRegistration:
     token_endpoint_auth_method: str = "none"
 
     def __post_init__(self) -> None:
-        if not isinstance(self.client_id, str) or not _CLIENT_ID_RE.fullmatch(self.client_id):
+        if not _valid_client_id(self.client_id):
             raise ValueError("OAuth client_id is invalid.")
         if (
             type(self.redirect_uris) is not tuple
@@ -176,7 +188,7 @@ def validate_authorization_request(
 
     if response_type != "code":
         raise OAuthAuthorizationError("Only the authorization-code response type is supported.")
-    if not isinstance(client_id, str) or not _CLIENT_ID_RE.fullmatch(client_id):
+    if not _valid_client_id(client_id):
         raise OAuthAuthorizationError("OAuth client is not registered.")
     client = clients.get(client_id)
     if client is None:
