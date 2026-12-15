@@ -2690,6 +2690,7 @@ function selectSection(sectionName, navKey = sectionName) {
   });
 
   const sectionLabels = {
+    home: 'Home',
     core: 'Decision review',
     approvals: 'Approvals',
     chat: 'Chats / History',
@@ -6524,7 +6525,7 @@ function initialize() {
   else {
     const sectionRoute = new URL(window.location.href).searchParams.get('section');
     if (sectionRoute && WORKSPACE_SECTION_IDS.has(sectionRoute)) selectSection(sectionRoute);
-    else selectSection('chat');
+    else selectSection('home');
   }
   configureCrossTabAuthentication();
   refreshAuthenticationState({ navigateToChat: false });
