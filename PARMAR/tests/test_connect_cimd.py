@@ -506,9 +506,8 @@ def test_cimd_client_id_is_accepted_only_as_canonical_https_url():
 
 def test_cimd_oauth_full_path_requires_owner_approval_before_code_issuance(tmp_path):
     from PARMAR.connect.cimd import CIMDMetadataCache, OAuthClientResolver
-    from PARMAR.connect.invitations import SQLiteInvitationRegistry
     from PARMAR.connect.oauth import OAuthAuthorizationError, OAuthClientRegistry, validate_authorization_request
-    from PARMAR.connect.sqlite_invitations import AuthorizationCodeError
+    from PARMAR.connect.sqlite_invitations import AuthorizationCodeError, SQLiteInvitationRegistry
 
     metadata = parse_cimd_metadata(
         _metadata(), requested_client_id=CLIENT_ID, content_type="application/json"
@@ -563,7 +562,7 @@ def test_cimd_oauth_full_path_requires_owner_approval_before_code_issuance(tmp_p
     )
     assert isinstance(code, str) and len(code) >= 32
 
-    with pytest.raises(AuthorizationCodeError, match="already consumed|active"):
+    with pytest.raises(AuthorizationCodeError, match="already exists"):
         registry.issue_authorization_code(
             owner_id="owner-1", request_id=pending.request_id,
             authorization_request=validated, clients=resolver,
