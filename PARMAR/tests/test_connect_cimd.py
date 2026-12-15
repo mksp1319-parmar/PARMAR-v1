@@ -351,3 +351,87 @@ def test_pinned_https_connection_refuses_non_public_ip():
             timeout=3.0,
             context=ssl.create_default_context(),
         )
+
+
+def test_cimd_cache_hits_without_refetching_and_expires_by_ttl():
+    from PARMAR.connect.cimd import CIMDMetadataCache
+
+    now = [10.0]
+    cache = CIMDMetadataCache(ttl_seconds=30, clock=lambda: now[0])
+    document = parse_cimd_metadata(
+        _metadata(), requested_client_id=CLIENT_ID, content_type="application/json"
+    )
+    calls = []
+
+    def fetcher(client_id):
+        calls.append(client_id)
+        return document
+
+    assert cache.get_or_fetch(CLIENT_ID, fetcher=fetcher) is document
+    assert cache.get_or_fetch(CLIENT_ID, fetcher=fetcher) is document
+    assert calls == [CLIENT_ID]
+    now[0] = 40.0
+    assert cache.get(CLIENT_ID) is None
+    assert cache.get_or_fetch(CLIENT_ID, fetcher=fetcher) is document
+    assert calls == [CLIENT_ID, CLIENT_ID]
+
+
+def test_cimd_cache_is_bounded_and_evicts_least_recently_used():
+    from PARMAR.connect.cimd import CIMDMetadataCache
+
+    cache = CIMDMetadataCache(max_entries=2, ttl_seconds=60)
+    docs = []
+    for host in ("one.example", "two.example", "three.example"):
+        client_id = f"https://{host}/.well-known/oauth-client"
+        doc = parse_cimd_metadata(
+            _metadata(client_id=client_id),
+            requested_client_id=client_id,
+            content_type="application/json",
+        )
+        docs.append(doc)
+        cache.put(doc)
+    assert len(cache) == 2
+    assert cache.get(docs[0].client_id) is None
+    assert cache.get(docs[1].client_id) is docs[1]
+    assert cache.get(docs[2].client_id) is docs[2]
+
+
+@pytest.mark.parametrize("kwargs", [
+    {"max_entries": 0},
+    {"max_entries": 129},
+    {"ttl_seconds": 0},
+    {"ttl_seconds": 301},
+])
+def test_cimd_cache_rejects_unbounded_capacity_or_ttl(kwargs):
+    from PARMAR.connect.cimd import CIMDMetadataCache
+
+    with pytest.raises(ValueError):
+        CIMDMetadataCache(**kwargs)
+
+
+def test_cimd_cache_rejects_fetcher_identity_mismatch():
+    from PARMAR.connect.cimd import CIMDMetadataCache
+
+    cache = CIMDMetadataCache()
+    other_id = "https://other.example/.well-known/client"
+    wrong = parse_cimd_metadata(
+        _metadata(client_id=other_id),
+        requested_client_id=other_id,
+        content_type="application/json",
+    )
+    with pytest.raises(CIMDValidationError, match="different client identity"):
+        cache.get_or_fetch(CLIENT_ID, fetcher=lambda _: wrong)
+    assert len(cache) == 0
+
+
+def test_cimd_cache_does_not_cache_fetch_failures():
+    from PARMAR.connect.cimd import CIMDMetadataCache
+
+    cache = CIMDMetadataCache()
+
+    def fail(_):
+        raise CIMDValidationError("fetch failed")
+
+    with pytest.raises(CIMDValidationError, match="fetch failed"):
+        cache.get_or_fetch(CLIENT_ID, fetcher=fail)
+    assert len(cache) == 0
