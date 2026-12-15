@@ -677,7 +677,7 @@ def test_cimd_oauth_code_issuance_rechecks_current_redirect_and_approved_scopes(
         )
 
     escalated = replace(validated, scopes=frozenset({"connect.tools.write"}))
-    with pytest.raises(AuthorizationCodeError, match="approved consent"):
+    with pytest.raises(AuthorizationCodeError, match="not registered"):
         registry.issue_authorization_code(
             owner_id="owner-3", request_id=request.request_id,
             authorization_request=escalated, clients=original_resolver,
