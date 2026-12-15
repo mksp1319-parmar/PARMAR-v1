@@ -567,3 +567,50 @@ def test_cimd_oauth_full_path_requires_owner_approval_before_code_issuance(tmp_p
             owner_id="owner-1", request_id=pending.request_id,
             authorization_request=validated, clients=resolver,
         )
+
+
+def test_cimd_oauth_code_issuance_fails_after_owner_consent_revocation(tmp_path):
+    from PARMAR.connect.cimd import CIMDMetadataCache, OAuthClientResolver
+    from PARMAR.connect.oauth import OAuthClientRegistry, validate_authorization_request
+    from PARMAR.connect.sqlite_invitations import AuthorizationCodeError, SQLiteInvitationRegistry
+
+    metadata = parse_cimd_metadata(
+        _metadata(), requested_client_id=CLIENT_ID, content_type="application/json"
+    )
+    resolver = OAuthClientResolver(
+        static_clients=OAuthClientRegistry(()),
+        cimd_cache=CIMDMetadataCache(),
+        enabled=True,
+        allowed_scopes=frozenset({"connect.tools.read"}),
+        fetcher=lambda _: metadata,
+    )
+    registry = SQLiteInvitationRegistry(tmp_path / "revoked-consent.sqlite3")
+    invitation = registry.create(owner_id="owner-2", scopes={"connect.tools.read"})
+    request = registry.submit_request(
+        invitation_token=invitation.token,
+        invitation_id=invitation.invitation_id,
+        client_id=CLIENT_ID,
+        client_name="Example MCP Client",
+        requested_scopes={"connect.tools.read"},
+    )
+    values = {
+        "response_type": "code",
+        "client_id": CLIENT_ID,
+        "redirect_uri": "https://client.example/callback",
+        "scope": "connect.tools.read",
+        "state": "state-abcdefghijkl",
+        "code_challenge": "B" * 43,
+        "code_challenge_method": "S256",
+        "resource": "https://parmar.example/mcp",
+    }
+    validated = validate_authorization_request(values, clients=resolver)
+    registry.decide(
+        owner_id="owner-2", request_id=request.request_id,
+        decision="accept", approved_scopes={"connect.tools.read"},
+    )
+    assert registry.revoke_consent(owner_id="owner-2", request_id=request.request_id)
+    with pytest.raises(AuthorizationCodeError, match="revoked"):
+        registry.issue_authorization_code(
+            owner_id="owner-2", request_id=request.request_id,
+            authorization_request=validated, clients=resolver,
+        )
