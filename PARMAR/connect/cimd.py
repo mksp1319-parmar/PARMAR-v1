@@ -208,3 +208,151 @@ def parse_cimd_metadata(
         client_name=client_name,
         token_endpoint_auth_method=auth_method,
     )
+
+
+# Network fetching is deliberately isolated from the pure validation helpers.
+# This transport connects to a previously validated numeric IP, while TLS SNI
+# and certificate verification continue to use the original DNS hostname.
+import http.client
+import ssl
+
+
+MAX_CIMD_CONNECT_TIMEOUT_SECONDS = 5.0
+MAX_CIMD_READ_TIMEOUT_SECONDS = 5.0
+
+
+class CIMDTransportError(CIMDValidationError):
+    """The remote CIMD document could not be fetched safely."""
+
+
+class _PinnedHTTPSConnection(http.client.HTTPSConnection):
+    """HTTPSConnection that never resolves the origin hostname during connect."""
+
+    def __init__(
+        self,
+        hostname: str,
+        port: int,
+        pinned_address: str,
+        *,
+        timeout: float,
+        context: ssl.SSLContext,
+    ) -> None:
+        super().__init__(hostname, port=port, timeout=timeout, context=context)
+        address = ipaddress.ip_address(pinned_address)
+        if not address.is_global:
+            raise CIMDValidationError("CIMD connection address is not globally routable.")
+        self._pinned_address = str(address)
+
+    def connect(self) -> None:
+        if self._tunnel_host:
+            raise CIMDTransportError("CIMD proxy tunnels are not supported.")
+        raw_socket = socket.create_connection(
+            (self._pinned_address, self.port),
+            timeout=self.timeout,
+        )
+        try:
+            self.sock = self._context.wrap_socket(
+                raw_socket,
+                server_hostname=self.host,
+            )
+        except Exception:
+            raw_socket.close()
+            raise
+
+
+def fetch_cimd_metadata(
+    client_id: str,
+    *,
+    resolver: Callable[..., list[tuple]] = socket.getaddrinfo,
+    timeout: float = MAX_CIMD_CONNECT_TIMEOUT_SECONDS,
+) -> CIMDMetadataDocument:
+    """Fetch and validate a CIMD document without hostname re-resolution.
+
+    Redirects, proxies, cookies, credentials, compression, and non-200
+    responses are rejected. DNS is resolved once; each connection targets
+    only a numeric address from that validated answer set, with normal TLS
+    hostname and certificate verification retained.
+    """
+    canonical_url = validate_cimd_url(client_id)
+    if (
+        isinstance(timeout, bool)
+        or not isinstance(timeout, (int, float))
+        or not 0 < timeout <= MAX_CIMD_CONNECT_TIMEOUT_SECONDS
+    ):
+        raise CIMDTransportError("CIMD transport timeout is outside the permitted range.")
+
+    parsed = urlsplit(canonical_url)
+    hostname = parsed.hostname
+    port = parsed.port or 443
+    target = parsed.path or "/"
+    addresses = resolve_public_addresses(hostname, resolver=resolver)
+    context = ssl.create_default_context()
+    last_error: Exception | None = None
+
+    for address in addresses:
+        connection = _PinnedHTTPSConnection(
+            hostname,
+            port,
+            address,
+            timeout=float(timeout),
+            context=context,
+        )
+        try:
+            connection.request(
+                "GET",
+                target,
+                headers={
+                    "Accept": "application/json",
+                    "Accept-Encoding": "identity",
+                    "Connection": "close",
+                    "User-Agent": "PARMAR-CONNECT-CIMD/1",
+                },
+            )
+            response = connection.getresponse()
+            if response.status != 200:
+                raise CIMDTransportError(
+                    "CIMD endpoint must return HTTP 200; redirects are not followed."
+                )
+            content_types = response.headers.get_all("Content-Type", [])
+            if len(content_types) != 1:
+                raise CIMDTransportError("CIMD response must contain exactly one Content-Type header.")
+            content_lengths = response.headers.get_all("Content-Length", [])
+            if len(content_lengths) > 1:
+                raise CIMDTransportError("CIMD response contains ambiguous Content-Length headers.")
+            if content_lengths:
+                raw_length = content_lengths[0].strip()
+                if not raw_length.isascii() or not raw_length.isdecimal():
+                    raise CIMDTransportError("CIMD response Content-Length is invalid.")
+                if int(raw_length) > MAX_CIMD_DOCUMENT_BYTES:
+                    raise CIMDTransportError("CIMD response exceeds the permitted size.")
+            transfer_encodings = response.headers.get_all("Transfer-Encoding", [])
+            if transfer_encodings and (
+                len(transfer_encodings) != 1
+                or transfer_encodings[0].strip().lower() != "chunked"
+                or content_lengths
+            ):
+                raise CIMDTransportError("CIMD response transfer framing is ambiguous.")
+            content_encodings = response.headers.get_all("Content-Encoding", [])
+            if content_encodings and (
+                len(content_encodings) != 1
+                or content_encodings[0].strip().lower() != "identity"
+            ):
+                raise CIMDTransportError("Compressed CIMD responses are not supported.")
+            body = response.read(MAX_CIMD_DOCUMENT_BYTES + 1)
+            if len(body) > MAX_CIMD_DOCUMENT_BYTES:
+                raise CIMDTransportError("CIMD response exceeds the permitted size.")
+            if content_lengths and len(body) != int(content_lengths[0].strip()):
+                raise CIMDTransportError("CIMD response body length does not match Content-Length.")
+            return parse_cimd_metadata(
+                body,
+                requested_client_id=canonical_url,
+                content_type=content_types[0],
+            )
+        except CIMDValidationError:
+            raise
+        except (OSError, ssl.SSLError, http.client.HTTPException, TimeoutError) as exc:
+            last_error = exc
+        finally:
+            connection.close()
+
+    raise CIMDTransportError("No validated CIMD destination completed a safe HTTPS request.") from last_error
