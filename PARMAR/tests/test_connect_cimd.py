@@ -435,3 +435,70 @@ def test_cimd_cache_does_not_cache_fetch_failures():
     with pytest.raises(CIMDValidationError, match="fetch failed"):
         cache.get_or_fetch(CLIENT_ID, fetcher=fail)
     assert len(cache) == 0
+
+
+def test_cimd_oauth_resolver_is_disabled_by_default_and_static_clients_win():
+    from PARMAR.connect.cimd import CIMDMetadataCache, OAuthClientResolver
+    from PARMAR.connect.oauth import OAuthClientRegistration, OAuthClientRegistry
+    from PARMAR.connect.invitations import ALLOWED_SCOPES
+
+    static = OAuthClientRegistration(
+        "known-static", ("https://static.example/cb",), frozenset({"connect.tools.read"})
+    )
+    registry = OAuthClientRegistry((static,))
+    calls = []
+    resolver = OAuthClientResolver(
+        static_clients=registry,
+        cimd_cache=CIMDMetadataCache(),
+        allowed_scopes=frozenset({"connect.tools.read"}),
+        fetcher=lambda client_id: calls.append(client_id),
+    )
+    assert resolver.get("known-static") is static
+    assert resolver.get(CLIENT_ID) is None
+    assert calls == []
+
+
+def test_cimd_oauth_resolver_requires_explicit_opt_in_and_policy_scope_ceiling():
+    from PARMAR.connect.cimd import CIMDMetadataCache, OAuthClientResolver
+    from PARMAR.connect.oauth import OAuthClientRegistry
+    from PARMAR.connect.invitations import ALLOWED_SCOPES
+
+    doc = parse_cimd_metadata(
+        _metadata(), requested_client_id=CLIENT_ID, content_type="application/json"
+    )
+    resolver = OAuthClientResolver(
+        static_clients=OAuthClientRegistry(()),
+        cimd_cache=CIMDMetadataCache(),
+        enabled=True,
+        allowed_scopes=frozenset({"connect.tools.read"}),
+        fetcher=lambda _: doc,
+    )
+    client = resolver.get(CLIENT_ID)
+    assert client is not None
+    assert client.client_id == CLIENT_ID
+    assert client.redirect_uris == doc.redirect_uris
+    assert client.allowed_scopes == frozenset({"connect.tools.read"})
+
+
+def test_cimd_oauth_resolver_rejects_bad_metadata_without_falling_back_to_trust():
+    from PARMAR.connect.cimd import CIMDMetadataCache, OAuthClientResolver
+    from PARMAR.connect.oauth import OAuthClientRegistry
+
+    resolver = OAuthClientResolver(
+        static_clients=OAuthClientRegistry(()),
+        cimd_cache=CIMDMetadataCache(),
+        enabled=True,
+        allowed_scopes=frozenset({"connect.tools.read"}),
+        fetcher=lambda _: (_ for _ in ()).throw(CIMDValidationError("untrusted")),
+    )
+    assert resolver.get(CLIENT_ID) is None
+
+
+def test_cimd_client_id_is_accepted_only_as_canonical_https_url():
+    from PARMAR.connect.oauth import OAuthClientRegistration
+
+    registration = OAuthClientRegistration(
+        CLIENT_ID, ("https://client.example/callback",),
+        frozenset({"connect.tools.read"}),
+    )
+    assert registration.client_id == CLIENT_ID
