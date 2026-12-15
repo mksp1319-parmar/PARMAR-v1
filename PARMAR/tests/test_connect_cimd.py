@@ -502,3 +502,69 @@ def test_cimd_client_id_is_accepted_only_as_canonical_https_url():
         frozenset({"connect.tools.read"}),
     )
     assert registration.client_id == CLIENT_ID
+
+
+def test_cimd_oauth_full_path_requires_owner_approval_before_code_issuance(tmp_path):
+    from PARMAR.connect.cimd import CIMDMetadataCache, OAuthClientResolver
+    from PARMAR.connect.invitations import SQLiteInvitationRegistry
+    from PARMAR.connect.oauth import OAuthAuthorizationError, OAuthClientRegistry, validate_authorization_request
+    from PARMAR.connect.sqlite_invitations import AuthorizationCodeError
+
+    metadata = parse_cimd_metadata(
+        _metadata(), requested_client_id=CLIENT_ID, content_type="application/json"
+    )
+    resolver = OAuthClientResolver(
+        static_clients=OAuthClientRegistry(()),
+        cimd_cache=CIMDMetadataCache(),
+        enabled=True,
+        allowed_scopes=frozenset({"connect.tools.read"}),
+        fetcher=lambda _: metadata,
+    )
+    registry = SQLiteInvitationRegistry(tmp_path / "connect.sqlite3")
+    invitation = registry.create(owner_id="owner-1", scopes={"connect.tools.read"})
+    pending = registry.submit_request(
+        invitation_token=invitation.token,
+        invitation_id=invitation.invitation_id,
+        client_id=CLIENT_ID,
+        client_name="Example MCP Client",
+        requested_scopes={"connect.tools.read"},
+    )
+    authorization_values = {
+        "response_type": "code",
+        "client_id": CLIENT_ID,
+        "redirect_uri": "https://client.example/callback",
+        "scope": "connect.tools.read",
+        "state": "state-1234567890",
+        "code_challenge": "A" * 43,
+        "code_challenge_method": "S256",
+        "resource": "https://parmar.example/mcp",
+    }
+    validated = validate_authorization_request(authorization_values, clients=resolver)
+
+    with pytest.raises(AuthorizationCodeError, match="Owner approval"):
+        registry.issue_authorization_code(
+            owner_id="owner-1", request_id=pending.request_id,
+            authorization_request=validated, clients=resolver,
+        )
+
+    with pytest.raises(OAuthAuthorizationError, match="Redirect URI"):
+        validate_authorization_request(
+            {**authorization_values, "redirect_uri": "https://attacker.example/callback"},
+            clients=resolver,
+        )
+
+    registry.decide(
+        owner_id="owner-1", request_id=pending.request_id,
+        decision="accept", approved_scopes={"connect.tools.read"},
+    )
+    code = registry.issue_authorization_code(
+        owner_id="owner-1", request_id=pending.request_id,
+        authorization_request=validated, clients=resolver,
+    )
+    assert isinstance(code, str) and len(code) >= 32
+
+    with pytest.raises(AuthorizationCodeError, match="already consumed|active"):
+        registry.issue_authorization_code(
+            owner_id="owner-1", request_id=pending.request_id,
+            authorization_request=validated, clients=resolver,
+        )
