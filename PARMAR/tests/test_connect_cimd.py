@@ -175,3 +175,130 @@ def test_cimd_metadata_enforces_document_size_and_redirect_count_limits():
             requested_client_id=CLIENT_ID,
             content_type="application/json",
         )
+
+
+class _Headers:
+    def __init__(self, values):
+        self._values = values
+
+    def get_all(self, name, default=None):
+        return self._values.get(name.lower(), default if default is not None else [])
+
+
+class _Response:
+    def __init__(self, *, status=200, body=b"", headers=None):
+        self.status = status
+        self.headers = _Headers(headers or {"content-type": ["application/json"]})
+        self._body = body
+
+    def read(self, limit):
+        return self._body[:limit]
+
+
+class _FakePinnedConnection:
+    instances = []
+    response = None
+
+    def __init__(self, hostname, port, address, *, timeout, context):
+        self.hostname = hostname
+        self.port = port
+        self.address = address
+        self.timeout = timeout
+        self.context = context
+        self.request_args = None
+        self.closed = False
+        type(self).instances.append(self)
+
+    def request(self, method, target, *, headers):
+        self.request_args = (method, target, headers)
+
+    def getresponse(self):
+        return type(self).response
+
+    def close(self):
+        self.closed = True
+
+
+def _public_resolver(host, port, *, type):
+    return [_dns_record("93.184.216.34")]
+
+
+def test_cimd_fetch_uses_validated_numeric_destination_and_hostname_tls(monkeypatch):
+    from PARMAR.connect import cimd
+
+    _FakePinnedConnection.instances = []
+    _FakePinnedConnection.response = _Response(body=_metadata())
+    monkeypatch.setattr(cimd, "_PinnedHTTPSConnection", _FakePinnedConnection)
+
+    result = cimd.fetch_cimd_metadata(CLIENT_ID, resolver=_public_resolver)
+
+    assert result.client_id == CLIENT_ID
+    connection = _FakePinnedConnection.instances[0]
+    assert connection.hostname == "client.example"
+    assert connection.port == 443
+    assert connection.address == "93.184.216.34"
+    assert connection.timeout == 5.0
+    assert connection.request_args[0:2] == ("GET", "/.well-known/oauth-client")
+    assert connection.request_args[2]["Accept"] == "application/json"
+    assert connection.request_args[2]["Accept-Encoding"] == "identity"
+    assert connection.closed is True
+
+
+def test_cimd_fetch_rejects_redirects_without_following_them(monkeypatch):
+    from PARMAR.connect import cimd
+
+    _FakePinnedConnection.instances = []
+    _FakePinnedConnection.response = _Response(
+        status=302,
+        headers={
+            "content-type": ["application/json"],
+            "location": ["https://127.0.0.1/private"],
+        },
+    )
+    monkeypatch.setattr(cimd, "_PinnedHTTPSConnection", _FakePinnedConnection)
+
+    with pytest.raises(CIMDValidationError, match="redirects are not followed"):
+        cimd.fetch_cimd_metadata(CLIENT_ID, resolver=_public_resolver)
+    assert len(_FakePinnedConnection.instances) == 1
+    assert _FakePinnedConnection.instances[0].closed is True
+
+
+def test_cimd_fetch_rejects_oversized_and_ambiguous_http_framing(monkeypatch):
+    from PARMAR.connect import cimd
+
+    _FakePinnedConnection.instances = []
+    _FakePinnedConnection.response = _Response(
+        body=b"{}",
+        headers={
+            "content-type": ["application/json"],
+            "content-length": ["2", "2"],
+        },
+    )
+    monkeypatch.setattr(cimd, "_PinnedHTTPSConnection", _FakePinnedConnection)
+
+    with pytest.raises(CIMDValidationError, match="ambiguous Content-Length"):
+        cimd.fetch_cimd_metadata(CLIENT_ID, resolver=_public_resolver)
+
+
+def test_cimd_fetch_rejects_non_public_dns_before_opening_connection(monkeypatch):
+    from PARMAR.connect import cimd
+
+    _FakePinnedConnection.instances = []
+
+    def private_resolver(host, port, *, type):
+        return [_dns_record("127.0.0.1")]
+
+    monkeypatch.setattr(cimd, "_PinnedHTTPSConnection", _FakePinnedConnection)
+    with pytest.raises(CIMDValidationError, match="non-public"):
+        cimd.fetch_cimd_metadata(CLIENT_ID, resolver=private_resolver)
+    assert _FakePinnedConnection.instances == []
+
+
+def test_cimd_fetch_rejects_invalid_timeout_before_network(monkeypatch):
+    from PARMAR.connect import cimd
+
+    _FakePinnedConnection.instances = []
+    monkeypatch.setattr(cimd, "_PinnedHTTPSConnection", _FakePinnedConnection)
+    with pytest.raises(CIMDValidationError, match="timeout"):
+        cimd.fetch_cimd_metadata(CLIENT_ID, resolver=_public_resolver, timeout=0)
+    assert _FakePinnedConnection.instances == []
