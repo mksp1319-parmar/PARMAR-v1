@@ -1,9 +1,9 @@
 # PARMAR CONNECT client-integration readiness audit
 
-Status: post-foundation implementation; external redemption route exists as an opt-in adapter capability. No production client integration is enabled or vendor-verified.
+Status: post-foundation implementation; external redemption route and an opt-in CIMD-to-OAuth client resolver exist on the feature branch. No production client integration is enabled or vendor-verified.
 
 Audited baseline: CONNECT-150 closure at `1ad0ff6b830dd9773e16b59e01fb9f7e6b6635fc`
-Implementation update: verified redemption adapter + HTTPS host context wiring on the same feature branch.
+Implementation update: verified redemption adapter + HTTPS host context wiring, SSRF-resistant CIMD metadata fetch/validation/cache, and opt-in OAuth client resolution on the same feature branch. CIMD remains unadvertised and disabled by default.
 
 ## Executive finding
 
@@ -34,7 +34,7 @@ The accurate state is **opt-in external redemption capability with host wiring a
 | External redemption | `ConnectExternalHTTPAdapter` exposes opt-in `POST /api/connect/redemptions` when registry and resolver are injected. | Implemented; not enabled by default |
 | External client identity | `client_auth.py` defines direct TLS peer-certificate verification and a static fingerprint registry. | Resolver primitive; no production CA/registration operations configured |
 | HTTPS host | `ConnectHTTPSHost` forwards the direct TLS socket to the adapter and remains explicitly opt-in. | Host wiring implemented; no listener is started or mounted by PARMAR |
-| OAuth | Validation, code storage, token service, discovery metadata, and HTTP handlers exist. | Protocol building blocks; no production endpoint activation |
+| OAuth | Validation, code storage, token service, discovery metadata, HTTP handlers, and opt-in CIMD resolver exist. | Protocol building blocks; CIMD is disabled by default; no production endpoint activation |
 | MCP | Read-only capability/status tools and a stateless Streamable HTTP adapter exist. | Protocol core; no live external client session verified |
 | Client compatibility | `compatibility.py` accepts only evidence-backed verified descriptors. | No vendor/client is verified by default |
 | Notifications | Owner dashboard refreshes the inbox through authenticated reads. | No push notification delivery |
@@ -99,7 +99,7 @@ This changes the next integration target. PARMAR must not add or advertise DCR m
 
 The MCP 2026-07-28 security guidance also requires resource-indicator audience binding, HTTPS authorization-server endpoints, exact redirect matching, PKCE S256, and careful SSRF defenses if the authorization server fetches client metadata. See [MCP authorization security considerations](https://github.com/modelcontextprotocol/modelcontextprotocol/blob/main/docs/specification/2026-07-28/basic/authorization/security-considerations.mdx).
 
-### CIMD security boundary before implementation
+### CIMD security boundary implemented; operational controls still required
 
 - Treat a client metadata URL as untrusted input; do not fetch it until a dedicated SSRF-resistant fetcher is designed and tested.
 - Require HTTPS and strict URL parsing; reject userinfo, fragments, malformed ports, unsupported schemes, and ambiguous encodings.
