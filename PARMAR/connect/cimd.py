@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from typing import Callable
 from urllib.parse import unquote, urlsplit
 
-from .oauth import _valid_redirect_uri
+from .oauth import OAuthClientRegistry, _valid_redirect_uri
 
 MAX_CIMD_DOCUMENT_BYTES = 32_768
 MAX_CIMD_REDIRECT_URIS = 20
@@ -467,7 +467,7 @@ class CIMDMetadataCache:
         return document
 
 
-class OAuthClientResolver(__import__("PARMAR.connect.oauth", fromlist=["OAuthClientRegistry"]).OAuthClientRegistry):
+class OAuthClientResolver(OAuthClientRegistry):
     """Static-first OAuth client resolver with opt-in CIMD metadata lookup.
 
     CIMD supplies identity and exact redirect URIs only. Scope ceilings are
