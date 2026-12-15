@@ -41,7 +41,7 @@ class OAuthTokenEndpoint:
     ) -> None:
         if type(registry) is not SQLiteInvitationRegistry:
             raise TypeError("A trusted SQLite CONNECT registry is required.")
-        if type(clients) is not OAuthClientRegistry:
+        if not isinstance(clients, OAuthClientRegistry):
             raise TypeError("A static OAuth client registry is required.")
         for value, label in ((issuer, "issuer"), (resource, "resource")):
             if not isinstance(value, str) or not value.startswith("https://") or len(value) > 2048:
