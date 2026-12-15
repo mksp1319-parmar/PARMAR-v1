@@ -712,3 +712,109 @@ def test_cimd_oauth_code_issuance_rechecks_current_redirect_and_approved_scopes(
             code_verifier=verifier,
             resource="https://parmar.example/mcp",
         )
+
+
+def test_cimd_resolver_flows_through_token_exchange_refresh_and_mcp_auth(tmp_path):
+    import base64
+    import hashlib
+    from datetime import datetime, timezone
+
+    from PARMAR.connect.cimd import CIMDMetadataCache, OAuthClientResolver
+    from PARMAR.connect.oauth import OAuthClientRegistry, validate_authorization_request
+    from PARMAR.connect.sqlite_invitations import SQLiteInvitationRegistry
+    from PARMAR.connect.tokens import OAuthTokenEndpoint, SQLiteAccessTokenResolver
+
+    issuer = "https://parmar.example"
+    resource = "https://parmar.example/mcp"
+    now = datetime(2026, 12, 16, 12, 0, tzinfo=timezone.utc)
+    metadata = parse_cimd_metadata(
+        _metadata(), requested_client_id=CLIENT_ID, content_type="application/json"
+    )
+    resolver = OAuthClientResolver(
+        static_clients=OAuthClientRegistry(()),
+        cimd_cache=CIMDMetadataCache(),
+        enabled=True,
+        allowed_scopes=frozenset({"connect.tools.read"}),
+        fetcher=lambda _: metadata,
+    )
+    registry = SQLiteInvitationRegistry(tmp_path / "cimd-token-path.sqlite3")
+    invitation = registry.create(owner_id="owner-token", scopes={"connect.tools.read"}, now=now)
+    pending = registry.submit_request(
+        invitation_token=invitation.token,
+        invitation_id=invitation.invitation_id,
+        client_id=CLIENT_ID,
+        client_name="CIMD MCP Client",
+        requested_scopes={"connect.tools.read"},
+        now=now,
+    )
+    approved = registry.decide(
+        owner_id="owner-token",
+        request_id=pending.request_id,
+        decision="accept",
+        approved_scopes={"connect.tools.read"},
+        now=now,
+    )
+    verifier = "parmar-cimd-token-verifier-1234567890"
+    challenge = base64.urlsafe_b64encode(
+        hashlib.sha256(verifier.encode("ascii")).digest()
+    ).rstrip(b"=").decode("ascii")
+    authorization = validate_authorization_request({
+        "response_type": "code",
+        "client_id": CLIENT_ID,
+        "redirect_uri": "https://client.example/callback",
+        "scope": "connect.tools.read",
+        "state": "cimd-token-state-123456789",
+        "code_challenge": challenge,
+        "code_challenge_method": "S256",
+        "resource": resource,
+    }, clients=resolver)
+    code = registry.issue_authorization_code(
+        owner_id="owner-token",
+        request_id=approved.request_id,
+        authorization_request=authorization,
+        clients=resolver,
+        now=now,
+    )
+    endpoint = OAuthTokenEndpoint(
+        registry=registry, clients=resolver, issuer=issuer, resource=resource,
+        access_ttl_seconds=900, refresh_ttl_seconds=3600,
+    )
+    access_resolver = SQLiteAccessTokenResolver(
+        registry=registry, clients=resolver, issuer=issuer, resource=resource,
+    )
+    exchanged = endpoint.handle({
+        "grant_type": "authorization_code",
+        "client_id": CLIENT_ID,
+        "code": code,
+        "redirect_uri": "https://client.example/callback",
+        "code_verifier": verifier,
+        "resource": resource,
+    }, now=now)
+    assert exchanged.status_code == 200
+    first_access = exchanged.body["access_token"]
+    first_refresh = exchanged.body["refresh_token"]
+    context = access_resolver.resolve(first_access, now=now)
+    assert context is not None
+    assert context.client_id == CLIENT_ID
+    assert context.scopes == frozenset({"connect.tools.read"})
+
+    rotated = endpoint.handle({
+        "grant_type": "refresh_token",
+        "client_id": CLIENT_ID,
+        "refresh_token": first_refresh,
+        "resource": resource,
+    }, now=now.replace(second=1))
+    assert rotated.status_code == 200
+    assert rotated.body["refresh_token"] != first_refresh
+    assert access_resolver.resolve(first_access, now=now.replace(second=2)) is not None
+
+    assert registry.revoke_consent(owner_id="owner-token", request_id=approved.request_id)
+    assert access_resolver.resolve(rotated.body["access_token"], now=now.replace(second=3)) is None
+    rejected_refresh = endpoint.handle({
+        "grant_type": "refresh_token",
+        "client_id": CLIENT_ID,
+        "refresh_token": rotated.body["refresh_token"],
+        "resource": resource,
+    }, now=now.replace(second=4))
+    assert rejected_refresh.status_code == 400
+    assert rejected_refresh.body["error"] == "invalid_grant"
