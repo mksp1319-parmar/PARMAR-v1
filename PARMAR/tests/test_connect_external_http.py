@@ -158,6 +158,7 @@ def test_authorization_endpoint_uses_only_trusted_host_context(tmp_path):
     authorization_handler = OAuthAuthorizationHTTPHandler(
         registry=registry, clients=CLIENTS,
         authorization_endpoint=ISSUER + "/oauth/authorize",
+        resource=RESOURCE,
     )
     seen = []
     trusted_session = object()
@@ -195,6 +196,7 @@ def test_authorization_endpoint_does_not_accept_approval_id_from_query(tmp_path)
     handler = OAuthAuthorizationHTTPHandler(
         registry=registry, clients=CLIENTS,
         authorization_endpoint=ISSUER + "/oauth/authorize",
+        resource=RESOURCE,
     )
     adapter = ConnectExternalHTTPAdapter(
         discovery=discovery,
@@ -232,6 +234,7 @@ def test_external_adapter_full_owner_consent_oauth_mcp_and_revocation(tmp_path):
     authorization_handler = OAuthAuthorizationHTTPHandler(
         registry=registry, clients=CLIENTS,
         authorization_endpoint=ISSUER + "/oauth/authorize",
+        resource=RESOURCE,
     )
     resolver = SQLiteAccessTokenResolver(
         registry=registry, clients=CLIENTS, issuer=ISSUER, resource=RESOURCE
@@ -360,6 +363,7 @@ def test_authorization_rejects_ambiguous_or_reserved_registered_redirect_queries
         registry=registry,
         clients=clients,
         authorization_endpoint=ISSUER + "/oauth/authorize",
+        resource=RESOURCE,
     )
     params = dict(AUTH_PARAMS)
     params.update(client_id="query-client", redirect_uri=redirect_uri)
@@ -395,6 +399,7 @@ def test_authorization_preserves_safe_registered_redirect_query_parameters(tmp_p
         registry=registry,
         clients=clients,
         authorization_endpoint=ISSUER + "/oauth/authorize",
+        resource=RESOURCE,
     )
     params = dict(AUTH_PARAMS)
     params.update(client_id="query-client", redirect_uri=redirect_uri)
@@ -422,6 +427,7 @@ def test_authorization_query_parser_rejects_duplicate_or_malformed_encoding(tmp_
         registry=registry,
         clients=CLIENTS,
         authorization_endpoint=ISSUER + "/oauth/authorize",
+        resource=RESOURCE,
     )
     response = handler.handle_query_string(
         query_string, owner_id="owner-1", approved_request_id="approved-request"
