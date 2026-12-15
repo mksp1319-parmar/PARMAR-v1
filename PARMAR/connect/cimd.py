@@ -371,3 +371,97 @@ def fetch_cimd_metadata(
             connection.close()
 
     raise CIMDTransportError("No validated CIMD destination completed a safe HTTPS request.") from last_error
+
+
+# The cache is deliberately a transport/metadata optimization only. It does not
+# register a client, grant scopes, or satisfy PARMAR owner-consent requirements.
+from collections import OrderedDict
+from threading import RLock
+from time import monotonic
+
+
+class CIMDMetadataCache:
+    """Thread-safe bounded TTL cache for already validated CIMD documents."""
+
+    def __init__(
+        self,
+        *,
+        max_entries: int = 128,
+        ttl_seconds: float = 300.0,
+        clock: Callable[[], float] = monotonic,
+    ) -> None:
+        if isinstance(max_entries, bool) or not isinstance(max_entries, int) or not 1 <= max_entries <= 128:
+            raise ValueError("CIMD cache capacity must be between 1 and 128 entries.")
+        if (
+            isinstance(ttl_seconds, bool)
+            or not isinstance(ttl_seconds, (int, float))
+            or not 0 < ttl_seconds <= 300
+        ):
+            raise ValueError("CIMD cache TTL must be greater than zero and at most 300 seconds.")
+        if not callable(clock):
+            raise TypeError("CIMD cache clock must be callable.")
+        self._max_entries = max_entries
+        self._ttl_seconds = float(ttl_seconds)
+        self._clock = clock
+        self._entries: OrderedDict[str, tuple[float, CIMDMetadataDocument]] = OrderedDict()
+        self._lock = RLock()
+
+    def __len__(self) -> int:
+        with self._lock:
+            self._purge_expired(self._clock())
+            return len(self._entries)
+
+    def _purge_expired(self, now: float) -> None:
+        expired = [key for key, (expires, _) in self._entries.items() if expires <= now]
+        for key in expired:
+            self._entries.pop(key, None)
+
+    def get(self, client_id: str) -> CIMDMetadataDocument | None:
+        key = validate_cimd_url(client_id)
+        now = self._clock()
+        with self._lock:
+            self._purge_expired(now)
+            entry = self._entries.get(key)
+            if entry is None:
+                return None
+            self._entries.move_to_end(key)
+            return entry[1]
+
+    def put(self, document: CIMDMetadataDocument) -> None:
+        if type(document) is not CIMDMetadataDocument:
+            raise TypeError("Only validated CIMD metadata documents may be cached.")
+        key = validate_cimd_url(document.client_id)
+        if (
+            not document.redirect_uris
+            or len(document.redirect_uris) > MAX_CIMD_REDIRECT_URIS
+            or len(set(document.redirect_uris)) != len(document.redirect_uris)
+            or any(not _valid_redirect_uri(uri) for uri in document.redirect_uris)
+            or document.token_endpoint_auth_method != "none"
+        ):
+            raise CIMDValidationError("CIMD cache accepts only validated public-client metadata.")
+        now = self._clock()
+        with self._lock:
+            self._purge_expired(now)
+            self._entries[key] = (now + self._ttl_seconds, document)
+            self._entries.move_to_end(key)
+            while len(self._entries) > self._max_entries:
+                self._entries.popitem(last=False)
+
+    def get_or_fetch(
+        self,
+        client_id: str,
+        *,
+        fetcher: Callable[[str], CIMDMetadataDocument] = fetch_cimd_metadata,
+    ) -> CIMDMetadataDocument:
+        """Return a fresh cached document or fetch and cache a validated result."""
+        key = validate_cimd_url(client_id)
+        cached = self.get(key)
+        if cached is not None:
+            return cached
+        if not callable(fetcher):
+            raise TypeError("CIMD metadata fetcher must be callable.")
+        document = fetcher(key)
+        if type(document) is not CIMDMetadataDocument or document.client_id != key:
+            raise CIMDValidationError("CIMD fetcher returned metadata for a different client identity.")
+        self.put(document)
+        return document
