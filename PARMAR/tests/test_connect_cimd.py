@@ -614,3 +614,77 @@ def test_cimd_oauth_code_issuance_fails_after_owner_consent_revocation(tmp_path)
             owner_id="owner-2", request_id=request.request_id,
             authorization_request=validated, clients=resolver,
         )
+
+
+def test_cimd_oauth_code_issuance_rechecks_current_redirect_and_approved_scopes(tmp_path):
+    from dataclasses import replace
+
+    from PARMAR.connect.cimd import CIMDMetadataCache, OAuthClientResolver
+    from PARMAR.connect.oauth import OAuthClientRegistry, validate_authorization_request
+    from PARMAR.connect.sqlite_invitations import AuthorizationCodeError, SQLiteInvitationRegistry
+
+    original = parse_cimd_metadata(
+        _metadata(), requested_client_id=CLIENT_ID, content_type="application/json"
+    )
+    changed = parse_cimd_metadata(
+        _metadata(redirect_uris=["https://new-client.example/callback"]),
+        requested_client_id=CLIENT_ID,
+        content_type="application/json",
+    )
+    original_resolver = OAuthClientResolver(
+        static_clients=OAuthClientRegistry(()),
+        cimd_cache=CIMDMetadataCache(),
+        enabled=True,
+        allowed_scopes=frozenset({"connect.tools.read"}),
+        fetcher=lambda _: original,
+    )
+    changed_resolver = OAuthClientResolver(
+        static_clients=OAuthClientRegistry(()),
+        cimd_cache=CIMDMetadataCache(),
+        enabled=True,
+        allowed_scopes=frozenset({"connect.tools.read"}),
+        fetcher=lambda _: changed,
+    )
+    registry = SQLiteInvitationRegistry(tmp_path / "metadata-binding.sqlite3")
+    invitation = registry.create(owner_id="owner-3", scopes={"connect.tools.read"})
+    request = registry.submit_request(
+        invitation_token=invitation.token,
+        invitation_id=invitation.invitation_id,
+        client_id=CLIENT_ID,
+        client_name="Example MCP Client",
+        requested_scopes={"connect.tools.read"},
+    )
+    values = {
+        "response_type": "code",
+        "client_id": CLIENT_ID,
+        "redirect_uri": "https://client.example/callback",
+        "scope": "connect.tools.read",
+        "state": "state-metadata-check-123",
+        "code_challenge": "C" * 43,
+        "code_challenge_method": "S256",
+        "resource": "https://parmar.example/mcp",
+    }
+    validated = validate_authorization_request(values, clients=original_resolver)
+    registry.decide(
+        owner_id="owner-3", request_id=request.request_id,
+        decision="accept", approved_scopes={"connect.tools.read"},
+    )
+
+    with pytest.raises(AuthorizationCodeError, match="not registered"):
+        registry.issue_authorization_code(
+            owner_id="owner-3", request_id=request.request_id,
+            authorization_request=validated, clients=changed_resolver,
+        )
+
+    escalated = replace(validated, scopes=frozenset({"connect.tools.write"}))
+    with pytest.raises(AuthorizationCodeError, match="approved consent"):
+        registry.issue_authorization_code(
+            owner_id="owner-3", request_id=request.request_id,
+            authorization_request=escalated, clients=original_resolver,
+        )
+
+    code = registry.issue_authorization_code(
+        owner_id="owner-3", request_id=request.request_id,
+        authorization_request=validated, clients=original_resolver,
+    )
+    assert isinstance(code, str) and len(code) >= 32
