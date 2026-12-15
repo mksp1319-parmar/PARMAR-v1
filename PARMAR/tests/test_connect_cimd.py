@@ -302,3 +302,52 @@ def test_cimd_fetch_rejects_invalid_timeout_before_network(monkeypatch):
     with pytest.raises(CIMDValidationError, match="timeout"):
         cimd.fetch_cimd_metadata(CLIENT_ID, resolver=_public_resolver, timeout=0)
     assert _FakePinnedConnection.instances == []
+
+
+
+def test_pinned_https_connection_connects_to_numeric_ip_and_keeps_tls_hostname(monkeypatch):
+    from PARMAR.connect.cimd import _PinnedHTTPSConnection
+
+    calls = []
+    raw_socket = object()
+    wrapped_socket = object()
+
+    class FakeContext:
+        def wrap_socket(self, sock, *, server_hostname):
+            calls.append(("tls", sock, server_hostname))
+            return wrapped_socket
+
+    def fake_create_connection(address, *, timeout):
+        calls.append(("connect", address, timeout))
+        return raw_socket
+
+    monkeypatch.setattr("PARMAR.connect.cimd.socket.create_connection", fake_create_connection)
+    connection = _PinnedHTTPSConnection(
+        "client.example",
+        443,
+        "93.184.216.34",
+        timeout=3.0,
+        context=FakeContext(),
+    )
+    connection.connect()
+
+    assert calls == [
+        ("connect", ("93.184.216.34", 443), 3.0),
+        ("tls", raw_socket, "client.example"),
+    ]
+    assert connection.sock is wrapped_socket
+
+
+def test_pinned_https_connection_refuses_non_public_ip():
+    from PARMAR.connect.cimd import _PinnedHTTPSConnection
+
+    import ssl
+
+    with pytest.raises(CIMDValidationError, match="not globally routable"):
+        _PinnedHTTPSConnection(
+            "client.example",
+            443,
+            "127.0.0.1",
+            timeout=3.0,
+            context=ssl.create_default_context(),
+        )
