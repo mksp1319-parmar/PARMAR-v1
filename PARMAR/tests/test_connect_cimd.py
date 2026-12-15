@@ -617,6 +617,8 @@ def test_cimd_oauth_code_issuance_fails_after_owner_consent_revocation(tmp_path)
 
 
 def test_cimd_oauth_code_issuance_rechecks_current_redirect_and_approved_scopes(tmp_path):
+    import base64
+    import hashlib
     from dataclasses import replace
 
     from PARMAR.connect.cimd import CIMDMetadataCache, OAuthClientResolver
@@ -654,13 +656,17 @@ def test_cimd_oauth_code_issuance_rechecks_current_redirect_and_approved_scopes(
         client_name="Example MCP Client",
         requested_scopes={"connect.tools.read"},
     )
+    verifier = "parmar-cimd-verifier-12345678901234567890"
+    challenge = base64.urlsafe_b64encode(
+        hashlib.sha256(verifier.encode("ascii")).digest()
+    ).rstrip(b"=").decode("ascii")
     values = {
         "response_type": "code",
         "client_id": CLIENT_ID,
         "redirect_uri": "https://client.example/callback",
         "scope": "connect.tools.read",
         "state": "state-metadata-check-123",
-        "code_challenge": "C" * 43,
+        "code_challenge": challenge,
         "code_challenge_method": "S256",
         "resource": "https://parmar.example/mcp",
     }
@@ -688,3 +694,21 @@ def test_cimd_oauth_code_issuance_rechecks_current_redirect_and_approved_scopes(
         authorization_request=validated, clients=original_resolver,
     )
     assert isinstance(code, str) and len(code) >= 32
+    redeemed = registry.redeem_authorization_code(
+        code=code,
+        client_id=CLIENT_ID,
+        redirect_uri="https://client.example/callback",
+        code_verifier=verifier,
+        resource="https://parmar.example/mcp",
+    )
+    assert redeemed.client_id == CLIENT_ID
+    assert redeemed.redirect_uri == "https://client.example/callback"
+    assert redeemed.scopes == frozenset({"connect.tools.read"})
+    with pytest.raises(AuthorizationCodeError, match="invalid or already consumed"):
+        registry.redeem_authorization_code(
+            code=code,
+            client_id=CLIENT_ID,
+            redirect_uri="https://client.example/callback",
+            code_verifier=verifier,
+            resource="https://parmar.example/mcp",
+        )
