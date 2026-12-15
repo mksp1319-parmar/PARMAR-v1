@@ -136,7 +136,7 @@ def test_cimd_metadata_rejects_identity_mismatch_and_invalid_redirects():
         )
     with pytest.raises(CIMDValidationError, match="redirect_uris"):
         parse_cimd_metadata(
-            _metadata(redirect_uris=["https://attacker.example/callback"]),
+            _metadata(redirect_uris=["http://attacker.example/callback"]),
             requested_client_id=CLIENT_ID,
             content_type="application/json",
         )
