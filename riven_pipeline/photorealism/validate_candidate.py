@@ -1,8 +1,13 @@
 #!/usr/bin/env python3
 """Structural acceptance gate for PARMAR's high-detail digital-human candidates."""
 from __future__ import annotations
-import argparse, json, re, struct
+import argparse, json, re, struct, sys
 from pathlib import Path
+
+# Support both direct script execution (used by CI) and package imports.
+REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
+if str(REPOSITORY_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPOSITORY_ROOT))
 
 MAGIC, JSON_CHUNK = 0x46546C67, 0x4E4F534A
 VISEMES = {"viseme_PP","viseme_FF","viseme_TH","viseme_DD","viseme_kk","viseme_CH","viseme_SS","viseme_nn","viseme_RR","viseme_aa","viseme_E","viseme_I","viseme_O","viseme_U"}
