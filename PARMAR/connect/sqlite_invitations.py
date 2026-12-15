@@ -660,7 +660,7 @@ class SQLiteInvitationRegistry(InvitationRegistry):
         owner = self._identity(owner_id, "owner_id")
         request_key = self._identity(request_id, "request_id")
         current = self._now(now)
-        if type(clients) is not OAuthClientRegistry or type(authorization_request) is not OAuthAuthorizationRequest:
+        if not isinstance(clients, OAuthClientRegistry) or type(authorization_request) is not OAuthAuthorizationRequest:
             raise AuthorizationCodeError("A validated OAuth authorization request is required.")
         if isinstance(ttl_seconds, bool) or not isinstance(ttl_seconds, int) or not 1 <= ttl_seconds <= 600:
             raise AuthorizationCodeError("Authorization-code lifetime is invalid.")
