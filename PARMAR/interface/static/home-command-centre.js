@@ -63,7 +63,6 @@
       const hiddenFileInput = $('hiddenFileInput');
       const micBtn = $('micBtn');
       const backdrop = $('backdrop');
-      const sideDrawer = $('sideDrawer');
       const workspaceModal = $('workspaceModal');
       const modalTitle = $('modalTitle');
       const modalBadge = $('modalBadge');
@@ -397,13 +396,11 @@
       // ======================================================
       function closeAllOverlays() {
         backdrop.classList.remove('open');
-        sideDrawer.classList.remove('open');
         workspaceModal.classList.remove('open');
         setActiveNav('home');
       }
 
       function openModal(title, badge, html) {
-        sideDrawer.classList.remove('open');
         modalTitle.textContent = title;
         modalBadge.textContent = badge;
         modalBody.innerHTML = html;
@@ -413,7 +410,7 @@
 
       function setActiveNav(route) {
         state.activeRoute = route;
-        document.querySelectorAll('.nav-pill, .drawer-nav-item[data-route]').forEach((btn) => {
+        document.querySelectorAll('.nav-pill').forEach((btn) => {
           btn.classList.toggle('active', btn.dataset.route === route);
         });
       }
@@ -590,24 +587,11 @@
         btn.addEventListener('click', () => openRoute(btn.dataset.route));
       });
 
-      document.querySelectorAll('.drawer-nav-item[data-route]').forEach((btn) => {
-        btn.addEventListener('click', () => openRoute(btn.dataset.route));
-      });
-
       $('brandHomeBtn').addEventListener('click', () => openRoute('home'));
-
-      $('menuToggleBtn').addEventListener('click', () => {
-        workspaceModal.classList.remove('open');
-        backdrop.classList.add('open');
-        sideDrawer.classList.add('open');
-      });
-
-      $('closeDrawerBtn').addEventListener('click', closeAllOverlays);
       $('closeModalBtn').addEventListener('click', closeAllOverlays);
       backdrop.addEventListener('click', closeAllOverlays);
 
       const openCoreWorkspace = () => window.selectSection?.('core');
-      $('drawerInspectCoreBtn').addEventListener('click', openCoreWorkspace);
       knotAnchor.addEventListener('click', openCoreWorkspace);
       knotAnchor.addEventListener('keydown', (e) => {
         if (e.key === 'Enter' || e.key === ' ') {

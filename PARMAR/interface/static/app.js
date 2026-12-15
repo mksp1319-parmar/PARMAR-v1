@@ -2307,7 +2307,10 @@ function syncWorkspaceAccessibility(activeSide = null) {
       ? side === activeSide
       : compact
         ? false
-        : side === 'left' || ['opening', 'open'].includes(workspacePanels[side]);
+        : side === 'left'
+          && ['home', 'voki'].includes(document.body.dataset.activeSection)
+          ? ['opening', 'open'].includes(workspacePanels.left)
+          : side === 'left' || ['opening', 'open'].includes(workspacePanels[side]);
     panel.inert = !visible;
     panel.setAttribute('aria-hidden', String(!visible));
     if (compact && visible) {
@@ -2351,6 +2354,8 @@ function applyWorkspacePanelState(side, nextState, { immediate = false } = {}) {
   const isVisible = ['opening', 'open'].includes(nextState);
   if (isCompactPanelViewport(side)) {
     document.body.classList.toggle(side === 'left' ? 'sidebar-open' : 'discovery-open', isVisible);
+  } else if (side === 'left'   && ['home', 'voki'].includes(document.body.dataset.activeSection)) {
+    document.body.classList.toggle('sidebar-open', isVisible);
   } else if (side === 'left') {
     document.body.classList.toggle('sidebar-collapsed', !isVisible);
   } else {
@@ -2424,7 +2429,10 @@ function syncWorkspacePanels() {
     } else if (side === 'left') {
       applyWorkspacePanelState(
         side,
-        document.body.classList.contains('sidebar-collapsed') ? 'closed' : 'open',
+        ['home', 'voki'].includes(document.body.dataset.activeSection)
+          || document.body.classList.contains('sidebar-collapsed')
+          ? 'closed'
+          : 'open',
         { immediate: true },
       );
     } else {
@@ -2795,6 +2803,7 @@ function navigateWorkspaceAction(button) {
     return;
   }
   selectSection(button.dataset.section, button.dataset.navKey || button.dataset.section);
+  closeWorkspacePanel('left', { restoreFocus: false });
   if (button.dataset.section === 'voki') dom.vokiInput?.focus({ preventScroll: true });
 }
 

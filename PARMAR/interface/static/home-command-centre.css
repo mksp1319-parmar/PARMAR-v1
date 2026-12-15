@@ -22,7 +22,6 @@
 
     /* Integration shell overrides: keep the approved Home scene full-screen
        while the existing PARMAR shell remains active for other routes. */
-    body[data-active-section="home"] .sidebar,
     body[data-active-section="home"] .topbar {
       display: none !important;
     }
