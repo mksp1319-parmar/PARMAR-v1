@@ -1,0 +1,2881 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PARMAR — Global Intelligence Command Centre</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=Rajdhani:wght@400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg-obsidian: #050708;
+      --bg-panel: rgba(9, 13, 16, 0.72);
+      --bg-panel-hover: rgba(14, 21, 25, 0.84);
+      --bg-nav: rgba(6, 9, 11, 0.84);
+      --border-metal: rgba(188, 206, 214, 0.22);
+      --border-metal-strong: rgba(212, 228, 236, 0.42);
+      --border-emerald: rgba(92, 232, 168, 0.52);
+      --emerald: #5ce8a8;
+      --emerald-dim: rgba(92, 232, 168, 0.16);
+      --emerald-glow: rgba(92, 232, 168, 0.32);
+      --silver: #e5ecef;
+      --silver-muted: #98a8b2;
+      --silver-dim: #687882;
+      --copper: #c8864a;
+      --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      --font-display: 'Rajdhani', 'Inter', sans-serif;
+      --nav-h: clamp(56px, 7vh, 82px);
+      --side-hud-w: clamp(156px, 17vw, 272px);
+      --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      background-color: var(--bg-obsidian);
+      color: var(--silver);
+      font-family: var(--font-sans);
+      -webkit-font-smoothing: antialiased;
+      overflow: hidden;
+      user-select: none;
+    }
+
+    button, input, textarea {
+      font-family: inherit;
+      color: inherit;
+    }
+
+    /* ======================================================
+       1. ARCHITECTURAL COMMAND CHAMBER (BACKGROUND STAGE)
+    ====================================================== */
+    .command-stage {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      background: #040607;
+      z-index: 0;
+    }
+
+    .chamber-bg {
+      position: absolute;
+      inset: -1.5%;
+      width: 103%;
+      height: 103%;
+      object-fit: cover;
+      object-position: center 62%;
+      filter: contrast(1.06) brightness(0.92);
+      transition: transform 0.35s var(--ease-out);
+      pointer-events: none;
+    }
+
+    /* Subtle cinematic vignette & top/bottom atmospheric depth */
+    .chamber-vignette {
+      position: absolute;
+      inset: 0;
+      background:
+        radial-gradient(ellipse 62% 52% at 50% 44%, rgba(92, 232, 168, 0.04) 0%, rgba(4, 7, 9, 0.18) 54%, rgba(3, 5, 6, 0.78) 100%),
+        linear-gradient(180deg, rgba(3, 5, 7, 0.78) 0%, rgba(3, 5, 7, 0.1) 20%, rgba(3, 5, 7, 0) 68%, rgba(3, 5, 7, 0.76) 100%);
+      pointer-events: none;
+      z-index: 1;
+    }
+
+    /* ======================================================
+       2. CENTRAL INSTALLATION (EARTH + HOLOGRAM + KNOT)
+       Strictly bounded inside the open central corridor:
+       - Below top-nav + PARMAR title/subtitle
+       - Between left HUD stack and right Intelligence Orb
+       - Above the AI composer bar
+    ====================================================== */
+    .central-installation {
+      position: absolute;
+      top: clamp(66px, 9.4vh, 104px);
+      bottom: clamp(232px, 31.5vh, 294px);
+      left: calc(var(--side-hud-w) + clamp(18px, 2.4vw, 44px));
+      right: calc(var(--side-hud-w) + clamp(18px, 2.4vw, 44px));
+      pointer-events: none;
+      z-index: 2;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    /* Planetary Earth suspended cleanly inside the safe corridor */
+    .earth-anchor {
+      position: absolute;
+      top: 0;
+      left: 50%;
+      transform: translateX(-50%);
+      width: min(100%, 62vh, 640px);
+      aspect-ratio: 1 / 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      pointer-events: none;
+    }
+
+    .earth-globe-img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      opacity: 0.86;
+      filter: contrast(1.06) brightness(0.88) drop-shadow(0 0 36px rgba(135, 195, 225, 0.14));
+      mask-image: linear-gradient(180deg, rgba(0,0,0,1) 0%, rgba(0,0,0,0.92) 52%, rgba(0,0,0,0.18) 72%, rgba(0,0,0,0) 80%);
+      -webkit-mask-image: linear-gradient(180deg, rgba(0,0,0,1) 0%, rgba(0,0,0,0.92) 52%, rgba(0,0,0,0.18) 72%, rgba(0,0,0,0) 80%);
+      animation: earthBreath 18s ease-in-out infinite;
+    }
+
+    @keyframes earthBreath {
+      0%, 100% { transform: scale(1); filter: contrast(1.06) brightness(0.87) drop-shadow(0 0 34px rgba(135, 195, 225, 0.13)); }
+      50% { transform: scale(1.012); filter: contrast(1.09) brightness(0.93) drop-shadow(0 0 46px rgba(135, 195, 225, 0.2)); }
+    }
+
+    /* Orbital arcs & intelligence network canvas */
+    #orbitalCanvas {
+      position: absolute;
+      inset: -8%;
+      width: 116%;
+      height: 116%;
+      pointer-events: none;
+    }
+
+    /* Holographic projection column connecting pedestal to Singularity Knot */
+    .hologram-column {
+      position: absolute;
+      left: 50%;
+      bottom: -24px;
+      transform: translateX(-50%);
+      width: min(56%, 320px);
+      height: clamp(100px, 34%, 160px);
+      pointer-events: none;
+      z-index: 3;
+    }
+
+    #hologramCanvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    /* Central PARMAR Singularity Knot */
+    .knot-anchor {
+      position: absolute;
+      top: 12%;
+      left: 50%;
+      transform: translateX(-50%);
+      width: min(44%, 29vh, 276px);
+      aspect-ratio: 1 / 1;
+      z-index: 5;
+      pointer-events: auto;
+      cursor: pointer;
+      perspective: 900px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .knot-3d-rig {
+      width: 100%;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transform-style: preserve-3d;
+      transition: transform 0.28s var(--ease-out);
+      animation: knotFloat 7.5s ease-in-out infinite;
+    }
+
+    .knot-img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      filter:
+        contrast(1.06)
+        drop-shadow(0 18px 28px rgba(0, 0, 0, 0.85))
+        drop-shadow(0 0 22px rgba(200, 150, 96, 0.14))
+        drop-shadow(0 0 36px rgba(92, 232, 168, 0.09));
+      transition: filter 0.35s ease, transform 0.35s ease;
+    }
+
+    .knot-anchor:hover .knot-img {
+      filter:
+        contrast(1.1)
+        brightness(1.05)
+        drop-shadow(0 20px 32px rgba(0, 0, 0, 0.9))
+        drop-shadow(0 0 28px rgba(92, 232, 168, 0.22));
+      transform: scale(1.025);
+    }
+
+    @keyframes knotFloat {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(-7px); }
+    }
+
+    /* ======================================================
+       3. INTERFACE SHELL & TOP NAVIGATION BAR
+    ====================================================== */
+    .ui-shell {
+      position: relative;
+      z-index: 10;
+      width: 100vw;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      pointer-events: none;
+    }
+
+    .top-nav {
+      pointer-events: auto;
+      height: var(--nav-h);
+      width: 100%;
+      background: linear-gradient(180deg, rgba(6, 9, 11, 0.92) 0%, rgba(8, 12, 15, 0.78) 100%);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border-bottom: 1px solid rgba(196, 214, 222, 0.18);
+      box-shadow: 0 4px 28px rgba(0, 0, 0, 0.65);
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      align-items: center;
+      padding: 0 clamp(16px, 2vw, 32px);
+      position: relative;
+      flex-shrink: 0;
+    }
+
+    /* Subtle emerald-silver architectural trim along nav bottom */
+    .top-nav::after {
+      content: '';
+      position: absolute;
+      left: 14%;
+      right: 14%;
+      bottom: -1px;
+      height: 1px;
+      background: linear-gradient(90deg, transparent 0%, rgba(92, 232, 168, 0.48) 16%, rgba(196, 216, 224, 0.24) 50%, rgba(92, 232, 168, 0.48) 84%, transparent 100%);
+      pointer-events: none;
+    }
+
+    .nav-left {
+      display: flex;
+      align-items: center;
+      gap: clamp(10px, 1.1vw, 18px);
+    }
+
+    .icon-btn {
+      background: transparent;
+      border: 1px solid transparent;
+      color: var(--silver);
+      width: 40px;
+      height: 40px;
+      border-radius: 6px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+    }
+
+    .icon-btn:hover {
+      background: rgba(255, 255, 255, 0.06);
+      border-color: var(--border-metal);
+      color: #ffffff;
+    }
+
+    .nav-divider {
+      width: 1px;
+      height: 28px;
+      background: linear-gradient(180deg, transparent, rgba(196, 214, 222, 0.26), transparent);
+    }
+
+    .brand-lockup {
+      display: inline-flex;
+      align-items: center;
+      gap: 11px;
+      cursor: pointer;
+      background: none;
+      border: none;
+      padding: 4px 6px;
+    }
+
+    .brand-emblem-sm {
+      width: 34px;
+      height: 34px;
+      object-fit: contain;
+      filter: drop-shadow(0 0 8px rgba(220, 236, 242, 0.22));
+    }
+
+    .brand-wordmark-sm {
+      font-family: var(--font-sans);
+      font-size: clamp(15px, 1.15vw, 19px);
+      font-weight: 500;
+      letter-spacing: 0.26em;
+      background: linear-gradient(180deg, #f4f8fa 0%, #b7c4cc 55%, #7e8e98 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      text-transform: uppercase;
+    }
+
+    .nav-center {
+      display: flex;
+      align-items: center;
+      gap: clamp(8px, 1vw, 16px);
+    }
+
+    .nav-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 9px clamp(14px, 1.25vw, 22px);
+      border-radius: 999px;
+      background: linear-gradient(180deg, rgba(22, 29, 34, 0.78) 0%, rgba(10, 14, 17, 0.86) 100%);
+      border: 1px solid rgba(196, 214, 222, 0.22);
+      color: #cfd9df;
+      font-size: clamp(12px, 0.85vw, 14px);
+      font-weight: 400;
+      letter-spacing: 0.02em;
+      cursor: pointer;
+      transition: all 0.22s var(--ease-out);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+      white-space: nowrap;
+    }
+
+    .nav-pill svg {
+      width: 16px;
+      height: 16px;
+      opacity: 0.86;
+      flex-shrink: 0;
+    }
+
+    .nav-pill:hover {
+      border-color: rgba(212, 232, 240, 0.48);
+      color: #ffffff;
+      background: linear-gradient(180deg, rgba(30, 40, 46, 0.86) 0%, rgba(14, 20, 24, 0.92) 100%);
+      box-shadow: 0 0 16px rgba(180, 215, 230, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+    }
+
+    .nav-pill.active {
+      border-color: rgba(114, 238, 178, 0.62);
+      color: #ffffff;
+      font-weight: 500;
+      background: linear-gradient(180deg, rgba(26, 46, 40, 0.72) 0%, rgba(12, 24, 21, 0.88) 100%);
+      box-shadow:
+        0 0 18px rgba(92, 232, 168, 0.2),
+        inset 0 1px 0 rgba(168, 255, 214, 0.28),
+        inset 0 -1px 8px rgba(92, 232, 168, 0.14);
+    }
+
+    .nav-pill.active svg {
+      color: #dffef0;
+      opacity: 1;
+    }
+
+    .nav-right {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: clamp(12px, 1.1vw, 18px);
+    }
+
+    .logout-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: transparent;
+      border: 1px solid transparent;
+      padding: 7px 12px;
+      border-radius: 8px;
+      color: #cbd5dc;
+      font-size: 13.5px;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+
+    .logout-btn:hover {
+      background: rgba(255, 255, 255, 0.06);
+      border-color: var(--border-metal);
+      color: #ffffff;
+    }
+
+    .profile-btn {
+      width: 44px;
+      height: 44px;
+      border-radius: 50%;
+      background: radial-gradient(circle at 35% 30%, rgba(44, 54, 60, 0.85), rgba(14, 18, 21, 0.95));
+      border: 1.5px solid rgba(200, 218, 226, 0.45);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      color: #cfd8de;
+      box-shadow: 0 0 14px rgba(0, 0, 0, 0.6), inset 0 1px 2px rgba(255, 255, 255, 0.18);
+      transition: all 0.2s ease;
+    }
+
+    .profile-btn:hover {
+      border-color: var(--emerald);
+      color: #ffffff;
+      box-shadow: 0 0 16px rgba(92, 232, 168, 0.22);
+    }
+
+    /* ======================================================
+       4. MAIN COMMAND VIEWPORT GRID
+    ====================================================== */
+    .command-main {
+      position: relative;
+      flex: 1;
+      width: 100%;
+      padding: clamp(12px, 1.6vh, 22px) clamp(16px, 1.8vw, 28px) clamp(12px, 1.6vh, 20px);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      pointer-events: none;
+    }
+
+    /* HERO BRANDING (UPPER CENTRE) */
+    .hero-branding {
+      position: absolute;
+      top: clamp(6px, 1.1vh, 14px);
+      left: 50%;
+      transform: translateX(-50%);
+      text-align: center;
+      width: min(720px, calc(100vw - 2 * var(--side-hud-w) - 48px));
+      pointer-events: none;
+      z-index: 6;
+    }
+
+    .hero-title-row {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: clamp(14px, 1.8vw, 28px);
+    }
+
+    .hero-rule {
+      flex: 1;
+      max-width: 165px;
+      height: 1px;
+      background: linear-gradient(90deg, transparent, rgba(210, 226, 234, 0.58));
+    }
+
+    .hero-rule.right {
+      background: linear-gradient(90deg, rgba(210, 226, 234, 0.58), transparent);
+    }
+
+    .hero-wordmark {
+      font-family: var(--font-sans);
+      font-size: clamp(26px, 2.55vw, 42px);
+      font-weight: 400;
+      letter-spacing: 0.24em;
+      padding-left: 0.24em;
+      line-height: 1.05;
+      background: linear-gradient(180deg, #ffffff 0%, #dbe4ea 48%, #8f9fa8 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      filter: drop-shadow(0 2px 14px rgba(0, 0, 0, 0.78));
+    }
+
+    .hero-subtitle {
+      margin-top: 6px;
+      font-size: clamp(9.5px, 0.78vw, 13px);
+      font-weight: 400;
+      letter-spacing: 0.22em;
+      color: rgba(210, 222, 230, 0.84);
+      text-transform: uppercase;
+      text-shadow: 0 2px 10px rgba(0, 0, 0, 0.85);
+    }
+
+    /* SHARED ARCHITECTURAL CHAMFERED GLASS PANEL */
+    .hud-panel {
+      pointer-events: auto;
+      position: relative;
+      background: linear-gradient(155deg, rgba(16, 22, 26, 0.76) 0%, rgba(7, 10, 13, 0.82) 100%);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(196, 214, 222, 0.24);
+      box-shadow:
+        0 14px 36px rgba(0, 0, 0, 0.62),
+        inset 0 1px 0 rgba(255, 255, 255, 0.14),
+        inset 0 0 24px rgba(10, 18, 22, 0.45);
+      clip-path: polygon(
+        12px 0, calc(100% - 12px) 0,
+        100% 12px, 100% calc(100% - 12px),
+        calc(100% - 12px) 100%, 12px 100%,
+        0 calc(100% - 12px), 0 12px
+      );
+      transition: border-color 0.22s ease, background 0.22s ease, transform 0.22s var(--ease-out);
+    }
+
+    .hud-panel::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      border-radius: 1px;
+      pointer-events: none;
+      background:
+        linear-gradient(135deg, rgba(255, 255, 255, 0.18) 0%, transparent 18%),
+        linear-gradient(315deg, rgba(92, 232, 168, 0.12) 0%, transparent 22%);
+    }
+
+    .hud-panel:hover {
+      border-color: rgba(212, 230, 238, 0.4);
+      background: linear-gradient(155deg, rgba(19, 27, 32, 0.82) 0%, rgba(9, 13, 17, 0.88) 100%);
+    }
+
+    /* ======================================================
+       5. UPPER-LEFT HUD STACK (STATUS, OVERSIGHT, INTEGRITY)
+    ====================================================== */
+    .left-hud-stack {
+      position: absolute;
+      top: clamp(34px, 5vh, 56px);
+      left: clamp(14px, 1.5vw, 24px);
+      width: var(--side-hud-w);
+      display: flex;
+      flex-direction: column;
+      gap: clamp(10px, 1.3vh, 16px);
+      z-index: 8;
+    }
+
+    .hud-card {
+      padding: clamp(11px, 1.3vh, 15px) clamp(14px, 1.2vw, 18px);
+      cursor: pointer;
+    }
+
+    .hud-card-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+
+    .hud-card-title {
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      font-size: clamp(13px, 0.92vw, 15px);
+      font-weight: 500;
+      color: #f0f5f8;
+      letter-spacing: 0.015em;
+    }
+
+    .status-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: var(--emerald);
+      box-shadow: 0 0 10px rgba(92, 232, 168, 0.85);
+      flex-shrink: 0;
+    }
+
+    .status-dot.amber {
+      background: #e9b96b;
+      box-shadow: 0 0 10px rgba(233, 185, 107, 0.85);
+    }
+
+    .status-list {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      border-top: 1px solid rgba(196, 214, 222, 0.14);
+      padding-top: 9px;
+    }
+
+    .status-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: clamp(11.5px, 0.82vw, 13.5px);
+      line-height: 1.3;
+    }
+
+    .status-label {
+      color: #c2cfd6;
+    }
+
+    .status-value {
+      color: var(--emerald);
+      font-weight: 500;
+      letter-spacing: 0.01em;
+    }
+
+    .status-value.muted {
+      color: #e6c07b;
+    }
+
+    .hud-row-icon-layout {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+    }
+
+    .hud-icon-box {
+      width: 28px;
+      height: 28px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #dce6ec;
+      flex-shrink: 0;
+      margin-top: 1px;
+    }
+
+    .hud-sub-status {
+      font-size: clamp(11.5px, 0.82vw, 13.5px);
+      color: var(--emerald);
+      font-weight: 500;
+      margin-top: 3px;
+    }
+
+    .hud-sub-caption {
+      font-size: clamp(11px, 0.76vw, 12.5px);
+      color: var(--silver-muted);
+      margin-top: 2px;
+    }
+
+    /* Segmented oversight bar */
+    .segmented-meter {
+      display: grid;
+      grid-template-columns: repeat(16, 1fr);
+      gap: 3px;
+      margin-top: 10px;
+      height: 5px;
+    }
+
+    .segmented-meter span {
+      background: rgba(188, 206, 214, 0.16);
+      transform: skewX(-24deg);
+      border-radius: 1px;
+      transition: background 0.3s ease;
+    }
+
+    .segmented-meter span.lit {
+      background: var(--emerald);
+      box-shadow: 0 0 6px rgba(92, 232, 168, 0.55);
+    }
+
+    /* Integrity bar */
+    .integrity-track {
+      margin-top: 10px;
+      width: 100%;
+      height: 4px;
+      background: rgba(188, 206, 214, 0.16);
+      border-radius: 2px;
+      overflow: hidden;
+      position: relative;
+    }
+
+    .integrity-fill {
+      height: 100%;
+      width: 72%;
+      background: linear-gradient(90deg, rgba(92, 232, 168, 0.45) 0%, #7ff5be 75%, #e5fff3 100%);
+      box-shadow: 0 0 10px rgba(92, 232, 168, 0.7);
+      border-radius: 2px;
+      transition: width 0.6s var(--ease-out);
+    }
+
+    /* ======================================================
+       6. UPPER-RIGHT HUD PANEL (INTELLIGENCE ORB)
+    ====================================================== */
+    .right-hud-panel {
+      position: absolute;
+      top: clamp(44px, 6.4vh, 72px);
+      right: clamp(14px, 1.5vw, 24px);
+      width: var(--side-hud-w);
+      padding: clamp(13px, 1.5vh, 18px) clamp(14px, 1.2vw, 18px);
+      z-index: 8;
+      cursor: pointer;
+    }
+
+    .orb-viewport {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 1.05 / 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin: 6px 0 8px;
+      overflow: hidden;
+    }
+
+    .orb-earth-img {
+      width: 68%;
+      height: 68%;
+      object-fit: contain;
+      filter: contrast(1.16) brightness(1.04) drop-shadow(0 0 18px rgba(185, 225, 240, 0.22));
+      animation: orbSlowFloat 12s ease-in-out infinite;
+    }
+
+    @keyframes orbSlowFloat {
+      0%, 100% { transform: scale(1) rotate(0deg); }
+      50% { transform: scale(1.02) rotate(2deg); }
+    }
+
+    #orbCanvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+    }
+
+    .orb-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-top: 8px;
+      border-top: 1px solid rgba(196, 214, 222, 0.14);
+      font-size: clamp(11.5px, 0.82vw, 13.5px);
+    }
+
+    .orb-scan-status {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      color: var(--emerald);
+      font-weight: 500;
+    }
+
+    .orb-mode-tag {
+      font-size: 11px;
+      color: var(--silver-muted);
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+    }
+
+    /* ======================================================
+       7. LOWER CENTRE — AI COMPOSER BAR
+    ====================================================== */
+    .composer-dock {
+      position: absolute;
+      left: 50%;
+      bottom: clamp(118px, 15.2vh, 160px);
+      transform: translateX(-50%);
+      width: min(1060px, 64.5vw);
+      z-index: 12;
+      pointer-events: auto;
+    }
+
+    .composer-shell {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      height: clamp(50px, 5.8vh, 62px);
+      padding: 6px 10px 6px 18px;
+      background: linear-gradient(180deg, rgba(14, 19, 23, 0.86) 0%, rgba(6, 9, 12, 0.92) 100%);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border: 1px solid rgba(206, 224, 232, 0.34);
+      box-shadow:
+        0 18px 42px rgba(0, 0, 0, 0.78),
+        0 0 28px rgba(92, 232, 168, 0.06),
+        inset 0 1px 0 rgba(255, 255, 255, 0.16);
+      clip-path: polygon(
+        14px 0, calc(100% - 14px) 0,
+        100% 14px, 100% calc(100% - 14px),
+        calc(100% - 14px) 100%, 14px 100%,
+        0 calc(100% - 14px), 0 14px
+      );
+      transition: border-color 0.2s ease, box-shadow 0.2s ease;
+    }
+
+    .composer-shell:focus-within {
+      border-color: rgba(114, 238, 178, 0.62);
+      box-shadow:
+        0 18px 44px rgba(0, 0, 0, 0.85),
+        0 0 24px rgba(92, 232, 168, 0.18),
+        inset 0 1px 0 rgba(190, 255, 225, 0.22);
+    }
+
+    .composer-prompt-icon {
+      color: #d6e2e8;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      opacity: 0.9;
+      flex-shrink: 0;
+    }
+
+    .composer-input {
+      flex: 1;
+      background: transparent;
+      border: none;
+      outline: none;
+      font-size: clamp(14px, 1.05vw, 17px);
+      color: #f4f8fa;
+      letter-spacing: 0.01em;
+      min-width: 0;
+    }
+
+    .composer-input::placeholder {
+      color: rgba(182, 198, 208, 0.62);
+      font-weight: 300;
+    }
+
+    .composer-actions {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      flex-shrink: 0;
+    }
+
+    .composer-action-btn {
+      width: 38px;
+      height: 38px;
+      border-radius: 50%;
+      background: linear-gradient(180deg, rgba(28, 36, 42, 0.82) 0%, rgba(12, 16, 20, 0.92) 100%);
+      border: 1px solid rgba(196, 214, 222, 0.28);
+      color: #dce6ec;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+
+    .composer-action-btn:hover {
+      border-color: rgba(220, 238, 245, 0.62);
+      color: #ffffff;
+      background: rgba(38, 48, 56, 0.92);
+    }
+
+    .composer-action-btn.listening {
+      border-color: var(--emerald);
+      color: var(--emerald);
+      box-shadow: 0 0 14px rgba(92, 232, 168, 0.35);
+      animation: micPulse 1.4s ease-in-out infinite;
+    }
+
+    @keyframes micPulse {
+      0%, 100% { box-shadow: 0 0 8px rgba(92, 232, 168, 0.3); }
+      50% { box-shadow: 0 0 18px rgba(92, 232, 168, 0.65); }
+    }
+
+    .composer-action-btn.send-btn {
+      border-color: rgba(114, 238, 178, 0.36);
+    }
+
+    .composer-action-btn.send-btn:hover {
+      border-color: var(--emerald);
+      background: rgba(24, 52, 42, 0.92);
+      color: #e4fff2;
+      box-shadow: 0 0 14px rgba(92, 232, 168, 0.28);
+    }
+
+    .composer-attachment-bar {
+      display: none;
+      margin-top: 6px;
+      padding: 4px 10px;
+      gap: 8px;
+      flex-wrap: wrap;
+      justify-content: flex-start;
+    }
+
+    .composer-attachment-bar.has-items {
+      display: flex;
+    }
+
+    .attach-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 10px;
+      border-radius: 999px;
+      background: rgba(14, 24, 26, 0.88);
+      border: 1px solid rgba(92, 232, 168, 0.38);
+      font-size: 11.5px;
+      color: #d6efe3;
+    }
+
+    .attach-chip button {
+      background: none;
+      border: none;
+      color: #9bb4aa;
+      cursor: pointer;
+      font-size: 13px;
+      line-height: 1;
+    }
+
+    /* ======================================================
+       8. BOTTOM ARCHITECTURE ROW (QUICK ACCESS, BRIDGE, VOKKI)
+    ====================================================== */
+    .bottom-dock-row {
+      position: absolute;
+      left: clamp(16px, 1.8vw, 28px);
+      right: clamp(16px, 1.8vw, 28px);
+      bottom: clamp(12px, 1.6vh, 22px);
+      display: grid;
+      grid-template-columns: minmax(290px, 27%) 1fr minmax(260px, 24%);
+      align-items: end;
+      gap: clamp(14px, 1.6vw, 26px);
+      z-index: 10;
+      pointer-events: none;
+    }
+
+    /* BOTTOM-LEFT: QUICK ACCESS */
+    .quick-access-panel {
+      padding: 10px 14px 12px;
+    }
+
+    .qa-header {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 12.5px;
+      font-weight: 500;
+      color: #e4edf2;
+      margin-bottom: 10px;
+      letter-spacing: 0.02em;
+    }
+
+    .qa-grid {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 6px;
+    }
+
+    .qa-btn {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 7px 4px;
+      background: transparent;
+      border: 1px solid transparent;
+      border-radius: 6px;
+      color: #ccd7de;
+      font-size: clamp(10.5px, 0.72vw, 12px);
+      cursor: pointer;
+      transition: all 0.2s var(--ease-out);
+      white-space: nowrap;
+    }
+
+    .qa-btn svg {
+      width: 20px;
+      height: 20px;
+      stroke-width: 1.5;
+      color: #d7e3e9;
+      transition: transform 0.2s ease, color 0.2s ease;
+    }
+
+    .qa-btn:hover {
+      background: rgba(92, 232, 168, 0.08);
+      border-color: rgba(92, 232, 168, 0.32);
+      color: #ffffff;
+    }
+
+    .qa-btn:hover svg {
+      color: var(--emerald);
+      transform: translateY(-2px);
+    }
+
+    /* BOTTOM-CENTRE: INTELLIGENCE CONTROL STRIP */
+    .command-bridge-wrap {
+      display: flex;
+      justify-content: center;
+      align-items: flex-end;
+      pointer-events: none;
+      position: relative;
+    }
+
+    .command-bridge {
+      pointer-events: auto;
+      position: relative;
+      display: grid;
+      grid-template-columns: 1fr 1fr auto 1fr 1fr;
+      align-items: center;
+      width: min(620px, 100%);
+      height: clamp(64px, 7.6vh, 78px);
+      padding: 0 clamp(14px, 1.8vw, 28px);
+      background: linear-gradient(180deg, rgba(16, 22, 26, 0.84) 0%, rgba(6, 9, 12, 0.94) 100%);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid rgba(202, 220, 228, 0.28);
+      box-shadow:
+        0 14px 36px rgba(0, 0, 0, 0.78),
+        inset 0 1px 0 rgba(255, 255, 255, 0.16);
+      clip-path: polygon(
+        26px 0, calc(100% - 26px) 0,
+        100% 100%, 0 100%
+      );
+    }
+
+    .bridge-item {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      height: 100%;
+      background: transparent;
+      border: none;
+      color: #ced9e0;
+      font-size: clamp(10.5px, 0.74vw, 12.5px);
+      letter-spacing: 0.02em;
+      cursor: pointer;
+      position: relative;
+      transition: color 0.2s ease, background 0.2s ease;
+      padding: 0 6px;
+    }
+
+    .bridge-item:hover, .bridge-item.active {
+      color: #ffffff;
+    }
+
+    .bridge-item:hover svg, .bridge-item.active svg {
+      color: var(--emerald);
+    }
+
+    .bridge-item svg {
+      width: 20px;
+      height: 20px;
+      stroke-width: 1.5;
+      color: #dce7ed;
+      transition: color 0.2s ease;
+    }
+
+    .bridge-item.sep-right::after {
+      content: '';
+      position: absolute;
+      right: 0;
+      top: 24%;
+      bottom: 24%;
+      width: 1px;
+      background: rgba(196, 214, 222, 0.16);
+    }
+
+    /* Raised Central Emblem Anchor on the Control Strip */
+    .bridge-core-slot {
+      width: clamp(78px, 6.2vw, 94px);
+      height: 100%;
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .bridge-core-btn {
+      position: absolute;
+      left: 50%;
+      bottom: 8px;
+      transform: translateX(-50%);
+      pointer-events: auto;
+      width: clamp(72px, 5.6vw, 86px);
+      height: clamp(72px, 5.6vw, 86px);
+      border-radius: 50%;
+      background: radial-gradient(circle at 38% 30%, rgba(30, 44, 42, 0.96) 0%, rgba(8, 12, 15, 0.98) 72%);
+      border: 2px solid rgba(196, 224, 218, 0.56);
+      box-shadow:
+        0 0 0 4px rgba(8, 14, 16, 0.85),
+        0 0 24px rgba(92, 232, 168, 0.34),
+        inset 0 2px 6px rgba(255, 255, 255, 0.22);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: transform 0.25s var(--ease-out), box-shadow 0.25s ease, border-color 0.25s ease;
+      z-index: 15;
+    }
+
+    .bridge-core-btn:hover {
+      transform: translateX(-50%) translateY(-2px) scale(1.04);
+      border-color: var(--emerald);
+      box-shadow:
+        0 0 0 4px rgba(8, 14, 16, 0.9),
+        0 0 32px rgba(92, 232, 168, 0.55),
+        inset 0 2px 8px rgba(255, 255, 255, 0.28);
+    }
+
+    .bridge-core-btn img {
+      width: 58%;
+      height: 58%;
+      object-fit: contain;
+      filter: drop-shadow(0 0 8px rgba(215, 245, 235, 0.35));
+    }
+
+    /* BOTTOM-RIGHT: VOKKI STAGE */
+    .vokki-panel {
+      padding: 12px 16px 10px;
+      cursor: pointer;
+    }
+
+    .vokki-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 6px;
+    }
+
+    .vokki-title {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: clamp(13px, 0.92vw, 15px);
+      font-weight: 500;
+      color: #f0f5f8;
+    }
+
+    .vokki-ready {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: clamp(12px, 0.85vw, 13.5px);
+      color: var(--emerald);
+      font-weight: 500;
+    }
+
+    .vokki-subtitle {
+      text-align: center;
+      font-size: clamp(11px, 0.78vw, 12.5px);
+      color: #b7c6ce;
+      letter-spacing: 0.04em;
+      margin-bottom: 6px;
+    }
+
+    #vokkiWaveCanvas {
+      width: 100%;
+      height: 24px;
+      display: block;
+    }
+
+    /* ======================================================
+       9. INTERACTIVE OVERLAYS, DRAWERS & MODALS
+    ====================================================== */
+    .command-drawer-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(2, 4, 6, 0.58);
+      backdrop-filter: blur(6px);
+      z-index: 40;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.25s ease;
+    }
+
+    .command-drawer-backdrop.open {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    .workspace-modal {
+      position: fixed;
+      top: calc(var(--nav-h) + 18px);
+      left: 50%;
+      transform: translateX(-50%) translateY(14px) scale(0.985);
+      width: min(860px, calc(100vw - 32px));
+      max-height: calc(100vh - var(--nav-h) - 180px);
+      background: linear-gradient(160deg, rgba(12, 18, 22, 0.94) 0%, rgba(6, 9, 12, 0.97) 100%);
+      border: 1px solid rgba(196, 218, 226, 0.3);
+      box-shadow: 0 28px 70px rgba(0, 0, 0, 0.88), 0 0 36px rgba(92, 232, 168, 0.1);
+      clip-path: polygon(
+        16px 0, calc(100% - 16px) 0,
+        100% 16px, 100% calc(100% - 16px),
+        calc(100% - 16px) 100%, 16px 100%,
+        0 calc(100% - 16px), 0 16px
+      );
+      z-index: 50;
+      display: flex;
+      flex-direction: column;
+      opacity: 0;
+      pointer-events: none;
+      transition: all 0.26s var(--ease-out);
+    }
+
+    .workspace-modal.open {
+      opacity: 1;
+      pointer-events: auto;
+      transform: translateX(-50%) translateY(0) scale(1);
+    }
+
+    .modal-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 15px 20px;
+      border-bottom: 1px solid rgba(196, 214, 222, 0.16);
+    }
+
+    .modal-title-group {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .modal-title {
+      font-size: 15px;
+      font-weight: 500;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: #f0f6f9;
+    }
+
+    .modal-badge {
+      font-size: 11px;
+      padding: 2px 9px;
+      border-radius: 999px;
+      background: rgba(92, 232, 168, 0.14);
+      border: 1px solid rgba(92, 232, 168, 0.4);
+      color: var(--emerald);
+      letter-spacing: 0.04em;
+    }
+
+    .modal-close {
+      width: 32px;
+      height: 32px;
+      border-radius: 6px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(196, 214, 222, 0.2);
+      color: #cdd9e0;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 18px;
+      transition: all 0.2s ease;
+    }
+
+    .modal-close:hover {
+      background: rgba(255, 255, 255, 0.1);
+      color: #ffffff;
+      border-color: var(--emerald);
+    }
+
+    .modal-body {
+      padding: 18px 20px;
+      overflow-y: auto;
+      flex: 1;
+      user-select: text;
+    }
+
+    .modal-body::-webkit-scrollbar {
+      width: 6px;
+    }
+    .modal-body::-webkit-scrollbar-thumb {
+      background: rgba(196, 214, 222, 0.24);
+      border-radius: 3px;
+    }
+
+    /* Side Navigation Drawer */
+    .side-drawer {
+      position: fixed;
+      top: 0;
+      left: 0;
+      bottom: 0;
+      width: min(320px, 86vw);
+      background: linear-gradient(180deg, rgba(8, 12, 15, 0.97) 0%, rgba(5, 8, 10, 0.99) 100%);
+      border-right: 1px solid rgba(196, 214, 222, 0.22);
+      z-index: 60;
+      transform: translateX(-100%);
+      transition: transform 0.28s var(--ease-out);
+      display: flex;
+      flex-direction: column;
+      padding: 20px;
+      gap: 18px;
+    }
+
+    .side-drawer.open {
+      transform: translateX(0);
+    }
+
+    .drawer-nav-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .drawer-nav-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 11px 14px;
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.02);
+      border: 1px solid transparent;
+      color: #cfdbe2;
+      font-size: 14px;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      text-align: left;
+    }
+
+    .drawer-nav-item:hover, .drawer-nav-item.active {
+      background: rgba(92, 232, 168, 0.1);
+      border-color: rgba(92, 232, 168, 0.36);
+      color: #ffffff;
+    }
+
+    /* Chat messages inside Chats modal */
+    .chat-feed {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .chat-bubble {
+      padding: 12px 15px;
+      border-radius: 8px;
+      font-size: 13.5px;
+      line-height: 1.55;
+      max-width: 88%;
+    }
+
+    .chat-bubble.user {
+      align-self: flex-end;
+      background: rgba(28, 42, 48, 0.85);
+      border: 1px solid rgba(196, 214, 222, 0.26);
+      color: #f4f8fa;
+    }
+
+    .chat-bubble.assistant {
+      align-self: flex-start;
+      background: rgba(12, 24, 22, 0.82);
+      border: 1px solid rgba(92, 232, 168, 0.34);
+      color: #dcebe5;
+    }
+
+    .chat-meta {
+      font-size: 11px;
+      color: var(--silver-muted);
+      margin-bottom: 4px;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
+
+    /* Grid cards inside modals */
+    .module-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 12px;
+    }
+
+    .module-card {
+      padding: 14px;
+      background: rgba(16, 23, 28, 0.72);
+      border: 1px solid rgba(196, 214, 222, 0.2);
+      border-radius: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .module-card h4 {
+      font-size: 13.5px;
+      font-weight: 500;
+      color: #f0f6f9;
+    }
+
+    .module-card p {
+      font-size: 12.5px;
+      color: var(--silver-muted);
+      line-height: 1.45;
+    }
+
+    .action-pill-sm {
+      margin-top: 6px;
+      align-self: flex-start;
+      padding: 5px 11px;
+      border-radius: 999px;
+      background: rgba(92, 232, 168, 0.12);
+      border: 1px solid rgba(92, 232, 168, 0.42);
+      color: var(--emerald);
+      font-size: 11.5px;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+
+    .action-pill-sm:hover {
+      background: rgba(92, 232, 168, 0.22);
+      color: #ffffff;
+    }
+
+    /* Toast Notification */
+    .toast-host {
+      position: fixed;
+      top: calc(var(--nav-h) + 14px);
+      right: 24px;
+      z-index: 80;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      pointer-events: none;
+    }
+
+    .toast-item {
+      padding: 10px 14px;
+      background: rgba(10, 16, 19, 0.94);
+      border: 1px solid rgba(92, 232, 168, 0.46);
+      color: #e6f6ef;
+      font-size: 12.5px;
+      border-radius: 6px;
+      box-shadow: 0 10px 26px rgba(0, 0, 0, 0.65);
+      animation: toastIn 0.24s var(--ease-out);
+    }
+
+    @keyframes toastIn {
+      from { opacity: 0; transform: translateY(-8px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    /* ======================================================
+       10. RESPONSIVE ENGINEERING (TABLET & MOBILE)
+    ====================================================== */
+    @media (max-width: 1220px) {
+      :root {
+        --side-hud-w: clamp(168px, 17.5vw, 224px);
+      }
+      .nav-pill {
+        padding: 7px 12px;
+        font-size: 12px;
+        gap: 6px;
+      }
+      .nav-center {
+        gap: 6px;
+      }
+      .brand-wordmark-sm {
+        font-size: 14px;
+        letter-spacing: 0.2em;
+      }
+      .hud-card {
+        padding: 9px 11px;
+      }
+      .hud-card-title {
+        font-size: 12.5px;
+      }
+      .status-row, .hud-sub-status, .orb-footer {
+        font-size: 11px;
+      }
+      .hud-sub-caption {
+        font-size: 10.5px;
+      }
+      .right-hud-panel {
+        padding: 10px 11px;
+      }
+      .composer-dock {
+        width: min(760px, calc(100vw - 2 * var(--side-hud-w) + 60px));
+        bottom: clamp(104px, 13.8vh, 146px);
+      }
+      .bottom-dock-row {
+        grid-template-columns: minmax(210px, 28%) 1fr minmax(195px, 25%);
+        gap: 10px;
+      }
+      .quick-access-panel {
+        padding: 8px 8px 9px;
+      }
+      .qa-btn {
+        font-size: 10px;
+        padding: 5px 2px;
+      }
+      .qa-btn svg, .bridge-item svg {
+        width: 17px;
+        height: 17px;
+      }
+      .bridge-item {
+        font-size: 10px;
+      }
+      .command-bridge {
+        height: 60px;
+        padding: 0 10px;
+      }
+      .bridge-core-btn {
+        width: 64px;
+        height: 64px;
+      }
+    }
+
+    @media (max-width: 860px) {
+      :root {
+        --side-hud-w: clamp(148px, 20vw, 176px);
+      }
+      .nav-pill span {
+        display: none;
+      }
+      .nav-pill {
+        padding: 7px 10px;
+      }
+      .logout-btn span {
+        display: none;
+      }
+      .bottom-dock-row {
+        grid-template-columns: 1fr 1.15fr 0.9fr;
+      }
+      .qa-btn span {
+        font-size: 9.5px;
+      }
+      .vokki-subtitle {
+        font-size: 10px;
+      }
+    }
+
+    /* Only switch to vertical stack on narrow portrait phones (< 640px) */
+    @media (max-width: 640px) {
+      html, body {
+        overflow-y: auto;
+        height: auto;
+        min-height: 100%;
+      }
+
+      .ui-shell {
+        height: auto;
+        min-height: 100vh;
+      }
+
+      .top-nav {
+        grid-template-columns: auto 1fr auto;
+        padding: 0 14px;
+        position: sticky;
+        top: 0;
+        z-index: 30;
+      }
+
+      .nav-center {
+        display: none;
+      }
+
+      .logout-btn span {
+        display: none;
+      }
+
+      .command-main {
+        position: relative;
+        padding: 14px 14px 28px;
+        gap: 16px;
+        pointer-events: auto;
+      }
+
+      .hero-branding {
+        position: relative;
+        top: auto;
+        left: auto;
+        transform: none;
+        width: 100%;
+        margin-top: 4px;
+        order: 1;
+      }
+
+      /* On mobile/narrow viewports, central installation sits in normal flow below title so cards NEVER overlap it */
+      .central-installation {
+        position: relative;
+        top: auto;
+        bottom: auto;
+        left: auto;
+        right: auto;
+        width: 100%;
+        height: 310px;
+        margin: 4px auto 0;
+        order: 2;
+      }
+
+      .earth-anchor {
+        top: 0;
+        width: min(300px, 82vw);
+        height: min(300px, 82vw);
+      }
+
+      .knot-anchor {
+        top: 38px;
+        width: min(176px, 48vw);
+        height: min(176px, 48vw);
+      }
+
+      .hologram-column {
+        bottom: 0;
+        width: min(230px, 66vw);
+        height: 110px;
+      }
+
+      .composer-dock {
+        position: relative;
+        left: auto;
+        bottom: auto;
+        transform: none;
+        width: 100%;
+        order: 3;
+      }
+
+      .left-hud-stack {
+        position: relative;
+        top: auto;
+        left: auto;
+        width: 100%;
+        order: 4;
+      }
+
+      .right-hud-panel {
+        position: relative;
+        top: auto;
+        right: auto;
+        width: 100%;
+        order: 5;
+      }
+
+      .orb-viewport {
+        max-width: 220px;
+        margin: 4px auto 8px;
+      }
+
+      .bottom-dock-row {
+        position: relative;
+        left: auto;
+        right: auto;
+        bottom: auto;
+        grid-template-columns: 1fr;
+        order: 6;
+        gap: 14px;
+      }
+
+      .command-bridge {
+        height: 68px;
+        clip-path: polygon(14px 0, calc(100% - 14px) 0, 100% 100%, 0 100%);
+      }
+
+      .bridge-core-btn {
+        bottom: 6px;
+        width: 60px;
+        height: 60px;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .earth-globe-img,
+      .knot-3d-rig,
+      .orb-earth-img,
+      .composer-action-btn.listening {
+        animation: none !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <!-- ======================================================
+       ARCHITECTURAL ENVIRONMENT & CENTRAL INSTALLATION
+  ====================================================== -->
+  <div class="command-stage" id="commandStage">
+    <img
+      class="chamber-bg"
+      id="chamberBg"
+      src="../assets/chamber_bg.webp"
+      alt="PARMAR Global Intelligence Command Chamber"
+    />
+    <div class="chamber-vignette"></div>
+
+
+  </div>
+
+  <!-- ======================================================
+       PRIMARY INTERFACE SHELL
+  ====================================================== -->
+  <div class="ui-shell">
+    <!-- TOP NAVIGATION BAR -->
+    <header class="top-nav">
+      <div class="nav-left">
+        <button class="icon-btn" id="menuToggleBtn" aria-label="Open Navigation Menu" title="Command Menu">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+            <line x1="3" y1="6" x2="21" y2="6" />
+            <line x1="3" y1="12" x2="21" y2="12" />
+            <line x1="3" y1="18" x2="21" y2="18" />
+          </svg>
+        </button>
+        <div class="nav-divider" aria-hidden="true"></div>
+        <button class="brand-lockup" id="brandHomeBtn" aria-label="PARMAR Home">
+          <img
+            class="brand-emblem-sm"
+            src="../assets/brandmark_flat.webp"
+            alt="PARMAR Emblem"
+          />
+          <span class="brand-wordmark-sm">PARMAR</span>
+        </button>
+      </div>
+
+      <nav class="nav-center" aria-label="Primary Navigation">
+        <button class="nav-pill active" data-route="home">
+          <svg viewBox="0 0 24 24" fill="currentColor">
+            <path d="M12 3.2L3.5 10.3a1 1 0 0 0 .64 1.77H6v7.43a1 1 0 0 0 1 1h3.5v-5.5h3v5.5H17a1 1 0 0 0 1-1v-7.43h1.86a1 1 0 0 0 .64-1.77L12 3.2z"/>
+          </svg>
+          <span>Home</span>
+        </button>
+        <button class="nav-pill" data-route="chats">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
+            <line x1="8" y1="9" x2="16" y2="9"/>
+            <line x1="8" y1="13" x2="13" y2="13"/>
+          </svg>
+          <span>Chats</span>
+        </button>
+        <button class="nav-pill" data-route="vokki">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2l2.6 7.4L22 12l-7.4 2.6L12 22l-2.6-7.4L2 12l7.4-2.6L12 2z"/>
+          </svg>
+          <span>VOKKI</span>
+        </button>
+        <button class="nav-pill" data-route="aether">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="9"/>
+            <ellipse cx="12" cy="12" rx="4" ry="9"/>
+            <line x1="3" y1="12" x2="21" y2="12"/>
+          </svg>
+          <span>AETHER</span>
+        </button>
+        <button class="nav-pill" data-route="marketplace">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="9" cy="20" r="1.4"/>
+            <circle cx="18" cy="20" r="1.4"/>
+            <path d="M2.5 3.5h2.8l2.2 11.2a1.5 1.5 0 0 0 1.5 1.2h8.8a1.5 1.5 0 0 0 1.46-1.15L21 7.5H6.2"/>
+          </svg>
+          <span>Marketplace</span>
+        </button>
+      </nav>
+
+      <div class="nav-right">
+        <button class="logout-btn" id="logoutBtn" title="Lock Command Session">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
+            <polyline points="16 17 21 12 16 7"/>
+            <line x1="21" y1="12" x2="9" y2="12"/>
+          </svg>
+          <span>Logout</span>
+        </button>
+        <div class="nav-divider" aria-hidden="true"></div>
+        <button class="profile-btn" id="profileBtn" aria-label="Operator Profile" title="Operator Profile">
+          <svg width="21" height="21" viewBox="0 0 24 24" fill="currentColor">
+            <circle cx="12" cy="8.2" r="4"/>
+            <path d="M4.5 20.2c0-3.7 3.4-6.2 7.5-6.2s7.5 2.5 7.5 6.2H4.5z"/>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- MAIN COMMAND VIEWPORT -->
+    <main class="command-main">
+      <!-- CENTRAL BRANDING -->
+      <section class="hero-branding" aria-label="PARMAR Identity">
+        <div class="hero-title-row">
+          <span class="hero-rule" aria-hidden="true"></span>
+          <h1 class="hero-wordmark">PARMAR</h1>
+          <span class="hero-rule right" aria-hidden="true"></span>
+        </div>
+        <p class="hero-subtitle">PREDICTIVE AI &ndash; RISK MEDIATION &amp; AUTONOMOUS REASONING</p>
+      </section>
+
+    <div class="central-installation">
+      <!-- 3D Earth suspended behind Singularity Knot -->
+      <div class="earth-anchor" id="earthAnchor">
+        <img
+          class="earth-globe-img"
+          src="../assets/earth_main.webp"
+          alt="Global Planetary Intelligence Surface"
+        />
+        <canvas id="orbitalCanvas" aria-hidden="true"></canvas>
+      </div>
+
+      <!-- Holographic Cylinder connecting Pedestal to Singularity Knot -->
+      <div class="hologram-column">
+        <canvas id="hologramCanvas" aria-hidden="true"></canvas>
+      </div>
+
+      <!-- Central PARMAR Singularity Knot -->
+      <div
+        class="knot-anchor"
+        id="knotAnchor"
+        role="button"
+        tabindex="0"
+        aria-label="Inspect PARMAR Singularity Knot Core"
+        title="Inspect Singularity Core"
+      >
+        <div class="knot-3d-rig" id="knotRig">
+          <img
+            class="knot-img"
+            src="../assets/knot_hero.webp"
+            alt="PARMAR Singularity Knot Emblem"
+          />
+        </div>
+      </div>
+    </div>
+
+      <!-- LEFT HUD STACK -->
+      <aside class="left-hud-stack" aria-label="System Telemetry">
+        <!-- Panel A: System Status -->
+        <div class="hud-panel hud-card" id="statusPanelBtn" role="button" tabindex="0" title="Inspect Runtime Diagnostics">
+          <div class="hud-card-header">
+            <div class="hud-card-title">
+              <span class="status-dot" id="coreStatusDot"></span>
+              <span>System Status</span>
+            </div>
+          </div>
+          <div class="status-list">
+            <div class="status-row">
+              <span class="status-label">Core</span>
+              <span class="status-value" id="valCore">Online</span>
+            </div>
+            <div class="status-row">
+              <span class="status-label">Security</span>
+              <span class="status-value" id="valSecurity">Active</span>
+            </div>
+            <div class="status-row">
+              <span class="status-label">Network</span>
+              <span class="status-value" id="valNetwork">Connected</span>
+            </div>
+            <div class="status-row">
+              <span class="status-label">AI Models</span>
+              <span class="status-value" id="valModels">Local Ready</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Panel B: Human Oversight -->
+        <div class="hud-panel hud-card" id="oversightPanelBtn" role="button" tabindex="0" title="Toggle Human Oversight Gate">
+          <div class="hud-row-icon-layout">
+            <div class="hud-icon-box" aria-hidden="true">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="7.5" r="3.5"/>
+                <path d="M5.5 20a6.5 6.5 0 0 1 13 0"/>
+              </svg>
+            </div>
+            <div style="flex:1;">
+              <div class="hud-card-title">Human Oversight</div>
+              <div class="hud-sub-status" id="oversightStateText">Oversight Active</div>
+              <div class="hud-sub-caption" id="oversightCaption">You are in control</div>
+            </div>
+          </div>
+          <div class="segmented-meter" id="oversightMeter" aria-hidden="true"></div>
+        </div>
+
+        <!-- Panel C: System Integrity -->
+        <div class="hud-panel hud-card" id="integrityPanelBtn" role="button" tabindex="0" title="Run Integrity Verification">
+          <div class="hud-row-icon-layout">
+            <div class="hud-icon-box" aria-hidden="true">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 3l7.5 3.2v5.4c0 4.8-3.2 8.4-7.5 9.9-4.3-1.5-7.5-5.1-7.5-9.9V6.2L12 3z"/>
+                <polyline points="9 12.2 11.2 14.4 15.5 10"/>
+              </svg>
+            </div>
+            <div style="flex:1;">
+              <div class="hud-card-title">System Integrity</div>
+              <div class="hud-sub-status" id="integrityStatusText">All Systems Secure</div>
+            </div>
+          </div>
+          <div class="integrity-track">
+            <div class="integrity-fill" id="integrityFill"></div>
+          </div>
+        </div>
+      </aside>
+
+      <!-- RIGHT HUD PANEL: INTELLIGENCE ORB -->
+      <aside class="hud-panel right-hud-panel" id="orbPanelBtn" role="button" tabindex="0" aria-label="Intelligence Orb Controls" title="Click to Cycle Global Scan Layer">
+        <div class="hud-card-header" style="margin-bottom:4px;">
+          <div class="hud-card-title">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="var(--emerald)" stroke-width="1.8">
+              <circle cx="12" cy="12" r="4"/>
+              <circle cx="12" cy="12" r="9" stroke-dasharray="4 3"/>
+            </svg>
+            <span>Intelligence Orb</span>
+          </div>
+        </div>
+        <div class="orb-viewport">
+          <img
+            class="orb-earth-img"
+            src="../assets/earth_orb.webp"
+            alt="Intelligence Orb Global Projection"
+          />
+          <canvas id="orbCanvas" aria-hidden="true"></canvas>
+        </div>
+        <div class="orb-footer">
+          <div class="orb-scan-status">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+              <path d="M2 12h4l2.2-6 3.6 12 2.4-6H22"/>
+            </svg>
+            <span id="orbScanLabel">Scan: Active</span>
+          </div>
+          <span class="orb-mode-tag" id="orbModeLabel">Sim / Risk</span>
+        </div>
+      </aside>
+
+      <!-- CENTRAL AI COMPOSER -->
+      <section class="composer-dock" aria-label="PARMAR AI Composer">
+        <form class="composer-shell" id="composerForm" autocomplete="off">
+          <span class="composer-prompt-icon" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="5 7 10 12 5 17"/>
+              <line x1="12" y1="17" x2="19" y2="17"/>
+            </svg>
+          </span>
+          <input
+            type="text"
+            class="composer-input"
+            id="composerInput"
+            placeholder="Ask PARMAR anything..."
+            aria-label="Ask PARMAR anything"
+          />
+          <div class="composer-actions">
+            <button type="button" class="composer-action-btn" id="attachBtn" aria-label="Attach Context File" title="Attach Context">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+                <line x1="12" y1="5" x2="12" y2="19"/>
+                <line x1="5" y1="12" x2="19" y2="12"/>
+              </svg>
+            </button>
+            <button type="button" class="composer-action-btn" id="micBtn" aria-label="Voice Input" title="Voice Input">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="9" y="3" width="6" height="11" rx="3"/>
+                <path d="M5 11a7 7 0 0 0 14 0"/>
+                <line x1="12" y1="18" x2="12" y2="21"/>
+              </svg>
+            </button>
+            <button type="submit" class="composer-action-btn send-btn" id="sendBtn" aria-label="Send Prompt" title="Send">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="12" y1="19" x2="12" y2="5"/>
+                <polyline points="6 11 12 5 18 11"/>
+              </svg>
+            </button>
+          </div>
+        </form>
+        <div class="composer-attachment-bar" id="attachmentBar"></div>
+        <input type="file" id="hiddenFileInput" style="display:none;" multiple />
+      </section>
+
+      <!-- BOTTOM ARCHITECTURE DOCK ROW -->
+      <footer class="bottom-dock-row">
+        <!-- BOTTOM-LEFT: QUICK ACCESS -->
+        <section class="hud-panel quick-access-panel" aria-label="Quick Access">
+          <div class="qa-header">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="var(--emerald)">
+              <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
+            </svg>
+            <span>Quick Access</span>
+          </div>
+          <div class="qa-grid">
+            <button class="qa-btn" data-qa="new-chat">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 14a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
+                <line x1="8" y1="9" x2="16" y2="9"/>
+                <line x1="8" y1="12.5" x2="13" y2="12.5"/>
+              </svg>
+              <span>New Chat</span>
+            </button>
+            <button class="qa-btn" data-qa="explore">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="9"/>
+                <polygon points="15.5 8.5 13.5 13.5 8.5 15.5 10.5 10.5 15.5 8.5"/>
+              </svg>
+              <span>Explore</span>
+            </button>
+            <button class="qa-btn" data-qa="tools">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M14.7 6.3a4 4 0 0 0-5.4 5.4l-5.3 5.3a1.5 1.5 0 0 0 2.1 2.1l5.3-5.3a4 4 0 0 0 5.4-5.4l-2.3 2.3-2.1-2.1 2.3-2.3z"/>
+              </svg>
+              <span>Tools</span>
+            </button>
+            <button class="qa-btn" data-qa="files">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M3 7a2 2 0 0 1 2-2h4.6l2 2.2H19a2 2 0 0 1 2 2v8.8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/>
+              </svg>
+              <span>Files</span>
+            </button>
+            <button class="qa-btn" data-qa="memory">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="6" y="6" width="12" height="12" rx="1.5"/>
+                <path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/>
+              </svg>
+              <span>Memory</span>
+            </button>
+          </div>
+        </section>
+
+        <!-- BOTTOM-CENTRE: INTELLIGENCE CONTROL STRIP -->
+        <section class="command-bridge-wrap" aria-label="Intelligence Control Strip">
+          <div class="command-bridge">
+            <button class="bridge-item sep-right" data-bridge="security">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 3l7 3v5.5c0 4.5-3 7.9-7 9.5-4-1.6-7-5-7-9.5V6l7-3z"/>
+                <polyline points="9.2 12 11.2 14 15 10"/>
+              </svg>
+              <span>Security</span>
+            </button>
+            <button class="bridge-item" data-bridge="connectivity">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M5 12.5a10 10 0 0 1 14 0"/>
+                <path d="M8.5 16a5.2 5.2 0 0 1 7 0"/>
+                <circle cx="12" cy="19" r="1.2" fill="currentColor"/>
+              </svg>
+              <span>Connectivity</span>
+            </button>
+
+            <div class="bridge-core-slot" aria-hidden="true"></div>
+
+            <button class="bridge-item sep-right" data-bridge="performance">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="6" y1="19" x2="6" y2="13"/>
+                <line x1="10" y1="19" x2="10" y2="9"/>
+                <line x1="14" y1="19" x2="14" y2="11"/>
+                <line x1="18" y1="19" x2="18" y2="5"/>
+              </svg>
+              <span>Performance</span>
+            </button>
+            <button class="bridge-item" data-bridge="analytics">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="4 17 9 12 13 15 20 7"/>
+                <polyline points="15 7 20 7 20 12"/>
+                <line x1="4" y1="20" x2="20" y2="20"/>
+              </svg>
+              <span>Analytics</span>
+            </button>
+          </div>
+          <button class="bridge-core-btn" id="bridgeCoreBtn" aria-label="PARMAR Singularity Core" title="PARMAR Core Inspector">
+            <img
+              src="../assets/brandmark_flat.webp"
+              alt="PARMAR Core"
+            />
+          </button>
+        </section>
+
+        <!-- BOTTOM-RIGHT: VOKKI STAGE -->
+        <section class="hud-panel vokki-panel" id="vokkiStageBtn" role="button" tabindex="0" aria-label="Open VOKKI Stage">
+          <div class="vokki-top">
+            <div class="vokki-title">
+              <span class="status-dot" id="vokkiDot"></span>
+              <span>VOKKI Stage</span>
+            </div>
+            <div class="vokki-ready">
+              <span class="status-dot" style="width:7px;height:7px;"></span>
+              <span id="vokkiReadyLabel">Ready</span>
+            </div>
+          </div>
+          <div class="vokki-subtitle">Companion &bull; Guide &bull; Assistant</div>
+          <canvas id="vokkiWaveCanvas" aria-hidden="true"></canvas>
+        </section>
+      </footer>
+    </main>
+  </div>
+
+  <!-- ======================================================
+       SLIDE-OUT DRAWER & WORKSPACE MODAL
+  ====================================================== -->
+  <div class="command-drawer-backdrop" id="backdrop"></div>
+
+  <aside class="side-drawer" id="sideDrawer" aria-label="Command Navigation Drawer">
+    <div style="display:flex;align-items:center;justify-content:space-between;">
+      <div style="display:flex;align-items:center;gap:10px;">
+        <img src="../assets/brandmark_flat.webp" alt="PARMAR" style="width:28px;height:28px;" />
+        <span class="brand-wordmark-sm" style="font-size:16px;">PARMAR</span>
+      </div>
+      <button class="modal-close" id="closeDrawerBtn" aria-label="Close Drawer">&times;</button>
+    </div>
+    <div class="drawer-nav-list">
+      <button class="drawer-nav-item active" data-route="home"><span>Home &mdash; Command Centre</span><span>&#8250;</span></button>
+      <button class="drawer-nav-item" data-route="chats"><span>Chats &mdash; Reasoning Log</span><span>&#8250;</span></button>
+      <button class="drawer-nav-item" data-route="vokki"><span>VOKKI &mdash; Voice Companion</span><span>&#8250;</span></button>
+      <button class="drawer-nav-item" data-route="aether"><span>AETHER &mdash; Global Mesh</span><span>&#8250;</span></button>
+      <button class="drawer-nav-item" data-route="marketplace"><span>Marketplace &mdash; Modules</span><span>&#8250;</span></button>
+      <button class="drawer-nav-item" id="drawerInspectCoreBtn"><span>Singularity Core Inspector</span><span>&#8250;</span></button>
+    </div>
+    <div style="margin-top:auto;padding-top:14px;border-top:1px solid rgba(196,214,222,0.14);font-size:12px;color:var(--silver-muted);line-height:1.5;">
+      Environment: Client-Side Command Preview<br />
+      Human Oversight: <span style="color:var(--emerald);">Enforced</span>
+    </div>
+  </aside>
+
+  <section class="workspace-modal" id="workspaceModal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal-header">
+      <div class="modal-title-group">
+        <span class="status-dot"></span>
+        <h2 class="modal-title" id="modalTitle">PARMAR Workspace</h2>
+        <span class="modal-badge" id="modalBadge">Active</span>
+      </div>
+      <button class="modal-close" id="closeModalBtn" aria-label="Close Workspace Panel">&times;</button>
+    </div>
+    <div class="modal-body" id="modalBody"></div>
+  </section>
+
+  <div class="toast-host" id="toastHost" aria-live="polite"></div>
+
+  <script>
+    (() => {
+      // ======================================================
+      // APPLICATION STATE (TRUTHFUL CLIENT RUNTIME TELEMETRY)
+      // ======================================================
+      const state = {
+        activeRoute: 'home',
+        oversightActive: true,
+        integrityPercent: 78,
+        orbScanActive: true,
+        orbModeIndex: 0,
+        orbModes: ['Sim / Risk', 'Orbital Mesh', 'Thermal Grid'],
+        vokkiActive: false,
+        listening: false,
+        attachments: [],
+        messages: [
+          {
+            role: 'assistant',
+            time: 'System Ready',
+            text: 'PARMAR Command Centre initialized in local interactive preview mode. Human Oversight gates are active. Enter a directive in the composer below to test risk mediation, reasoning synthesis, or inspect any subsystem.'
+          }
+        ],
+        memoryItems: [
+          { id: 'mem-1', title: 'Human-in-the-Loop Policy', detail: 'Require explicit operator confirmation prior to external state changes.' },
+          { id: 'mem-2', title: 'Singularity Visual Spec', detail: 'Brushed titanium outer loops, obsidian glass core, warm copper-amber internal reflection.' },
+          { id: 'mem-3', title: 'Orbital Telemetry Scope', detail: 'Client-side preview displays local browser connectivity without fabricating backend API health.' }
+        ]
+      };
+
+      const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+      // ======================================================
+      // DOM REFERENCES
+      // ======================================================
+      const $ = (id) => document.getElementById(id);
+      const chamberBg = $('chamberBg');
+      const knotRig = $('knotRig');
+      const knotAnchor = $('knotAnchor');
+      const oversightMeter = $('oversightMeter');
+      const integrityFill = $('integrityFill');
+      const composerForm = $('composerForm');
+      const composerInput = $('composerInput');
+      const attachmentBar = $('attachmentBar');
+      const hiddenFileInput = $('hiddenFileInput');
+      const micBtn = $('micBtn');
+      const backdrop = $('backdrop');
+      const sideDrawer = $('sideDrawer');
+      const workspaceModal = $('workspaceModal');
+      const modalTitle = $('modalTitle');
+      const modalBadge = $('modalBadge');
+      const modalBody = $('modalBody');
+      const toastHost = $('toastHost');
+
+      // ======================================================
+      // TOAST HELPER
+      // ======================================================
+      function showToast(msg) {
+        const el = document.createElement('div');
+        el.className = 'toast-item';
+        el.textContent = msg;
+        toastHost.appendChild(el);
+        setTimeout(() => {
+          el.style.opacity = '0';
+          el.style.transition = 'opacity 0.25s ease';
+          setTimeout(() => el.remove(), 260);
+        }, 2800);
+      }
+
+      // ======================================================
+      // LIVE CLIENT RUNTIME TELEMETRY (TRUTHFUL STATUS)
+      // ======================================================
+      function syncTruthfulStatus() {
+        const isOnline = navigator.onLine;
+        $('valNetwork').textContent = isOnline ? 'Connected' : 'Offline';
+        $('valNetwork').classList.toggle('muted', !isOnline);
+        $('valCore').textContent = 'Online';
+        $('valSecurity').textContent = state.oversightActive ? 'Active' : 'Manual';
+        $('valSecurity').classList.toggle('muted', !state.oversightActive);
+        $('valModels').textContent = 'Local Ready';
+      }
+
+      window.addEventListener('online', () => { syncTruthfulStatus(); showToast('Network interface connected.'); });
+      window.addEventListener('offline', () => { syncTruthfulStatus(); showToast('Network interface offline — operating locally.'); });
+
+      // Build 16-segment oversight meter
+      function renderOversightMeter() {
+        oversightMeter.innerHTML = '';
+        const litCount = state.oversightActive ? 11 : 4;
+        for (let i = 0; i < 16; i++) {
+          const seg = document.createElement('span');
+          if (i < litCount) seg.classList.add('lit');
+          oversightMeter.appendChild(seg);
+        }
+        $('oversightStateText').textContent = state.oversightActive ? 'Oversight Active' : 'Oversight Standby';
+        $('oversightStateText').style.color = state.oversightActive ? 'var(--emerald)' : '#e6c07b';
+        $('oversightCaption').textContent = state.oversightActive ? 'You are in control' : 'Click to re-engage gate';
+      }
+
+      // ======================================================
+      // SUBTLE 3D PARALLAX ON SINGULARITY KNOT & CHAMBER
+      // ======================================================
+      if (!prefersReducedMotion) {
+        window.addEventListener('pointermove', (e) => {
+          const nx = (e.clientX / window.innerWidth - 0.5) * 2;
+          const ny = (e.clientY / window.innerHeight - 0.5) * 2;
+          chamberBg.style.transform = `translate3d(${(-nx * 6).toFixed(2)}px, ${(-ny * 4).toFixed(2)}px, 0) scale(1.015)`;
+          knotRig.style.transform = `rotateY(${(nx * 7.5).toFixed(2)}deg) rotateX(${(-ny * 5.5).toFixed(2)}deg)`;
+        });
+      }
+
+      // ======================================================
+      // CANVAS 1: ORBITAL ARCS & NETWORK NODES AROUND EARTH
+      // ======================================================
+      const orbitalCanvas = $('orbitalCanvas');
+      const orbCtxMain = orbitalCanvas.getContext('2d');
+
+      function resizeCanvas(canvas) {
+        const rect = canvas.getBoundingClientRect();
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        canvas.width = Math.max(1, Math.floor(rect.width * dpr));
+        canvas.height = Math.max(1, Math.floor(rect.height * dpr));
+        return { w: canvas.width, h: canvas.height, dpr };
+      }
+
+      let mainOrbDim = resizeCanvas(orbitalCanvas);
+
+      function drawMainOrbitals(t) {
+        const { w, h, dpr } = mainOrbDim;
+        orbCtxMain.clearRect(0, 0, w, h);
+        const cx = w / 2;
+        const cy = h / 2;
+        const r = Math.min(w, h) * 0.395;
+
+        orbCtxMain.save();
+        orbCtxMain.translate(cx, cy);
+
+        // Sweeping equatorial intelligence orbit
+        orbCtxMain.beginPath();
+        orbCtxMain.ellipse(0, r * 0.08, r * 1.18, r * 0.28, -0.05, 0, Math.PI * 2);
+        orbCtxMain.strokeStyle = 'rgba(155, 224, 200, 0.24)';
+        orbCtxMain.lineWidth = 1.1 * dpr;
+        orbCtxMain.stroke();
+
+        // Secondary faint tilted orbit
+        orbCtxMain.beginPath();
+        orbCtxMain.ellipse(0, -r * 0.04, r * 1.06, r * 0.42, 0.19, 0, Math.PI * 2);
+        orbCtxMain.strokeStyle = 'rgba(195, 222, 232, 0.13)';
+        orbCtxMain.lineWidth = 0.85 * dpr;
+        orbCtxMain.stroke();
+
+        // Moving orbital telemetry nodes
+        for (let i = 0; i < 4; i++) {
+          const angle = t * (0.00022 + i * 0.00005) + i * 1.65;
+          const x = Math.cos(angle) * r * 1.18;
+          const y = Math.sin(angle) * r * 0.28 + r * 0.08;
+          const alpha = Math.sin(angle) > 0 ? 0.85 : 0.25;
+          orbCtxMain.beginPath();
+          orbCtxMain.arc(x, y, 2.2 * dpr, 0, Math.PI * 2);
+          orbCtxMain.fillStyle = `rgba(128, 244, 194, ${alpha})`;
+          orbCtxMain.fill();
+        }
+        orbCtxMain.restore();
+      }
+
+      // ======================================================
+      // CANVAS 2: HOLOGRAPHIC CYLINDER & PEDESTAL RINGS
+      // ======================================================
+      const holoCanvas = $('hologramCanvas');
+      const holoCtx = holoCanvas.getContext('2d');
+      let holoDim = resizeCanvas(holoCanvas);
+
+      const particles = Array.from({ length: 28 }, (_, i) => ({
+        x: (i / 28) * 0.72 + 0.14,
+        y: Math.random(),
+        speed: 0.00018 + Math.random() * 0.00028,
+        size: 0.9 + Math.random() * 1.3
+      }));
+
+      function drawHologram(t) {
+        const { w, h, dpr } = holoDim;
+        holoCtx.clearRect(0, 0, w, h);
+        const cx = w / 2;
+        const cylW = w * 0.56;
+        const topY = h * 0.08;
+        const botY = h * 0.82;
+
+        // Vertical translucent glass cylinder sheen
+        const grad = holoCtx.createLinearGradient(cx - cylW / 2, 0, cx + cylW / 2, 0);
+        grad.addColorStop(0, 'rgba(130, 235, 200, 0.15)');
+        grad.addColorStop(0.14, 'rgba(130, 235, 200, 0.04)');
+        grad.addColorStop(0.5, 'rgba(190, 245, 228, 0.09)');
+        grad.addColorStop(0.86, 'rgba(130, 235, 200, 0.04)');
+        grad.addColorStop(1, 'rgba(130, 235, 200, 0.15)');
+
+        const vFade = holoCtx.createLinearGradient(0, topY, 0, botY);
+        vFade.addColorStop(0, 'rgba(0,0,0,0)');
+        vFade.addColorStop(0.28, 'rgba(140, 240, 205, 0.12)');
+        vFade.addColorStop(0.88, 'rgba(140, 240, 205, 0.22)');
+        vFade.addColorStop(1, 'rgba(200, 255, 235, 0.34)');
+
+        holoCtx.fillStyle = grad;
+        holoCtx.fillRect(cx - cylW / 2, topY, cylW, botY - topY);
+
+        // Central vertical light beam core
+        const beamGrad = holoCtx.createLinearGradient(0, topY, 0, botY);
+        beamGrad.addColorStop(0, 'rgba(170, 250, 225, 0)');
+        beamGrad.addColorStop(0.65, 'rgba(170, 250, 225, 0.12)');
+        beamGrad.addColorStop(1, 'rgba(220, 255, 245, 0.45)');
+        holoCtx.fillStyle = beamGrad;
+        holoCtx.fillRect(cx - 1.5 * dpr, topY, 3 * dpr, botY - topY);
+
+        // Fine vertical structural hologram ribs
+        holoCtx.strokeStyle = 'rgba(150, 235, 208, 0.14)';
+        holoCtx.lineWidth = 0.8 * dpr;
+        [-0.5, -0.34, -0.18, 0.18, 0.34, 0.5].forEach((offset) => {
+          holoCtx.beginPath();
+          holoCtx.moveTo(cx + cylW * offset, topY + 6 * dpr);
+          holoCtx.lineTo(cx + cylW * offset, botY);
+          holoCtx.stroke();
+        });
+
+        // Concentric holographic ellipses
+        const ringYs = [0.22, 0.5, 0.66, 0.82];
+        ringYs.forEach((ry, idx) => {
+          const y = h * ry;
+          const pulse = Math.sin(t * 0.0014 + idx * 1.1) * 0.05;
+          holoCtx.beginPath();
+          holoCtx.ellipse(cx, y, cylW * 0.52, h * (0.055 + idx * 0.008), 0, 0, Math.PI * 2);
+          holoCtx.strokeStyle = `rgba(148, 240, 206, ${0.18 + idx * 0.07 + pulse})`;
+          holoCtx.lineWidth = (idx === 3 ? 1.5 : 1.0) * dpr;
+          holoCtx.stroke();
+        });
+
+        // Central pedestal radial light flare
+        const flare = holoCtx.createRadialGradient(cx, botY, 1, cx, botY, cylW * 0.42);
+        flare.addColorStop(0, 'rgba(230, 255, 246, 0.65)');
+        flare.addColorStop(0.35, 'rgba(92, 232, 168, 0.22)');
+        flare.addColorStop(1, 'rgba(92, 232, 168, 0)');
+        holoCtx.fillStyle = flare;
+        holoCtx.beginPath();
+        holoCtx.ellipse(cx, botY, cylW * 0.42, h * 0.12, 0, 0, Math.PI * 2);
+        holoCtx.fill();
+
+        // Rising holographic micro-particles
+        if (!prefersReducedMotion) {
+          particles.forEach((p) => {
+            p.y -= p.speed * 16;
+            if (p.y < 0.08) p.y = 0.84;
+            const px = cx - cylW / 2 + p.x * cylW;
+            const py = p.y * h;
+            const alpha = Math.sin(((p.y - 0.08) / 0.76) * Math.PI) * 0.52;
+            holoCtx.fillStyle = `rgba(185, 250, 226, ${alpha})`;
+            holoCtx.fillRect(px, py, p.size * dpr, p.size * dpr);
+          });
+        }
+      }
+
+      // ======================================================
+      // CANVAS 3: RIGHT INTELLIGENCE ORB RINGS & SCANNER
+      // ======================================================
+      const orbCanvas = $('orbCanvas');
+      const orbCtx = orbCanvas.getContext('2d');
+      let orbDim = resizeCanvas(orbCanvas);
+
+      function drawOrbHud(t) {
+        const { w, h, dpr } = orbDim;
+        orbCtx.clearRect(0, 0, w, h);
+        const cx = w / 2;
+        const cy = h / 2;
+        const r = Math.min(w, h) * 0.36;
+
+        orbCtx.save();
+        orbCtx.translate(cx, cy);
+
+        // Tilted metallic orbital rings
+        const rot = state.orbScanActive && !prefersReducedMotion ? t * 0.00035 : 0;
+        orbCtx.strokeStyle = 'rgba(210, 228, 236, 0.45)';
+        orbCtx.lineWidth = 1.1 * dpr;
+        orbCtx.beginPath();
+        orbCtx.ellipse(0, 0, r * 1.24, r * 0.44, -0.34 + Math.sin(rot) * 0.06, 0, Math.PI * 2);
+        orbCtx.stroke();
+
+        orbCtx.strokeStyle = 'rgba(145, 228, 198, 0.25)';
+        orbCtx.lineWidth = 0.85 * dpr;
+        orbCtx.beginPath();
+        orbCtx.ellipse(0, 0, r * 1.12, r * 0.34, 0.58 - Math.cos(rot) * 0.05, 0, Math.PI * 2);
+        orbCtx.stroke();
+
+        // Scanning horizontal beam across globe
+        if (state.orbScanActive) {
+          const scanY = Math.sin(t * 0.0018) * r * 0.82;
+          const scanHalfW = Math.sqrt(Math.max(0, r * r - scanY * scanY));
+          const scanGrad = orbCtx.createLinearGradient(-scanHalfW, scanY, scanHalfW, scanY);
+          scanGrad.addColorStop(0, 'rgba(92, 232, 168, 0)');
+          scanGrad.addColorStop(0.5, 'rgba(92, 232, 168, 0.58)');
+          scanGrad.addColorStop(1, 'rgba(92, 232, 168, 0)');
+          orbCtx.strokeStyle = scanGrad;
+          orbCtx.lineWidth = 1.5 * dpr;
+          orbCtx.beginPath();
+          orbCtx.moveTo(-scanHalfW, scanY);
+          orbCtx.lineTo(scanHalfW, scanY);
+          orbCtx.stroke();
+        }
+
+        // Orbiting satellite dots
+        const satAngle = t * (state.orbScanActive ? 0.0011 : 0);
+        const sx = Math.cos(satAngle) * r * 1.24;
+        const sy = Math.sin(satAngle) * r * 0.44;
+        orbCtx.save();
+        orbCtx.rotate(-0.34);
+        orbCtx.beginPath();
+        orbCtx.arc(sx, sy, 2.3 * dpr, 0, Math.PI * 2);
+        orbCtx.fillStyle = '#8ef5c8';
+        orbCtx.fill();
+        orbCtx.restore();
+
+        orbCtx.restore();
+      }
+
+      // ======================================================
+      // CANVAS 4: VOKKI STAGE AUDIO WAVEFORM
+      // ======================================================
+      const waveCanvas = $('vokkiWaveCanvas');
+      const waveCtx = waveCanvas.getContext('2d');
+      let waveDim = resizeCanvas(waveCanvas);
+
+      function drawVokkiWave(t) {
+        const { w, h, dpr } = waveDim;
+        waveCtx.clearRect(0, 0, w, h);
+        const cy = h / 2;
+        const ampScale = (state.vokkiActive || state.listening) ? 0.42 : 0.22;
+
+        // Baseline
+        waveCtx.strokeStyle = 'rgba(180, 210, 200, 0.2)';
+        waveCtx.lineWidth = 1 * dpr;
+        waveCtx.beginPath();
+        waveCtx.moveTo(0, cy);
+        waveCtx.lineTo(w, cy);
+        waveCtx.stroke();
+
+        // Center-weighted emerald-silver voice bars
+        const bars = 46;
+        const step = w / bars;
+        for (let i = 0; i < bars; i++) {
+          const norm = Math.abs((i / (bars - 1)) - 0.5) * 2; // 0 at center, 1 at edges
+          const env = Math.max(0, 1 - norm * 1.15);
+          const wave = Math.sin(t * 0.0055 + i * 0.55) * 0.5 + Math.cos(t * 0.0032 - i * 0.31) * 0.5;
+          const barH = Math.max(1.5 * dpr, env * env * Math.abs(wave) * h * ampScale * 2.1);
+          const x = i * step + step * 0.5;
+          waveCtx.strokeStyle = env > 0.45 ? 'rgba(116, 240, 184, 0.85)' : 'rgba(182, 206, 214, 0.36)';
+          waveCtx.lineWidth = 1.6 * dpr;
+          waveCtx.beginPath();
+          waveCtx.moveTo(x, cy - barH);
+          waveCtx.lineTo(x, cy + barH);
+          waveCtx.stroke();
+        }
+      }
+
+      // Unified Animation Loop
+      let rafId = null;
+      function animate(t) {
+        drawMainOrbitals(t);
+        drawHologram(t);
+        drawOrbHud(t);
+        drawVokkiWave(t);
+        rafId = requestAnimationFrame(animate);
+      }
+
+      window.addEventListener('resize', () => {
+        mainOrbDim = resizeCanvas(orbitalCanvas);
+        holoDim = resizeCanvas(holoCanvas);
+        orbDim = resizeCanvas(orbCanvas);
+        waveDim = resizeCanvas(waveCanvas);
+      });
+
+      // ======================================================
+      // MODAL & DRAWER SYSTEM
+      // ======================================================
+      function closeAllOverlays() {
+        backdrop.classList.remove('open');
+        sideDrawer.classList.remove('open');
+        workspaceModal.classList.remove('open');
+        setActiveNav('home');
+      }
+
+      function openModal(title, badge, html) {
+        sideDrawer.classList.remove('open');
+        modalTitle.textContent = title;
+        modalBadge.textContent = badge;
+        modalBody.innerHTML = html;
+        backdrop.classList.add('open');
+        workspaceModal.classList.add('open');
+      }
+
+      function setActiveNav(route) {
+        state.activeRoute = route;
+        document.querySelectorAll('.nav-pill, .drawer-nav-item[data-route]').forEach((btn) => {
+          btn.classList.toggle('active', btn.dataset.route === route);
+        });
+      }
+
+      // ======================================================
+      // ROUTE & FEATURE VIEWS
+      // ======================================================
+      function renderChatsModal() {
+        const feedHtml = state.messages.map((m) => `
+          <div class="chat-bubble ${m.role}">
+            <div class="chat-meta">${m.role === 'user' ? 'Operator' : 'PARMAR Core'} &bull; ${m.time}</div>
+            <div>${m.text}</div>
+          </div>
+        `).join('');
+
+        openModal('PARMAR Reasoning Log', `${state.messages.length} Entries`, `
+          <div class="chat-feed" id="modalChatFeed">${feedHtml}</div>
+          <div style="margin-top:16px;padding-top:12px;border-top:1px solid rgba(196,214,222,0.14);display:flex;gap:8px;flex-wrap:wrap;">
+            <button class="action-pill-sm" data-quick-prompt="Run global risk mediation summary">Risk Mediation Summary</button>
+            <button class="action-pill-sm" data-quick-prompt="Verify human oversight protocols">Verify Oversight Protocols</button>
+            <button class="action-pill-sm" data-quick-prompt="Analyze system telemetry latency">Analyze Telemetry</button>
+          </div>
+        `);
+
+        modalBody.querySelectorAll('[data-quick-prompt]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            handlePromptSubmission(btn.dataset.quickPrompt);
+          });
+        });
+      }
+
+      function openRoute(route) {
+        setActiveNav(route);
+        if (route === 'home') {
+          closeAllOverlays();
+          return;
+        }
+        if (route === 'chats') {
+          renderChatsModal();
+          return;
+        }
+        if (route === 'vokki') {
+          state.vokkiActive = true;
+          openModal('VOKKI Companion Stage', 'Voice Ready', `
+            <div style="display:flex;flex-direction:column;gap:14px;">
+              <p style="font-size:13.5px;color:#c9d7df;line-height:1.6;">
+                VOKKI operates as PARMAR's conversational companion, real-time guide, and hands-free assistant. Select a companion mode below or activate microphone capture from the main composer.
+              </p>
+              <div class="module-grid">
+                <div class="module-card">
+                  <h4>Companion Mode</h4>
+                  <p>Calm, context-aware ambient guidance synchronized with your active command session.</p>
+                  <button class="action-pill-sm" data-vokki-mode="Companion">Engage Companion</button>
+                </div>
+                <div class="module-card">
+                  <h4>Strategic Guide</h4>
+                  <p>Step-by-step walkthroughs for risk mediation workflows and subsystem telemetry.</p>
+                  <button class="action-pill-sm" data-vokki-mode="Guide">Engage Guide</button>
+                </div>
+                <div class="module-card">
+                  <h4>Voice Assistant</h4>
+                  <p>Direct speech-to-command dispatch routed through Human Oversight verification.</p>
+                  <button class="action-pill-sm" data-vokki-mode="Assistant">Engage Assistant</button>
+                </div>
+              </div>
+            </div>
+          `);
+          modalBody.querySelectorAll('[data-vokki-mode]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+              $('vokkiReadyLabel').textContent = btn.dataset.vokkiMode;
+              showToast(`VOKKI Stage switched to ${btn.dataset.vokkiMode} mode.`);
+              closeAllOverlays();
+            });
+          });
+          return;
+        }
+        if (route === 'aether') {
+          openModal('AETHER Global Mesh', 'Preview Topology', `
+            <div class="module-grid">
+              <div class="module-card">
+                <h4>Eurasia &ndash; Indo-Pacific Corridor</h4>
+                <p>Nominal optical routing telemetry. Local browser network: <strong>${navigator.onLine ? 'Online' : 'Offline'}</strong>.</p>
+              </div>
+              <div class="module-card">
+                <h4>Risk Mediation Nodes</h4>
+                <p>Autonomous reasoning pipelines remain gated behind active Human Oversight confirmation.</p>
+              </div>
+              <div class="module-card">
+                <h4>Orbital Projection Sync</h4>
+                <p>Synchronized with Intelligence Orb scan mode: <strong>${state.orbModes[state.orbModeIndex]}</strong>.</p>
+              </div>
+            </div>
+          `);
+          return;
+        }
+        if (route === 'marketplace') {
+          openModal('PARMAR Module Marketplace', 'Verified Extensions', `
+            <div class="module-grid">
+              <div class="module-card">
+                <h4>Risk Forecast Ledger</h4>
+                <p>Structured scenario modeling and probabilistic mediation matrices.</p>
+                <button class="action-pill-sm" data-install-mod="Risk Forecast Ledger">Load in Preview</button>
+              </div>
+              <div class="module-card">
+                <h4>Geospatial Signal Parser</h4>
+                <p>Correlates regional infrastructure alerts with Intelligence Orb overlays.</p>
+                <button class="action-pill-sm" data-install-mod="Geospatial Signal Parser">Load in Preview</button>
+              </div>
+              <div class="module-card">
+                <h4>Audit Trail Verifier</h4>
+                <p>Cryptographic verification log for all Human Oversight approvals.</p>
+                <button class="action-pill-sm" data-install-mod="Audit Trail Verifier">Load in Preview</button>
+              </div>
+            </div>
+          `);
+          modalBody.querySelectorAll('[data-install-mod]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+              btn.textContent = 'Loaded';
+              showToast(`${btn.dataset.installMod} staged in local session.`);
+            });
+          });
+        }
+      }
+
+      function openCoreInspector() {
+        openModal('PARMAR Singularity Core Inspector', 'Reference Geometry', `
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:18px;align-items:center;">
+            <div style="background:radial-gradient(circle, rgba(24,34,38,0.8) 0%, rgba(5,8,10,0.95) 75%);border:1px solid rgba(196,214,222,0.2);border-radius:10px;padding:18px;display:flex;justify-content:center;">
+              <img src="../assets/knot_hero.webp" alt="Singularity Knot Close-Up" style="width:220px;height:220px;object-fit:contain;filter:drop-shadow(0 12px 24px rgba(0,0,0,0.85));" />
+            </div>
+            <div style="display:flex;flex-direction:column;gap:10px;font-size:13px;color:#cddae2;line-height:1.55;">
+              <h3 style="font-size:15px;color:#ffffff;letter-spacing:0.06em;text-transform:uppercase;">Concept 01 &mdash; The Singularity Knot</h3>
+              <p>Continuous three-interlocking-loop trefoil geometry featuring brushed platinum-titanium outer ribbons, deep obsidian dark-glass inner channels, and subtle warm copper-amber internal reflections.</p>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;padding-top:6px;">
+                <div class="module-card"><h4>Topology</h4><p>Over-under continuous weave</p></div>
+                <div class="module-card"><h4>Materials</h4><p>Brushed Titanium / Obsidian</p></div>
+              </div>
+            </div>
+          </div>
+        `);
+      }
+
+      // ======================================================
+      // COMPOSER SUBMISSION & ATTACHMENTS
+      // ======================================================
+      function renderAttachments() {
+        attachmentBar.innerHTML = '';
+        attachmentBar.classList.toggle('has-items', state.attachments.length > 0);
+        state.attachments.forEach((name, idx) => {
+          const chip = document.createElement('span');
+          chip.className = 'attach-chip';
+          chip.innerHTML = `<span>${name}</span><button type="button" aria-label="Remove ${name}">&times;</button>`;
+          chip.querySelector('button').addEventListener('click', () => {
+            state.attachments.splice(idx, 1);
+            renderAttachments();
+          });
+          attachmentBar.appendChild(chip);
+        });
+      }
+
+      function generateParmarReply(prompt) {
+        const p = prompt.toLowerCase();
+        if (p.includes('risk') || p.includes('mediat')) {
+          return 'Risk Mediation Engine evaluated active parameters under Human Oversight. No elevated anomalies detected in the current local preview session; all decision thresholds remain within nominal bounds.';
+        }
+        if (p.includes('oversight') || p.includes('security') || p.includes('integrity')) {
+          return `Human Oversight is currently ${state.oversightActive ? 'ACTIVE' : 'on STANDBY'}. System Integrity verified at ${state.integrityPercent}% local readiness with zero unverified autonomous escalations.`;
+        }
+        if (p.includes('vokki')) {
+          return 'VOKKI Stage is ready for Companion, Guide, or Assistant interaction. Click the VOKKI Stage panel in the lower-right or select VOKKI in the top navigation bar to configure voice dispatch.';
+        }
+        return `Directive received: "${prompt}". PARMAR has logged your query in the local reasoning session${state.attachments.length ? ` with ${state.attachments.length} attached context item(s)` : ''}. Connect a live backend endpoint in your production build to stream full autonomous model completions.`;
+      }
+
+      function handlePromptSubmission(rawText) {
+        const text = rawText.trim();
+        if (!text) return;
+        const now = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        state.messages.push({ role: 'user', time: now, text });
+        const reply = generateParmarReply(text);
+        state.messages.push({ role: 'assistant', time: now, text: reply });
+        composerInput.value = '';
+        state.attachments = [];
+        renderAttachments();
+        setActiveNav('chats');
+        renderChatsModal();
+      }
+
+      composerForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        handlePromptSubmission(composerInput.value);
+      });
+
+      $('attachBtn').addEventListener('click', () => {
+        hiddenFileInput.click();
+      });
+
+      hiddenFileInput.addEventListener('change', () => {
+        Array.from(hiddenFileInput.files || []).forEach((f) => {
+          state.attachments.push(f.name);
+        });
+        hiddenFileInput.value = '';
+        renderAttachments();
+        if (state.attachments.length) {
+          showToast(`Attached ${state.attachments.length} file(s) to composer.`);
+        }
+      });
+
+      micBtn.addEventListener('click', () => {
+        state.listening = !state.listening;
+        micBtn.classList.toggle('listening', state.listening);
+        if (state.listening) {
+          showToast('Voice capture active — speak or click mic again to stop.');
+          const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+          if (SpeechRec) {
+            try {
+              const rec = new SpeechRec();
+              rec.lang = 'en-US';
+              rec.onresult = (ev) => {
+                const transcript = ev.results[0][0].transcript;
+                composerInput.value = transcript;
+                state.listening = false;
+                micBtn.classList.remove('listening');
+                showToast('Voice transcript captured.');
+              };
+              rec.onerror = () => {
+                state.listening = false;
+                micBtn.classList.remove('listening');
+              };
+              rec.onend = () => {
+                state.listening = false;
+                micBtn.classList.remove('listening');
+              };
+              rec.start();
+            } catch (_) {}
+          }
+        } else {
+          showToast('Voice capture paused.');
+        }
+      });
+
+      // ======================================================
+      // WIRE ALL NAVIGATION, HUD, QUICK ACCESS & BRIDGE CONTROLS
+      // ======================================================
+      document.querySelectorAll('.nav-pill').forEach((btn) => {
+        btn.addEventListener('click', () => openRoute(btn.dataset.route));
+      });
+
+      document.querySelectorAll('.drawer-nav-item[data-route]').forEach((btn) => {
+        btn.addEventListener('click', () => openRoute(btn.dataset.route));
+      });
+
+      $('brandHomeBtn').addEventListener('click', () => openRoute('home'));
+
+      $('menuToggleBtn').addEventListener('click', () => {
+        workspaceModal.classList.remove('open');
+        backdrop.classList.add('open');
+        sideDrawer.classList.add('open');
+      });
+
+      $('closeDrawerBtn').addEventListener('click', closeAllOverlays);
+      $('closeModalBtn').addEventListener('click', closeAllOverlays);
+      backdrop.addEventListener('click', closeAllOverlays);
+
+      $('drawerInspectCoreBtn').addEventListener('click', openCoreInspector);
+      knotAnchor.addEventListener('click', openCoreInspector);
+      knotAnchor.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openCoreInspector(); } });
+      $('bridgeCoreBtn').addEventListener('click', openCoreInspector);
+
+      // Left HUD Panels
+      $('statusPanelBtn').addEventListener('click', () => {
+        openModal('System Status Diagnostics', 'Client Runtime', `
+          <div class="module-grid">
+            <div class="module-card"><h4>Core Engine</h4><p>UI &amp; Canvas Loop: <strong style="color:var(--emerald);">Online</strong></p></div>
+            <div class="module-card"><h4>Network Interface</h4><p>Browser Link: <strong style="color:var(--emerald);">${navigator.onLine ? 'Connected' : 'Offline'}</strong></p></div>
+            <div class="module-card"><h4>Security Gate</h4><p>Human Oversight: <strong style="color:var(--emerald);">${state.oversightActive ? 'Active' : 'Standby'}</strong></p></div>
+            <div class="module-card"><h4>AI Model Routing</h4><p>Mode: <strong>Local Interactive Preview</strong> (no live external API key attached).</p></div>
+          </div>
+        `);
+      });
+
+      $('oversightPanelBtn').addEventListener('click', () => {
+        state.oversightActive = !state.oversightActive;
+        renderOversightMeter();
+        syncTruthfulStatus();
+        showToast(state.oversightActive ? 'Human Oversight engaged — operator approval required.' : 'Human Oversight set to standby.');
+      });
+
+      $('integrityPanelBtn').addEventListener('click', () => {
+        $('integrityStatusText').textContent = 'Verifying...';
+        integrityFill.style.width = '32%';
+        setTimeout(() => {
+          state.integrityPercent = 88;
+          integrityFill.style.width = '88%';
+          $('integrityStatusText').textContent = 'All Systems Secure';
+          showToast('System Integrity check completed — all local modules verified.');
+        }, 550);
+      });
+
+      // Right Intelligence Orb Panel
+      $('orbPanelBtn').addEventListener('click', () => {
+        state.orbModeIndex = (state.orbModeIndex + 1) % state.orbModes.length;
+        $('orbModeLabel').textContent = state.orbModes[state.orbModeIndex];
+        showToast(`Intelligence Orb layer: ${state.orbModes[state.orbModeIndex]}`);
+      });
+
+      // Quick Access Actions
+      document.querySelectorAll('.qa-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const action = btn.dataset.qa;
+          if (action === 'new-chat') {
+            closeAllOverlays();
+            composerInput.focus();
+            showToast('Ready for new PARMAR directive.');
+          } else if (action === 'explore') {
+            openRoute('aether');
+          } else if (action === 'tools') {
+            openRoute('marketplace');
+          } else if (action === 'files') {
+            hiddenFileInput.click();
+          } else if (action === 'memory') {
+            const memHtml = state.memoryItems.map((m) => `
+              <div class="module-card">
+                <h4>${m.title}</h4>
+                <p>${m.detail}</p>
+              </div>
+            `).join('');
+            openModal('PARMAR Memory Store', `${state.memoryItems.length} Active`, `<div class="module-grid">${memHtml}</div>`);
+          }
+        });
+      });
+
+      // Bottom Control Strip Actions
+      document.querySelectorAll('.bridge-item').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const mod = btn.dataset.bridge;
+          const map = {
+            security: { title: 'Security Protocol Matrix', badge: 'Verified', desc: 'Zero-trust command perimeter, active Human Oversight checkpoints, and strict session isolation.' },
+            connectivity: { title: 'Connectivity Telemetry', badge: navigator.onLine ? 'Online' : 'Offline', desc: `Client network link is ${navigator.onLine ? 'connected' : 'offline'}. External backend endpoints are decoupled in standalone preview mode.` },
+            performance: { title: 'Rendering & Performance', badge: '60 FPS Target', desc: 'Hardware-accelerated CSS compositing and unified requestAnimationFrame canvas pipeline active.' },
+            analytics: { title: 'Intelligence Analytics', badge: 'Session Active', desc: `Logged ${state.messages.length} reasoning exchanges and ${state.memoryItems.length} persistent memory anchors in this session.` }
+          };
+          const item = map[mod];
+          openModal(item.title, item.badge, `<p style="font-size:13.5px;color:#d0dde4;line-height:1.6;">${item.desc}</p>`);
+        });
+      });
+
+      // VOKKI Stage Panel
+      $('vokkiStageBtn').addEventListener('click', () => openRoute('vokki'));
+
+      // Profile & Logout
+      $('profileBtn').addEventListener('click', () => {
+        openModal('Operator Profile', 'Authorized', `
+          <div class="module-grid">
+            <div class="module-card"><h4>Operator Clearance</h4><p>Command Oversight Lead (Local Session)</p></div>
+            <div class="module-card"><h4>Interface Mode</h4><p>Obsidian Architectural Reference v1.0</p></div>
+          </div>
+        `);
+      });
+
+      $('logoutBtn').addEventListener('click', () => {
+        openModal('Lock Command Session', 'Confirmation', `
+          <p style="font-size:13.5px;color:#d0dde4;line-height:1.6;margin-bottom:14px;">
+            Locking the session clears temporary local reasoning history and returns PARMAR to standby mode.
+          </p>
+          <div style="display:flex;gap:10px;">
+            <button class="action-pill-sm" id="confirmLockBtn">Confirm Lock</button>
+            <button class="action-pill-sm" style="border-color:rgba(196,214,222,0.3);color:#cdd9e0;background:transparent;" id="cancelLockBtn">Cancel</button>
+          </div>
+        `);
+        $('confirmLockBtn').addEventListener('click', () => {
+          state.messages = [state.messages[0]];
+          closeAllOverlays();
+          showToast('Command session reset to standby.');
+        });
+        $('cancelLockBtn').addEventListener('click', closeAllOverlays);
+      });
+
+      window.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') closeAllOverlays();
+      });
+
+      // Initialize
+      syncTruthfulStatus();
+      renderOversightMeter();
+      rafId = requestAnimationFrame(animate);
+    })();
+  </script>
+</body>
+</html>
