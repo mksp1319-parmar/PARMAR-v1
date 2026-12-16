@@ -118,7 +118,22 @@ jobs:
             echo "No generated RIVEN asset changes to commit."
           else
             git commit -m "chore(vokki): persist validated RIVEN assets"
-            git push origin "HEAD:${GITHUB_REF_NAME}"
+            # Other character workflows may publish independent assets at the same time.
+            # Rebase this generated-asset commit onto the latest branch; never force-push.
+            for attempt in 1 2 3; do
+              git fetch origin "${GITHUB_REF_NAME}"
+              if ! git rebase "origin/${GITHUB_REF_NAME}"; then
+                git rebase --abort
+                echo "Rebase conflict while publishing RIVEN assets; refusing to overwrite branch changes."
+                exit 1
+              fi
+              if git push origin "HEAD:${GITHUB_REF_NAME}"; then
+                exit 0
+              fi
+              echo "Push raced with another branch update (attempt ${attempt}); retrying."
+            done
+            echo "Could not publish RIVEN assets after three safe attempts."
+            exit 1
           fi
       - name: Upload RIVEN deliverables
         if: always()
