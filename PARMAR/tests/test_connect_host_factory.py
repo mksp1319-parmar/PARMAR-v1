@@ -1,6 +1,6 @@
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlencode
-from uuid import uuid4
+from uuid import UUID, uuid4
 import ssl
 
 from PARMAR.connect.discovery import OAuthDiscovery
@@ -35,7 +35,7 @@ def test_factory_wires_current_owner_session_and_approved_consent_into_authoriza
     owner_id = str(uuid4())
     now = datetime.now(timezone.utc)
     principal = AuthenticatedPrincipal(
-        AccountIdentity(owner_id),
+        AccountIdentity(UUID(owner_id)),
         AuthenticationContext(
             authenticated_at=now - timedelta(minutes=1),
             expires_at=now + timedelta(minutes=5),
