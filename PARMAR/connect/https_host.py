@@ -11,6 +11,7 @@ import socket
 import ssl
 import threading
 import time
+from dataclasses import dataclass
 from collections.abc import Callable
 
 from .external_http import ConnectExternalHTTPAdapter
@@ -22,7 +23,15 @@ from .host_boundary import (
     safe_connect_log_fields,
 )
 
-HostContextResolver = Callable[[ssl.SSLSocket], object]
+@dataclass(frozen=True)
+class HostAuthorizationContext:
+    """Bounded request plus the verified TLS connection for owner-session resolution."""
+
+    request: BoundedHTTPRequest
+    tls_socket: ssl.SSLSocket
+
+
+HostContextResolver = Callable[[HostAuthorizationContext], object]
 _HEADER_NAME = re.compile(r"^[!#$%&'*+.^_`|~0-9A-Za-z-]+$")
 _RESERVED_RESPONSE_HEADERS = {"connection", "content-length", "transfer-encoding"}
 
@@ -126,9 +135,12 @@ class ConnectHTTPSHost:
 
             host_context = None
             if request.method == "GET" and request.path == self._authorization_path:
-                # The resolver is host-owned and must resolve a current authenticated
-                # owner session. No request header or forwarded identity is passed.
-                host_context = self._owner_context_resolver(tls_socket)
+                # Only this browser authorization route receives the bounded request.
+                # The trusted resolver may validate the PARMAR session cookie; caller-
+                # supplied identity headers remain untrusted and must never be used.
+                host_context = self._owner_context_resolver(
+                    HostAuthorizationContext(request=request, tls_socket=tls_socket)
+                )
 
             response = self._adapter.handle(
                 request.method,
