@@ -151,7 +151,7 @@ class SQLiteAccessTokenResolver:
     ) -> None:
         if type(registry) is not SQLiteInvitationRegistry:
             raise TypeError("A trusted SQLite CONNECT registry is required.")
-        if type(clients) is not OAuthClientRegistry:
+        if not isinstance(clients, OAuthClientRegistry):
             raise TypeError("A static OAuth client registry is required.")
         for value, label in ((issuer, "issuer"), (resource, "resource")):
             if not self._valid_https_identifier(value):
