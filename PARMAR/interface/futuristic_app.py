@@ -282,10 +282,25 @@ def _validate_ui_origin_matches_listener(
         raise ValueError("PARMAR_UI_ORIGIN must match the configured listener host, scheme, and port.")
 
 
+def _validate_connect_https_activation(environ: dict[str, str] | None = None) -> None:
+    """Keep the separate CONNECT listener explicitly disabled until its owner bridge is reviewed."""
+    settings = os.environ if environ is None else environ
+    enabled = settings.get("PARMAR_CONNECT_HTTPS_ENABLED", "false").strip().casefold()
+    if enabled not in {"true", "false"}:
+        raise ValueError("PARMAR_CONNECT_HTTPS_ENABLED must be true or false.")
+    if enabled == "true":
+        raise ValueError(
+            "CONNECT HTTPS startup is disabled: a reviewed browser-owner authorization "
+            "handoff, static client policy, dedicated listener/TLS lifecycle, rate limiting, "
+            "and independent governance approval are required before activation."
+        )
+
+
 def _validate_startup_configuration(
     environ: dict[str, str] | None = None,
 ) -> tuple[str, int, ssl.SSLContext | None]:
     settings = os.environ if environ is None else environ
+    _validate_connect_https_activation(settings)
     host = settings.get("PARMAR_UI_HOST", "127.0.0.1").strip() or "127.0.0.1"
     port = UI_PORT
     environment = settings.get("PARMAR_ENVIRONMENT", "").strip().casefold()
