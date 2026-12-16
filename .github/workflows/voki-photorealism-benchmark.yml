@@ -69,7 +69,7 @@ jobs:
                 --input "dist/$id/$upper.glb" --outdir "dist/$id"
             else
               blender --background --python-exit-code 1 --python riven_pipeline/create_character_blend.py -- \
-                --input "dist/$id/$upper.glb" --outdir "dist/$id" --name "$upper"
+                --input "dist/$id/$upper.glb" --outdir "dist/$id" --name "$upper" --skip-viseme-previews
             fi
           done
       - name: Test facial diagnostic pixel-difference gate
