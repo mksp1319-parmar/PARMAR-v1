@@ -337,3 +337,40 @@ def test_resolver_rejects_unsafe_trusted_configuration(registry, issuer, resourc
         SQLiteAccessTokenResolver(
             registry=registry, clients=CLIENTS, issuer=issuer, resource=resource
         )
+
+
+def test_expired_access_token_is_rejected_by_http_tool_transport(registry):
+    access = issue_access_token(registry)["access_token"]
+    resolver = SQLiteAccessTokenResolver(
+        registry=registry,
+        clients=CLIENTS,
+        issuer=ISSUER,
+        resource=RESOURCE,
+        clock=lambda: NOW + timedelta(seconds=902),
+    )
+    transport = StreamableHTTPTransport(authorization_resolver=resolver)
+    response = transport.handle_post(
+        rpc_call(),
+        {**HEADERS, "Authorization": f"Bearer {access}"},
+    )
+    assert response.status == 401
+    assert b"valid CONNECT bearer credential" in response.body
+
+
+def test_wrong_resource_access_token_is_rejected_by_http_tool_transport(registry):
+    access = issue_access_token(registry)["access_token"]
+    resolver = SQLiteAccessTokenResolver(
+        registry=registry,
+        clients=CLIENTS,
+        issuer=ISSUER,
+        resource="https://attacker.example/mcp",
+        clock=lambda: NOW + timedelta(seconds=2),
+    )
+    transport = StreamableHTTPTransport(authorization_resolver=resolver)
+    response = transport.handle_post(
+        rpc_call(),
+        {**HEADERS, "Authorization": f"Bearer {access}"},
+    )
+    assert response.status == 401
+    assert b"valid CONNECT bearer credential" in response.body
+
