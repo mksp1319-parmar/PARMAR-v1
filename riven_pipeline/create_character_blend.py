@@ -7,6 +7,7 @@ from riven_pipeline.photorealism.viseme_meshes import (
     missing_visemes, reset_visemes,
 )
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+skip_viseme_previews = "--skip-viseme-previews" in argv
 def arg(k, default=None): return argv[argv.index(k)+1] if k in argv else default
 src, outdir = Path(arg("--input")), Path(arg("--outdir", "dist"))
 name = arg("--name", "Character").upper()
@@ -49,29 +50,37 @@ if missing:
     found={o.name:[k.name for k in o.data.shape_keys.key_blocks] for o in objects if o.data.shape_keys is not None}
     raise SystemExit(f"Missing canonical speech-viseme shape keys across all mesh objects: {missing}; found: {found}")
 viseme_mesh_report={name:[o.name for o in owners] for name,owners in viseme_owners.items()}
-viseme_dir=outdir/"visemes"
-viseme_dir.mkdir(parents=True,exist_ok=True)
-original_resolution=(scene.render.resolution_x,scene.render.resolution_y)
-original_ortho=cam_data.ortho_scale
-original_location=cam.location.copy()
-original_rotation=cam.rotation_euler.copy()
-face_focus=center+Vector((0,0,height*0.34))
-cam.location=face_focus+Vector((height*0.12,-height*2.4,height*0.07))
-cam.rotation_euler=(face_focus-cam.location).to_track_quat("-Z","Y").to_euler()
-cam_data.ortho_scale=height*0.30
-scene.render.resolution_x=640
-scene.render.resolution_y=640
-for viseme in viseme_names:
-    activate_viseme(objects, viseme, viseme_names)
-    scene.render.filepath=str(viseme_dir/f"{viseme}.png")
-    bpy.ops.render.render(write_still=True)
-reset_visemes(objects, viseme_names)
-scene.render.resolution_x,scene.render.resolution_y=original_resolution
-cam_data.ortho_scale=original_ortho
-cam.location=original_location
-cam.rotation_euler=original_rotation
+viseme_preview_count=0
+if not skip_viseme_previews:
+    viseme_dir=outdir/"visemes"
+    viseme_dir.mkdir(parents=True,exist_ok=True)
+    original_resolution=(scene.render.resolution_x,scene.render.resolution_y)
+    original_ortho=cam_data.ortho_scale
+    original_location=cam.location.copy()
+    original_rotation=cam.rotation_euler.copy()
+    face_focus=center+Vector((0,0,height*0.34))
+    cam.location=face_focus+Vector((height*0.12,-height*2.4,height*0.07))
+    cam.rotation_euler=(face_focus-cam.location).to_track_quat("-Z","Y").to_euler()
+    cam_data.ortho_scale=height*0.30
+    scene.render.resolution_x=640
+    scene.render.resolution_y=640
+    for viseme in viseme_names:
+        activate_viseme(objects, viseme, viseme_names)
+        scene.render.filepath=str(viseme_dir/f"{viseme}.png")
+        bpy.ops.render.render(write_still=True)
+    reset_visemes(objects, viseme_names)
+    scene.render.resolution_x,scene.render.resolution_y=original_resolution
+    cam_data.ortho_scale=original_ortho
+    cam.location=original_location
+    cam.rotation_euler=original_rotation
+    viseme_preview_count=len(list(viseme_dir.glob("*.png")))
+else:
+    # Keep the canonical shape-key presence gate, but leave visual deformation
+    # rendering to the dedicated facial-QA workflow stage.
+    reset_visemes(objects, viseme_names)
+    print(f"{name}: skipped per-viseme preview renders; structural viseme validation passed.")
 scene.render.filepath=str(outdir/f"{name}_preview_blender.png")
 bpy.ops.wm.save_as_mainfile(filepath=str(outdir/f"{name}.blend"))
-report={"character":name,"blend_file":str(outdir/f"{name}.blend"),"render_file":str(outdir/f"{name}_preview_blender.png"),"mesh_objects":len(objects),"armatures":len(armatures),"armature_bones":sum(len(o.data.bones) for o in armatures),"morph_meshes":sum(bool(getattr(o.data,"shape_keys",None)) for o in objects),"actions":len(bpy.data.actions),"speech_viseme_shape_count":len(viseme_names),"viseme_preview_count":len(list(viseme_dir.glob("*.png"))),"viseme_mesh_owners":viseme_mesh_report,"blender_version":bpy.app.version_string}
+report={"character":name,"blend_file":str(outdir/f"{name}.blend"),"render_file":str(outdir/f"{name}_preview_blender.png"),"mesh_objects":len(objects),"armatures":len(armatures),"armature_bones":sum(len(o.data.bones) for o in armatures),"morph_meshes":sum(bool(getattr(o.data,"shape_keys",None)) for o in objects),"actions":len(bpy.data.actions),"speech_viseme_shape_count":len(viseme_names),"viseme_preview_count":viseme_preview_count,"viseme_preview_skipped":skip_viseme_previews,"viseme_mesh_owners":viseme_mesh_report,"blender_version":bpy.app.version_string}
 (outdir/f"{name}_blender_report.json").write_text(json.dumps(report,indent=2)+"\n")
 print(json.dumps(report,indent=2))
