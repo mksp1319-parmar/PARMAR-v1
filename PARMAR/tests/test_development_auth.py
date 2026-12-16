@@ -274,6 +274,28 @@ def test_development_session_cannot_access_protected_http_routes(development_aut
             assert errors == [(401, expected_message)]
 
 
+def test_connect_https_activation_is_disabled_by_default():
+    assert futuristic_app._validate_connect_https_activation({}) is None
+    assert futuristic_app._validate_connect_https_activation(
+        {"PARMAR_CONNECT_HTTPS_ENABLED": "false"}
+    ) is None
+
+
+@pytest.mark.parametrize("value", ["yes", "1", "enabled", ""])
+def test_connect_https_activation_rejects_ambiguous_flags(value):
+    with pytest.raises(ValueError, match="must be true or false"):
+        futuristic_app._validate_connect_https_activation(
+            {"PARMAR_CONNECT_HTTPS_ENABLED": value}
+        )
+
+
+def test_connect_https_activation_fails_closed_until_owner_handoff_is_reviewed():
+    with pytest.raises(ValueError, match="reviewed browser-owner authorization"):
+        futuristic_app._validate_startup_configuration(
+            {"PARMAR_CONNECT_HTTPS_ENABLED": "true"}
+        )
+
+
 def test_development_auth_is_disabled_by_default(monkeypatch):
     monkeypatch.delenv("PARMAR_DEVELOPMENT_AUTH_ENABLED", raising=False)
     assert futuristic_app._validate_development_auth_configuration() is None
