@@ -60,7 +60,7 @@ def _resolver(tmp_path, principal, *, consents=()):
         OAuthClientRegistration(
             client_id=CLIENT_ID,
             redirect_uris=("https://client.example/callback",),
-            allowed_scopes=frozenset({"connect.tools.read", "connect.profile.read"}),
+            allowed_scopes=frozenset({"connect.tools.read"}),
         ),
     ))
     return PARMAROwnerSessionResolver(
