@@ -656,7 +656,7 @@ def test_cimd_oauth_code_issuance_rechecks_current_redirect_and_approved_scopes(
         client_name="Example MCP Client",
         requested_scopes={"connect.tools.read"},
     )
-    verifier = "parmar-cimd-verifier-12345678901234567890"
+    verifier = "parmar-cimd-verifier-123456789012345678901234"
     challenge = base64.urlsafe_b64encode(
         hashlib.sha256(verifier.encode("ascii")).digest()
     ).rstrip(b"=").decode("ascii")
@@ -754,7 +754,7 @@ def test_cimd_resolver_flows_through_token_exchange_refresh_and_mcp_auth(tmp_pat
         approved_scopes={"connect.tools.read"},
         now=now,
     )
-    verifier = "parmar-cimd-token-verifier-1234567890"
+    verifier = "parmar-cimd-token-verifier-12345678901234567890"
     challenge = base64.urlsafe_b64encode(
         hashlib.sha256(verifier.encode("ascii")).digest()
     ).rstrip(b"=").decode("ascii")
