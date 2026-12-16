@@ -12,7 +12,7 @@ import pytest
 
 from PARMAR.connect.discovery import OAuthDiscovery
 from PARMAR.connect.external_http import ConnectExternalHTTPAdapter
-from PARMAR.connect.https_host import ConnectHTTPSHost
+from PARMAR.connect.https_host import ConnectHTTPSHost, HostAuthorizationContext
 from PARMAR.connect.http import StreamableHTTPTransport
 from PARMAR.connect.oauth import OAuthClientRegistration, OAuthClientRegistry
 from PARMAR.connect.oauth_http import OAuthTokenHTTPHandler
@@ -49,7 +49,7 @@ def make_host(tmp_path, **overrides):
         "tls_context": ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER),
         "adapter": make_adapter(tmp_path),
         "authorization_path": "/oauth/authorize",
-        "owner_context_resolver": lambda _tls: object(),
+        "owner_context_resolver": lambda _context: object(),
     }
     values.update(overrides)
     return ConnectHTTPSHost(**values)
@@ -329,8 +329,15 @@ def test_real_tls_authorization_context_comes_from_host_resolver_not_headers(
     server_context.load_cert_chain(str(cert), str(key))
     resolved = []
 
-    def resolve(tls_socket):
-        resolved.append((isinstance(tls_socket, ssl.SSLSocket), tls_socket.version()))
+    def resolve(context):
+        assert isinstance(context, HostAuthorizationContext)
+        assert context.request.headers.get("cookie") == "__Host-parmar_session=browser-token"
+        assert context.request.headers.get("x-parmar-owner") == "attacker"
+        resolved.append((
+            isinstance(context.tls_socket, ssl.SSLSocket),
+            context.tls_socket.version(),
+            context.request.path,
+        ))
         return object()
 
     host = make_host(
@@ -343,13 +350,15 @@ def test_real_tls_authorization_context_comes_from_host_resolver_not_headers(
         b"GET /oauth/authorize?owner=attacker HTTP/1.1\r\n"
         b"Host: parmar.example\r\n"
         b"X-Forwarded-For: 203.0.113.99\r\n"
-        b"X-PARMAR-Owner: attacker\r\n\r\n",
+        b"X-PARMAR-Owner: attacker\r\n"
+        b"Cookie: __Host-parmar_session=browser-token\r\n\r\n",
         cert,
     )
     assert response.startswith(b"HTTP/1.1 503 Service Unavailable\r\n")
     assert len(resolved) == 1
     assert resolved[0][0] is True
     assert resolved[0][1] in {"TLSv1.2", "TLSv1.3"}
+    assert resolved[0][2] == "/oauth/authorize"
 
 
 
@@ -489,7 +498,7 @@ def test_repeated_authorization_resolver_failures_release_connection_accounting(
     server_context.load_cert_chain(str(cert), str(key))
     resolver_calls = []
 
-    def broken_resolver(_tls_socket):
+    def broken_resolver(_context):
         resolver_calls.append(True)
         raise RuntimeError("private resolver detail must not escape")
 
@@ -1407,7 +1416,7 @@ def test_https_host_composes_oauth_pkce_bearer_mcp_and_owner_revocation(
     )
     host = make_host(
         tmp_path, tls_context=server_context, adapter=adapter,
-        owner_context_resolver=lambda _tls: owner_context,
+        owner_context_resolver=lambda _context: owner_context,
     )
 
     def request(method, path, body=b"", headers=None):
