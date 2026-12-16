@@ -406,7 +406,9 @@ test('AETHER preferences default safely, validate values, and persist without re
     homepage: 'file:///etc/passwd',
     startupBehavior: 'launch-shell',
     defaultZoom: 9,
-    appearance: 'light',
+    appearance: 'neon',
+    searchEngine: 'unknown',
+    customSearchUrl: 'http://insecure.example/?q={query}',
   }), DEFAULT_PREFERENCES);
   assert.deepEqual(
     safePreferences(undefined, 1.35),
@@ -415,16 +417,23 @@ test('AETHER preferences default safely, validate values, and persist without re
   assert.throws(() => store.updatePreferences({ homepage: 'https://outside.example/' }), /invalid/);
   assert.throws(() => store.updatePreferences({ startupBehavior: 'execute' }), /invalid/);
   assert.throws(() => store.updatePreferences({ defaultZoom: 2.1 }), /invalid/);
-  assert.throws(() => store.updatePreferences({ appearance: 'light' }), /invalid/);
+  assert.throws(() => store.updatePreferences({ appearance: 'neon' }), /invalid/);
+  assert.throws(() => store.updatePreferences({ searchEngine: 'unknown' }), /invalid/);
+  assert.throws(() => store.updatePreferences({ searchEngine: 'custom' }), /invalid/);
+  assert.throws(() => store.updatePreferences({ customSearchUrl: 'http://insecure.example/?q={query}' }), /invalid/);
   assert.throws(() => store.updatePreferences({ secret: 'value' }), /unsupported/);
 
   store.updatePreferences({ startupBehavior: 'start-page' });
   store.updatePreferences({ defaultZoom: 1.4 });
+  store.updatePreferences({ appearance: 'light' });
+  store.updatePreferences({ searchEngine: 'startpage' });
   const reopened = new AetherStore(path.dirname(store.filePath));
   assert.deepEqual(reopened.preferencesSnapshot(), {
     ...DEFAULT_PREFERENCES,
     startupBehavior: 'start-page',
     defaultZoom: 1.4,
+    appearance: 'light',
+    searchEngine: 'startpage',
   });
   assert.deepEqual(reopened.snapshot().bookmarks, store.snapshot().bookmarks);
   assert.deepEqual(reopened.snapshot().history, store.snapshot().history);
@@ -624,4 +633,29 @@ test('failed bookmark-title persistence leaves the prior title intact', (context
     /could not be saved/,
   );
   assert.deepEqual(store.snapshot(), previousSnapshot);
+});
+
+test('AETHER session persists and restores tab groups safely', (context) => {
+  const store = createTemporaryStore(context);
+  const gid = '123e4567-e89b-12d3-a456-426614174000';
+  store.saveSession({
+    tabs: [
+      { url: 'https://aether.example/', pinned: false, groupId: gid },
+      { url: null, pinned: false },
+    ],
+    groups: [{ id: gid, title: 'Research', color: 'cyan', collapsed: true }],
+    activeIndex: 0,
+    zoomFactor: 1,
+    zoomFactors: [1, 1],
+  });
+  const reopened = new AetherStore(path.dirname(store.filePath));
+  assert.deepEqual(reopened.sessionSnapshot().groups, [
+    { id: gid, title: 'Research', color: 'cyan', collapsed: true },
+  ]);
+  assert.equal(reopened.sessionSnapshot().tabs[0].groupId, gid);
+  assert.throws(() => store.saveSession({
+    tabs: [{ url: null, pinned: false, groupId: 'missing-group' }],
+    groups: [],
+    activeIndex: 0,
+  }), /invalid/);
 });

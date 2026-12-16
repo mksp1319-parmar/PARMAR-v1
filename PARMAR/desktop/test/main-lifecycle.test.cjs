@@ -1993,7 +1993,7 @@ test('AETHER preferences validate, persist, and apply default zoom only to new t
     ['startupBehavior', 'open-remote-page'],
     ['defaultZoom', 2.01],
     ['homepage', 'https://unsafe.example/'],
-    ['appearance', 'light'],
+    ['appearance', 'neon'],
   ]) {
     const result = await handlers.get('aether:update-preference')(browserEvent, key, value);
     assert.equal(result.ok, false, `Invalid ${key} should be rejected.`);
@@ -2003,6 +2003,8 @@ test('AETHER preferences validate, persist, and apply default zoom only to new t
     startupBehavior: 'restore-session',
     defaultZoom: 1.4,
     appearance: 'dark',
+    searchEngine: 'duckduckgo',
+    customSearchUrl: '',
   });
 
   const updated = await handlers.get('aether:update-preference')(
@@ -2029,6 +2031,8 @@ test('AETHER preferences validate, persist, and apply default zoom only to new t
     startupBehavior: 'start-page',
     defaultZoom: 1.5,
     appearance: 'dark',
+    searchEngine: 'duckduckgo',
+    customSearchUrl: '',
   });
 
   const reset = await handlers.get('aether:reset-preferences')(browserEvent);
@@ -2038,6 +2042,8 @@ test('AETHER preferences validate, persist, and apply default zoom only to new t
     startupBehavior: 'restore-session',
     defaultZoom: 1,
     appearance: 'dark',
+    searchEngine: 'duckduckgo',
+    customSearchUrl: '',
   });
   assert.deepEqual(Array.from(getState().tabs, ({ zoomFactor }) => zoomFactor), [1.2, 1.3, 1.5]);
   assert.deepEqual(getState().stored.bookmarks, []);
@@ -2515,4 +2521,72 @@ test('new-tab menu startup avoids a duplicate tab and preserves concurrent reque
   assert.equal((await opening).ok, true);
   await new Promise(setImmediate);
   assert.equal(concurrentSupervisor.newTabCalls, 1);
+});
+
+test('AETHER tab groups, private tabs, split-screen, and VOKKI offline fallback enforce safety contracts', async (context) => {
+  const { cleanup, handlers, userDataPath } = await launchMainForTest();
+  context.after(cleanup);
+  const controlWindow = MockBrowserWindow.windows[0];
+  const controlEvent = {
+    sender: controlWindow.webContents,
+    senderFrame: { parent: null, url: 'http://127.0.0.1:8080/' },
+  };
+  assert.equal((await handlers.get('parmar-aether:open')(controlEvent)).ok, true);
+  const browserWindow = MockBrowserWindow.windows[1];
+  const browserEvent = {
+    sender: browserWindow.webContents,
+    senderFrame: {
+      parent: null,
+      url: pathToFileURL(path.join(__dirname, '..', 'browser.html')).href,
+    },
+  };
+  const getState = () => browserWindow.webContents.sent
+    .filter(({ channel }) => channel === 'aether:state')
+    .at(-1).payload;
+
+  const initialTabId = getState().activeTabId;
+  const createdGroup = await handlers.get('aether:create-tab-group')(browserEvent, {
+    title: 'Docs',
+    color: 'emerald',
+    tabId: initialTabId,
+  });
+  assert.equal(createdGroup.ok, true);
+  assert.equal(getState().tabGroups.length, 1);
+  assert.equal(getState().tabs[0].groupId, createdGroup.groupId);
+
+  const renamed = await handlers.get('aether:rename-tab-group')(browserEvent, createdGroup.groupId, 'Reading');
+  assert.equal(renamed.ok, true);
+  assert.equal(getState().tabGroups[0].title, 'Reading');
+
+  const toggled = await handlers.get('aether:toggle-tab-group')(browserEvent, createdGroup.groupId);
+  assert.equal(toggled.ok, true);
+  assert.equal(getState().tabGroups[0].collapsed, true);
+
+  const priv = await handlers.get('aether:create-private-tab')(browserEvent);
+  assert.equal(priv.ok, true);
+  const privTab = getState().tabs.find((t) => t.isPrivate);
+  assert.ok(privTab);
+  const persisted = JSON.parse(fs.readFileSync(path.join(userDataPath, 'aether-state.json'), 'utf8'));
+  assert.equal(persisted.session.tabs.length, 1);
+  assert.equal(persisted.session.groups[0].title, 'Reading');
+
+  const vokkiPriv = await handlers.get('aether:ask-vokki')(browserEvent, {
+    prompt: 'Summarize this page',
+    includePageContext: true,
+    tabId: privTab.id,
+  });
+  assert.equal(vokkiPriv.ok, false);
+  assert.equal(vokkiPriv.offline, true);
+
+  const splitOn = await handlers.get('aether:toggle-split-view')(browserEvent, null);
+  assert.equal(splitOn.ok, true);
+  assert.equal(getState().splitView.enabled, true);
+
+  const splitRatio = await handlers.get('aether:set-split-ratio')(browserEvent, 0.65);
+  assert.equal(splitRatio.ok, true);
+  assert.equal(getState().splitView.ratio, 0.65);
+
+  const splitOff = await handlers.get('aether:close-split-view')(browserEvent, 'left');
+  assert.equal(splitOff.ok, true);
+  assert.equal(getState().splitView.enabled, false);
 });

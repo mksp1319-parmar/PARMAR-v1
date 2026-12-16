@@ -5,6 +5,7 @@ const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { safeDownloadRecord } = require('./download-utils.cjs');
 const { ClosedTabHistory } = require('./closed-tabs.cjs');
+const { SUPPORTED_SEARCH_ENGINES, validateCustomSearchUrl } = require('./security.cjs');
 
 const STORE_VERSION = 1;
 const MAX_BOOKMARKS = 500;
@@ -15,11 +16,14 @@ const MAX_SESSION_TABS = 16;
 const DEFAULT_ZOOM_FACTOR = 1;
 const MIN_ZOOM_FACTOR = 0.5;
 const MAX_ZOOM_FACTOR = 2;
+const SUPPORTED_APPEARANCES = Object.freeze(['dark', 'light', 'system']);
 const DEFAULT_PREFERENCES = Object.freeze({
   homepage: 'aether-start',
   startupBehavior: 'restore-session',
   defaultZoom: DEFAULT_ZOOM_FACTOR,
   appearance: 'dark',
+  searchEngine: 'duckduckgo',
+  customSearchUrl: '',
 });
 
 function isValidZoomFactor(value) {
@@ -50,9 +54,15 @@ function safePreferences(value, legacyZoomFactor) {
       : (isValidZoomFactor(legacyZoomFactor)
         ? legacyZoomFactor
         : DEFAULT_PREFERENCES.defaultZoom),
-    appearance: value.appearance === 'dark'
+    appearance: SUPPORTED_APPEARANCES.includes(value.appearance)
       ? value.appearance
       : DEFAULT_PREFERENCES.appearance,
+    searchEngine: SUPPORTED_SEARCH_ENGINES.includes(value.searchEngine)
+      ? value.searchEngine
+      : DEFAULT_PREFERENCES.searchEngine,
+    customSearchUrl: typeof value.customSearchUrl === 'string' && validateCustomSearchUrl(value.customSearchUrl).ok
+      ? value.customSearchUrl.trim()
+      : DEFAULT_PREFERENCES.customSearchUrl,
   };
 }
 
@@ -76,14 +86,40 @@ function safeWebRecord(record) {
   };
 }
 
+const TAB_GROUP_COLORS = Object.freeze(['gold', 'cyan', 'emerald', 'rose', 'slate']);
+
+function safeTabGroups(groups) {
+  if (groups === undefined) return undefined;
+  if (!Array.isArray(groups) || groups.length > MAX_SESSION_TABS) return null;
+  const seen = new Set();
+  const normalized = [];
+  for (const group of groups) {
+    if (!group || typeof group !== 'object' || Array.isArray(group)) return null;
+    if (typeof group.id !== 'string' || !group.id.trim() || group.id.length > 64 || seen.has(group.id)) return null;
+    seen.add(group.id);
+    const title = typeof group.title === 'string' ? group.title.trim().slice(0, 60) : '';
+    const color = TAB_GROUP_COLORS.includes(group.color) ? group.color : 'gold';
+    normalized.push({
+      id: group.id,
+      title: title || 'Group',
+      color,
+      collapsed: Boolean(group.collapsed),
+    });
+  }
+  return normalized;
+}
+
 function safeSession(session) {
   if (!session || typeof session !== 'object' || Array.isArray(session)) return null;
   const keys = Object.keys(session).sort();
   if (
     !keys.includes('activeIndex')
     || !keys.includes('tabs')
-    || keys.some((key) => !['activeIndex', 'tabs', 'zoomFactor', 'zoomFactors'].includes(key))
+    || keys.some((key) => !['activeIndex', 'tabs', 'zoomFactor', 'zoomFactors', 'groups'].includes(key))
   ) return null;
+  const groups = safeTabGroups(session.groups);
+  if (groups === null) return null;
+  const groupIds = new Set((groups || []).map((g) => g.id));
   if (!Array.isArray(session.tabs) || session.tabs.length > MAX_SESSION_TABS) return null;
   if (!Number.isSafeInteger(session.activeIndex)) return null;
   if (session.tabs.length === 0) {
@@ -101,16 +137,20 @@ function safeSession(session) {
     if (!tab || typeof tab !== 'object' || Array.isArray(tab)) return undefined;
     const keys = Object.keys(tab);
     if (
-      keys.length !== 2
-      || !keys.includes('url')
+      !keys.includes('url')
       || !keys.includes('pinned')
+      || keys.some((key) => !['url', 'pinned', 'groupId'].includes(key))
       || typeof tab.pinned !== 'boolean'
     ) return undefined;
-    if (tab.url === null) return { url: null, pinned: tab.pinned };
+    const groupId = typeof tab.groupId === 'string' && groupIds.has(tab.groupId) ? tab.groupId : null;
+    if (tab.groupId !== undefined && tab.groupId !== null && !groupId) return undefined;
+    if (tab.url === null) {
+      return groupId ? { url: null, pinned: tab.pinned, groupId } : { url: null, pinned: tab.pinned };
+    }
     if (typeof tab.url !== 'string') return undefined;
     const record = safeWebRecord({ url: tab.url });
     if (!record) return undefined;
-    return { url: record.url, pinned: tab.pinned };
+    return groupId ? { url: record.url, pinned: tab.pinned, groupId } : { url: record.url, pinned: tab.pinned };
   });
   if (tabs.some((url) => url === undefined)) return null;
   let sawUnpinnedTab = false;
@@ -128,7 +168,9 @@ function safeSession(session) {
       ? session.zoomFactors.map((factor) => isValidZoomFactor(factor) ? factor : zoomFactor)
       : null;
   if (!zoomFactors) return null;
-  return { tabs, activeIndex: session.activeIndex, zoomFactor, zoomFactors };
+  const result = { tabs, activeIndex: session.activeIndex, zoomFactor, zoomFactors };
+  if (groups !== undefined) result.groups = groups;
+  return result;
 }
 
 class AetherStore {
@@ -240,12 +282,16 @@ class AetherStore {
   }
 
   sessionSnapshot() {
-    return {
+    const snap = {
       tabs: [...this.data.session.tabs],
       activeIndex: this.data.session.activeIndex,
       zoomFactor: this.data.session.zoomFactor,
       zoomFactors: [...this.data.session.zoomFactors],
     };
+    if (Array.isArray(this.data.session.groups)) {
+      snap.groups = this.data.session.groups.map((g) => ({ ...g }));
+    }
+    return snap;
   }
 
   preferencesSnapshot() {
@@ -265,9 +311,15 @@ class AetherStore {
       next.homepage !== 'aether-start'
       || !['restore-session', 'start-page'].includes(next.startupBehavior)
       || !isValidZoomFactor(next.defaultZoom)
-      || next.appearance !== 'dark'
+      || !SUPPORTED_APPEARANCES.includes(next.appearance)
+      || !SUPPORTED_SEARCH_ENGINES.includes(next.searchEngine)
+      || (next.customSearchUrl !== '' && !validateCustomSearchUrl(next.customSearchUrl).ok)
+      || (next.searchEngine === 'custom' && !validateCustomSearchUrl(next.customSearchUrl).ok)
     ) {
       throw new TypeError('One or more AETHER preferences are invalid.');
+    }
+    if (typeof next.customSearchUrl === 'string') {
+      next.customSearchUrl = next.customSearchUrl.trim();
     }
     this.save({ ...this.data, preferences: next });
     return this.preferencesSnapshot();
@@ -320,6 +372,7 @@ class AetherStore {
       && safe.zoomFactor === this.data.session.zoomFactor
       && JSON.stringify(safe.zoomFactors) === JSON.stringify(this.data.session.zoomFactors)
       && JSON.stringify(safe.tabs) === JSON.stringify(this.data.session.tabs)
+      && JSON.stringify(safe.groups || []) === JSON.stringify(this.data.session.groups || [])
     ) {
       return this.sessionSnapshot();
     }

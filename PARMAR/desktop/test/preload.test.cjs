@@ -47,7 +47,7 @@ test('browser preload exposes only the fixed, validated AETHER interface', async
   const { api, calls } = loadPreload('browser-preload.cjs');
   assert.deepEqual(Object.keys(api).sort(), [
     'activateTab', 'addBookmark', 'back', 'clearHistory', 'closeTab',
-    'createTab', 'forward', 'getBookmarks', 'getHistory', 'getStatus',
+    'askVokki', 'assignTabGroup', 'closeSplitView', 'createPrivateTab', 'createTab', 'createTabGroup', 'duplicateTab', 'extractReaderContent', 'forward', 'getBookmarks', 'getHistory', 'getStatus', 'renameTabGroup', 'reorderTabGroups', 'setSplitRatio', 'setSplitTab', 'toggleSplitView', 'toggleTabGroup',
     'home', 'layout', 'navigate', 'onNavigationError', 'onState', 'reload',
     'reopenClosedTab',
     'cancelDownload', 'onFocusAddress', 'removeBookmark', 'removeHistory',
@@ -98,6 +98,8 @@ test('browser preload exposes only the fixed, validated AETHER interface', async
   await api.updatePreference('defaultZoom', 1.3);
   await api.updatePreference('appearance', 'dark');
   await api.updatePreference('homepage', 'aether-start');
+  await api.updatePreference('appearance', 'light');
+  await api.updatePreference('searchEngine', 'startpage');
   await api.resetPreferences();
   await api.clearDownloadHistory();
   await api.createProfile('Work');
@@ -116,6 +118,8 @@ test('browser preload exposes only the fixed, validated AETHER interface', async
     { channel: 'aether:update-preference', args: ['defaultZoom', 1.3] },
     { channel: 'aether:update-preference', args: ['appearance', 'dark'] },
     { channel: 'aether:update-preference', args: ['homepage', 'aether-start'] },
+    { channel: 'aether:update-preference', args: ['appearance', 'light'] },
+    { channel: 'aether:update-preference', args: ['searchEngine', 'startpage'] },
     { channel: 'aether:reset-preferences', args: [] },
     { channel: 'aether:clear-download-history', args: [] },
     { channel: 'aether:create-profile', args: ['Work'] },
@@ -123,11 +127,11 @@ test('browser preload exposes only the fixed, validated AETHER interface', async
   ]);
 
   await api.addBookmark('../../stale');
-  assert.equal(calls.length, 18);
+  assert.equal(calls.length, 20);
   await api.updateBookmark('javascript:alert(1)', 'Title');
   await api.updateBookmark('https://example.com/', '');
   await api.updateBookmark('https://user:pass@example.com/', 'Title');
-  assert.equal(calls.length, 18);
+  assert.equal(calls.length, 20);
   await api.updateBookmark('https://example.com/', 'Title', 'file:///etc/passwd');
   await api.addBookmark(tabId);
   await api.updateBookmark('https://example.com/', 'Renamed page');
@@ -135,7 +139,7 @@ test('browser preload exposes only the fixed, validated AETHER interface', async
   await api.removeHistory('https://example.com/');
   await api.removeBookmark('javascript:alert(1)');
   await api.removeHistory('file:///tmp/unsafe');
-  assert.equal(calls.length, 22);
+  assert.equal(calls.length, 24);
   assert.deepEqual(calls.at(-1), {
     channel: 'aether:remove-history',
     args: ['https://example.com/'],
