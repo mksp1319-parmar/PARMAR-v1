@@ -199,6 +199,33 @@ def test_only_token_digests_are_persisted(registry, endpoint):
     assert refresh_row["token_digest"] == hashlib.sha256(refresh.encode()).hexdigest()
 
 
+
+def test_token_resolver_rejects_persisted_scope_outside_client_allowlist(
+    registry, endpoint,
+):
+    issued = endpoint.handle(
+        code_form(issue_code(registry)), now=NOW + timedelta(seconds=1)
+    )
+    assert issued.status_code == 200
+    access = issued.body["access_token"]
+
+    # The token resolver must not trust scope data merely because it is
+    # present in the persisted grant: it must remain within the registered
+    # client's independently configured allowlist.
+    with registry._connect() as db:
+        db.execute(
+            "UPDATE connect_oauth_families SET scopes_json=?",
+            (json.dumps(["profile.read"]),),
+        )
+
+    resolver = SQLiteAccessTokenResolver(
+        registry=registry, clients=CLIENTS, issuer=ISSUER, resource=RESOURCE,
+        clock=lambda: NOW + timedelta(seconds=2),
+    )
+    assert resolver.resolve(access) is None
+
+
+
 def test_code_replay_does_not_issue_second_token_pair(endpoint, registry):
     code = issue_code(registry)
     first = endpoint.handle(code_form(code), now=NOW + timedelta(seconds=1))
