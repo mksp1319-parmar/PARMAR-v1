@@ -154,6 +154,49 @@ def test_code_replay_does_not_issue_second_token_pair(endpoint, registry):
     assert second.body["error"] == "invalid_grant"
 
 
+def test_authorization_code_failed_binding_and_pkce_attempts_do_not_consume_code(endpoint, registry):
+    code = issue_code(registry)
+
+    wrong_redirect = endpoint.handle({
+        **code_form(code), "redirect_uri": "https://attacker.example/callback",
+    }, now=NOW + timedelta(seconds=1))
+    assert wrong_redirect.status_code == 400
+    assert wrong_redirect.body["error"] == "invalid_grant"
+
+    wrong_verifier = endpoint.handle({
+        **code_form(code), "code_verifier": VERIFIER + "x",
+    }, now=NOW + timedelta(seconds=2))
+    assert wrong_verifier.status_code == 400
+    assert wrong_verifier.body["error"] == "invalid_grant"
+
+    with registry._connect() as db:
+        assert db.execute(
+            "SELECT status FROM connect_oauth_codes"
+        ).fetchone()["status"] == "issued"
+
+    valid = endpoint.handle(code_form(code), now=NOW + timedelta(seconds=3))
+    assert valid.status_code == 200
+    with registry._connect() as db:
+        assert db.execute(
+            "SELECT status FROM connect_oauth_codes"
+        ).fetchone()["status"] == "consumed"
+
+
+def test_authorization_code_expiry_is_enforced_at_exact_boundary(endpoint, registry):
+    code = issue_code(registry)
+    expired = endpoint.handle(code_form(code), now=NOW + timedelta(seconds=120))
+    assert expired.status_code == 400
+    assert expired.body["error"] == "invalid_grant"
+    with registry._connect() as db:
+        assert db.execute(
+            "SELECT status FROM connect_oauth_codes"
+        ).fetchone()["status"] == "expired"
+
+    replay = endpoint.handle(code_form(code), now=NOW + timedelta(seconds=121))
+    assert replay.status_code == 400
+    assert replay.body["error"] == "invalid_grant"
+
+
 def test_refresh_token_rotation_invalidates_previous_token(registry, endpoint):
     response = endpoint.handle(code_form(issue_code(registry)), now=NOW + timedelta(seconds=1))
     old_access = response.body["access_token"]
