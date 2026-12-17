@@ -2955,3 +2955,76 @@ def test_connect_141_decision_replay_rejects_altered_retained_evidence(tmp_path)
             trusted_initial_key_id="connect-141-anchor",
             anchor_keys={"connect-141-anchor": anchor_key}, recovery_authority_keys={},
             checkpoint_keys={"connect-141-checkpoint": checkpoint_key}, package_key=package_key)
+
+def test_concurrent_authorization_code_exchange_and_consent_revocation_leave_no_live_tokens(
+    registry, endpoint,
+):
+    code = issue_code(registry)
+    with registry._connect() as db:
+        request_id = db.execute(
+            "SELECT request_id FROM connect_oauth_codes"
+        ).fetchone()["request_id"]
+
+    gate = Barrier(2)
+
+    def exchange():
+        gate.wait(timeout=5)
+        return endpoint.handle(code_form(code), now=NOW + timedelta(seconds=1))
+
+    def revoke():
+        gate.wait(timeout=5)
+        return registry.revoke_consent(
+            owner_id="owner-1", request_id=request_id,
+            reason_code="owner_withdrawn", now=NOW + timedelta(seconds=1),
+        )
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        exchange_future = pool.submit(exchange)
+        revoke_future = pool.submit(revoke)
+        response = exchange_future.result(timeout=15)
+        assert revoke_future.result(timeout=15) is True
+
+    # SQLite BEGIN IMMEDIATE serializes the two writers. Either revocation wins
+    # and exchange fails, or exchange wins and revocation revokes its new tokens.
+    assert response.status_code in {200, 400}
+    if response.status_code == 400:
+        assert response.body["error"] == "invalid_grant"
+    else:
+        assert registry.resolve_access_token(
+            access_token=response.body["access_token"],
+            issuer=ISSUER, resource=RESOURCE, now=NOW + timedelta(seconds=2),
+        ) is None
+        with pytest.raises(AuthorizationCodeError, match="revoked"):
+            registry.rotate_refresh_token(
+                refresh_token=response.body["refresh_token"],
+                client_id=CLIENT.client_id, issuer=ISSUER, resource=RESOURCE,
+                now=NOW + timedelta(seconds=2),
+            )
+
+    with registry._connect() as db:
+        assert db.execute(
+            "SELECT status FROM connect_oauth_codes"
+        ).fetchone()["status"] in {"revoked", "consumed"}
+        assert db.execute(
+            "SELECT COUNT(*) FROM connect_consent_revocations WHERE request_id=?",
+            (request_id,),
+        ).fetchone()[0] == 1
+        assert db.execute(
+            """SELECT COUNT(*) FROM connect_oauth_families
+            WHERE request_id=? AND status='active'""",
+            (request_id,),
+        ).fetchone()[0] == 0
+        assert db.execute(
+            """SELECT COUNT(*) FROM connect_oauth_access_tokens
+            WHERE status='active' AND family_id IN (
+                SELECT family_id FROM connect_oauth_families WHERE request_id=?
+            )""",
+            (request_id,),
+        ).fetchone()[0] == 0
+        assert db.execute(
+            """SELECT COUNT(*) FROM connect_oauth_refresh_tokens
+            WHERE status='active' AND family_id IN (
+                SELECT family_id FROM connect_oauth_families WHERE request_id=?
+            )""",
+            (request_id,),
+        ).fetchone()[0] == 0
