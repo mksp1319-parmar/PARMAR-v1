@@ -3,6 +3,8 @@ from urllib.parse import urlencode
 from uuid import UUID, uuid4
 import ssl
 
+import pytest
+
 from PARMAR.connect.client_auth import MTLSClientRegistry, MutualTLSClientIdentityResolver, VerifiedClientIdentity
 from PARMAR.connect.discovery import OAuthDiscovery
 from PARMAR.connect.host_factory import create_parmar_connect_https_host
