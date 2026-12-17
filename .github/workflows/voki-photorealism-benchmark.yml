@@ -120,7 +120,6 @@ jobs:
               echo "Published all 13 verified character GLBs."
               exit 0
             fi
-            git reset --soft HEAD~1
           done
           echo "Could not publish after three safe push attempts."
           exit 1
