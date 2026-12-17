@@ -41,7 +41,8 @@ def _valid_client_id(value: object) -> bool:
     return False
 
 
-def _valid_resource_identifier(value: object) -> bool:
+def _valid_https_identifier(value: object) -> bool:
+    """Validate an absolute HTTPS identifier without userinfo or query data."""
     if (not isinstance(value, str) or not value or len(value) > 2048
         or any(ord(char) <= 32 or ord(char) == 127 for char in value)):
         return False
@@ -55,6 +56,10 @@ def _valid_resource_identifier(value: object) -> bool:
         and parsed.username is None and parsed.password is None
         and not parsed.query and not parsed.fragment
     )
+
+
+def _valid_resource_identifier(value: object) -> bool:
+    return _valid_https_identifier(value)
 
 
 class OAuthAuthorizationError(ValueError):
