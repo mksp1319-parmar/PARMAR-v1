@@ -3202,3 +3202,39 @@ def test_mcp_bearer_route_rejects_token_immediately_after_consent_revocation(
     assert after.status == 401
     assert after.headers["WWW-Authenticate"].startswith("Bearer ")
     assert b"owner-1" not in after.body
+
+def test_mcp_bearer_route_fails_closed_when_token_storage_is_unavailable(
+    registry, endpoint, monkeypatch,
+):
+    issued = endpoint.handle(
+        code_form(issue_code(registry)), now=NOW + timedelta(seconds=1)
+    )
+    assert issued.status_code == 200
+    access = issued.body["access_token"]
+    resolver = SQLiteAccessTokenResolver(
+        registry=registry, clients=CLIENTS, issuer=ISSUER, resource=RESOURCE,
+        clock=lambda: NOW + timedelta(seconds=2),
+    )
+
+    def unavailable(**_kwargs):
+        raise sqlite3.OperationalError("simulated token database outage")
+
+    monkeypatch.setattr(registry, "resolve_access_token", unavailable)
+    transport = StreamableHTTPTransport(authorization_resolver=resolver)
+    body = json.dumps({
+        "jsonrpc": "2.0", "id": 7, "method": "tools/call",
+        "params": {"name": "parmar.get_status", "arguments": {}},
+    }).encode("utf-8")
+    response = transport.handle_post(body, {
+        "Content-Type": "application/json",
+        "Accept": "application/json, text/event-stream",
+        "MCP-Protocol-Version": MCP_PROTOCOL_VERSION,
+        "Authorization": f"Bearer {access}",
+    })
+
+    assert response.status == 503
+    assert b"simulated token database outage" not in response.body
+    assert b"owner-1" not in response.body
+    assert json.loads(response.body) == {
+        "error": "CONNECT authorization is unavailable."
+    }
