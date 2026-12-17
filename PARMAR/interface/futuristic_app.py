@@ -207,13 +207,14 @@ def create_application_connect_https_host(
         registry=registry,
         clients=clients,
         authorization_endpoint=discovery.authorization_endpoint,
-        resource=    token_resolver = SQLiteAccessTokenResolver(
+        resource=discovery.resource,
+    )
+    token_resolver = SQLiteAccessTokenResolver(
         registry=registry,
         clients=clients,
         issuer=discovery.issuer,
         resource=discovery.resource,
-    )r):
-            return None
+    )
 
     return create_parmar_connect_https_host(
         tls_context=tls_context,
