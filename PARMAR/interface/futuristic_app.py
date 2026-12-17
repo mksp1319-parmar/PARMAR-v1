@@ -1887,7 +1887,7 @@ class PARMARRequestHandler(BaseHTTPRequestHandler):
         if not _require_csrf(self, parsed):
             return
 
-        if parsed.path == "/api/connect/invitations" or parsed.path.startswith("/api/connect/requests/") or parsed.path.startswith("/api/connect/invitations/"):
+        if parsed.path == "/api/connect/invitations" or parsed.path.startswith("/api/connect/requests/") or parsed.path.startswith("/api/connect/invitations/") or parsed.path.startswith("/api/connect/consents/"):
             if not _has_trusted_account_context(self.request_context):
                 self.send_error(401, "A trusted authenticated account session is required")
                 return
