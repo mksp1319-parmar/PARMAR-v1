@@ -19,6 +19,13 @@ from uuid import UUID
 
 from PARMAR.chat.context import MAX_RECENT_MESSAGES, ChatContext
 from PARMAR.connect.sqlite_invitations import SQLiteInvitationRegistry
+from PARMAR.connect.discovery import OAuthDiscovery
+from PARMAR.connect.host_factory import create_parmar_connect_https_host
+from PARMAR.connect.http import StreamableHTTPTransport
+from PARMAR.connect.mcp import AuthorizationContext, PARMARMCPServer
+from PARMAR.connect.oauth import OAuthClientRegistry
+from PARMAR.connect.oauth_http import OAuthAuthorizationHTTPHandler, OAuthTokenHTTPHandler
+from PARMAR.connect.tokens import OAuthTokenEndpoint
 from PARMAR.connect.web_routes import handle_connect_get, handle_connect_post
 from PARMAR.chat.orchestration import SINGLE_PROVIDER, VERIFIED_MULTI_MODEL
 from PARMAR.chat.service import ChatService
@@ -165,6 +172,82 @@ def _connect_invitation_registry() -> SQLiteInvitationRegistry:
                     raise ValueError("PARMAR_CONNECT_DB_PATH must not be empty.")
                 _CONNECT_REGISTRY = SQLiteInvitationRegistry(path)
     return _CONNECT_REGISTRY
+
+
+def create_application_connect_https_host(
+    *,
+    tls_context: ssl.SSLContext,
+    issuer: str,
+    resource: str,
+    clients: OAuthClientRegistry,
+    client_identity_resolver: object | None = None,
+    logger: Callable[[dict[str, object]], None] | None = None,
+):
+    """Build an opt-in CONNECT host using this application's session and consent stores.
+
+    This is an explicit composition boundary only. It does not bind a listener,
+    open sockets, start threads, or alter application startup. The caller must
+    separately satisfy TLS, network, operational, and governance requirements.
+    """
+    session_manager = SESSION_MANAGER
+    if not isinstance(session_manager, SessionManager):
+        raise RuntimeError("A configured PARMAR server-side session manager is required.")
+    if type(clients) is not OAuthClientRegistry:
+        raise TypeError("A static OAuth client registry is required.")
+
+    registry = _connect_invitation_registry()
+    discovery = OAuthDiscovery(issuer=issuer, resource=resource, clients=clients)
+    token_endpoint = OAuthTokenEndpoint(
+        registry=registry,
+        clients=clients,
+        issuer=discovery.issuer,
+        resource=discovery.resource,
+    )
+    authorization_handler = OAuthAuthorizationHTTPHandler(
+        registry=registry,
+        clients=clients,
+        authorization_endpoint=discovery.authorization_endpoint,
+        resource=discovery.resource,
+    )
+
+    def resolve_mcp_bearer(token: str) -> AuthorizationContext | None:
+        resolved = registry.resolve_access_token(
+            access_token=token,
+            issuer=discovery.issuer,
+            resource=discovery.resource,
+        )
+        if resolved is None:
+            return None
+        try:
+            return AuthorizationContext(
+                subject=resolved["client_id"],
+                scopes=resolved["scopes"],
+                owner_id=resolved["owner_id"],
+                client_id=resolved["client_id"],
+                issuer=resolved["issuer"],
+                resource=resolved["resource"],
+                expires_at=resolved["expires_at"],
+            )
+        except (KeyError, TypeError, ValueError):
+            return None
+
+    return create_parmar_connect_https_host(
+        tls_context=tls_context,
+        discovery=discovery,
+        token_handler=OAuthTokenHTTPHandler(endpoint=token_endpoint),
+        mcp_transport=StreamableHTTPTransport(
+            server=PARMARMCPServer(),
+            authorization_resolver=resolve_mcp_bearer,
+        ),
+        authorization_handler=authorization_handler,
+        session_manager=session_manager,
+        registry=registry,
+        clients=clients,
+        client_identity_resolver=client_identity_resolver,
+        logger=logger,
+    )
+
+
 IDENTITY_REPOSITORY = SQLiteIdentityRepository.from_environment()
 if SESSION_MANAGER is not None:
     SESSION_MANAGER.set_account_status_lookup(IDENTITY_REPOSITORY.is_account_active)
