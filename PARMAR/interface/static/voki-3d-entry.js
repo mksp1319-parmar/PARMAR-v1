@@ -7,6 +7,16 @@ const CHARACTER_ASSETS = Object.freeze({
   RIVEN: '/static/assets/voki/riven/RIVEN.glb',
   NYRA: '/static/assets/voki/nyra/NYRA.glb',
   ALTHEA: '/static/assets/voki/althea/ALTHEA.glb',
+  JAVIAN: '/static/assets/voki/javian/JAVIAN.glb',
+  NIKUSH: '/static/assets/voki/nikush/NIKUSH.glb',
+  AVIKA: '/static/assets/voki/avika/AVIKA.glb',
+  SPARK: '/static/assets/voki/spark/SPARK.glb',
+  ARVIAN: '/static/assets/voki/arvian/ARVIAN.glb',
+  ELARA: '/static/assets/voki/elara/ELARA.glb',
+  PRAM: '/static/assets/voki/pram/PRAM.glb',
+  SIENA: '/static/assets/voki/siena/SIENA.glb',
+  NEXRA: '/static/assets/voki/nexra/NEXRA.glb',
+  KIARA: '/static/assets/voki/kiara/KIARA.glb',
 });
 
 class VOKKI3DRuntime {
