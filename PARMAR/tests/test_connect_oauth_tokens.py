@@ -226,6 +226,35 @@ def test_token_resolver_rejects_persisted_scope_outside_client_allowlist(
 
 
 
+
+@pytest.mark.parametrize("stored_scopes", [
+    None,
+    7,
+    "connect.tools.read",
+    ["connect.tools.read", "connect.tools.read"],
+    [""],
+    [{}],
+])
+def test_token_resolver_rejects_malformed_persisted_scope_records(
+    registry, endpoint, stored_scopes,
+):
+    issued = endpoint.handle(
+        code_form(issue_code(registry)), now=NOW + timedelta(seconds=1)
+    )
+    assert issued.status_code == 200
+    with registry._connect() as db:
+        db.execute(
+            "UPDATE connect_oauth_families SET scopes_json=?",
+            (json.dumps(stored_scopes),),
+        )
+    resolver = SQLiteAccessTokenResolver(
+        registry=registry, clients=CLIENTS, issuer=ISSUER, resource=RESOURCE,
+        clock=lambda: NOW + timedelta(seconds=2),
+    )
+    assert resolver.resolve(issued.body["access_token"]) is None
+
+
+
 def test_code_replay_does_not_issue_second_token_pair(endpoint, registry):
     code = issue_code(registry)
     first = endpoint.handle(code_form(code), now=NOW + timedelta(seconds=1))
