@@ -9,6 +9,8 @@ on:
       - "PARMAR/interface/visual-tests/**"
       - "PARMAR/interface/static/assets/parmar-emblem.png"
   push:
+    branches:
+      - main
     paths:
       - ".github/workflows/aether-linux-runtime.yml"
       - ".github/scripts/**"
