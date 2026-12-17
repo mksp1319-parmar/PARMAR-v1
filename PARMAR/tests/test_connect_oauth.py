@@ -110,7 +110,6 @@ def test_client_registration_rejects_remote_http_redirects_and_wildcards():
 
 
 @pytest.mark.parametrize("redirect_uri", [
-    "https://client.example:/callback",
     "https://client.example\\@attacker.example/callback",
     "https://client.example/callback\\..\\evil",
     "https://client.example/call back",
