@@ -1569,7 +1569,7 @@ class PARMARRequestHandler(BaseHTTPRequestHandler):
         if parsed.path == "/api" or parsed.path.startswith("/api/"):
             if _reject_client_identity(self, parsed) or not _resolve_request_context(self):
                 return
-        if parsed.path == "/api/connect/requests":
+        if parsed.path in {"/api/connect/requests", "/api/connect/consents", "/api/connect/consent-revocations"}:
             if not _has_trusted_account_context(self.request_context):
                 self.send_error(401, "A trusted authenticated account session is required")
                 return
