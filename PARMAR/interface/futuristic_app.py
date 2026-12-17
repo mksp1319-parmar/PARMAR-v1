@@ -22,7 +22,7 @@ from PARMAR.connect.sqlite_invitations import SQLiteInvitationRegistry
 from PARMAR.connect.discovery import OAuthDiscovery
 from PARMAR.connect.host_factory import create_parmar_connect_https_host
 from PARMAR.connect.http import StreamableHTTPTransport
-from PARMAR.connect.mcp import AuthorizationContext as MCPAuthorizationContext, PARMARMCPServer
+from PARMAR.connect.mcp import PARMARMCPServer
 from PARMAR.connect.oauth import OAuthClientRegistry
 from PARMAR.connect.oauth_http import OAuthAuthorizationHTTPHandler, OAuthTokenHTTPHandler
 from PARMAR.connect.tokens import OAuthTokenEndpoint, SQLiteAccessTokenResolver
