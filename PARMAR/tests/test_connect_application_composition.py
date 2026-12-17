@@ -143,6 +143,12 @@ def test_application_composition_uses_live_app_session_and_connect_consent_store
     assert token_response is not None
     assert token_response.status == 200
     access_token = json.loads(token_response.body)["access_token"]
+    token_record = registry.resolve_access_token(
+        access_token=access_token, issuer=ISSUER, resource=RESOURCE
+    )
+    assert token_record is not None, "issued OAuth access token did not resolve in app registry"
+    resolved_context = host._adapter._mcp_transport._authorization_resolver(access_token)
+    assert resolved_context is not None, "application MCP bearer resolver rejected issued token"
 
     rpc_body = json.dumps({
         "jsonrpc": "2.0",
