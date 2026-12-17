@@ -100,14 +100,35 @@ def main():
         if not scene.world: scene.world=bpy.data.worlds.new(name+"_FacialQA_World")
         scene.world.color=(.055,.055,.065); scene.frame_set(1); bpy.context.view_layer.update()
         neutral=args.outdir/(name+"_neutral.png"); _set_neutral(morphs); bpy.context.view_layer.update()
+        print(f"[{name}] rendering neutral reference", flush=True)
         neutral_pixels=_render(bpy,scene,neutral); rows=[]
-        for control in requested:
+        report_path=args.outdir/(name+"_facial_morph_diagnostics.json")
+        def write_partial(status="IN_PROGRESS",error=None):
+            partial={"character":name,"source_glb":str(args.input),"source_glb_modified":False,
+                     "expected_expression_count":len(EXPRESSIONS),"expected_viseme_count":len(VISEMES),
+                     "rendered_expression_count":sum(r["kind"]=="expression" for r in rows),
+                     "rendered_viseme_count":sum(r["kind"]=="viseme" for r in rows),
+                     "neutral_reference":neutral.name,"controls":rows,
+                     "pending_controls":[key for key in requested if key not in {r["control"] for r in rows}],
+                     "failed_controls":[r["control"] for r in rows if r["status"]!="PASS"],
+                     "status":status,"production_approval":"NOT_GRANTED","error":error,
+                     "note":"Pixel difference proves visible render change only; human anatomy and expression review remains required."}
+            report_path.write_text(json.dumps(partial,indent=2)+"\n",encoding="utf-8")
+        write_partial()
+        for index,control in enumerate(requested,1):
+            print(f"[{name}] facial QA {index}/{len(requested)}: {control} START", flush=True)
             _set_neutral(morphs)
             for block,_keys in morphs[control]: block.value=1.0
             bpy.context.view_layer.update(); bpy.context.evaluated_depsgraph_get().update()
             path=args.outdir/(name+"_"+control+".png"); pixels=_render(bpy,scene,path)
             metrics=pixel_difference(neutral_pixels,pixels,args.threshold)
             rows.append({"control":control,"kind":"expression" if control in EXPRESSIONS else "viseme","file":path.name,"weight":1.0,**metrics,"status":"PASS" if metrics["changed_channel_ratio"]>0 else "FAIL_NO_VISIBLE_CHANGE"})
+            write_partial()
+            print(f"[{name}] facial QA {index}/{len(requested)}: {control} {rows[-1]['status']}", flush=True)
+    except Exception as exc:
+        if "write_partial" in locals():
+            write_partial("ERROR",str(exc))
+        raise
     finally:
         _set_neutral(morphs)
         for anim,action,tracks in saved:
@@ -115,8 +136,8 @@ def main():
             for track,muted in tracks: track.mute=muted
     failed=[row["control"] for row in rows if row["status"]!="PASS"]
     report={"character":name,"source_glb":str(args.input),"source_glb_modified":False,"rendered_expression_count":len(EXPRESSIONS),"rendered_viseme_count":len(VISEMES),"neutral_reference":neutral.name,"controls":rows,"failed_controls":failed,"status":"PASS" if not failed else "FAIL","production_approval":"NOT_GRANTED","note":"Pixel difference proves visible render change only; human anatomy and expression review remains required."}
-    (args.outdir/(name+"_facial_morph_diagnostics.json")).write_text(json.dumps(report,indent=2)+"\n",encoding="utf-8")
-    print(json.dumps(report,indent=2))
+    report_path.write_text(json.dumps(report,indent=2)+"\n",encoding="utf-8")
+    print(json.dumps(report,indent=2), flush=True)
     if failed: raise SystemExit(2)
 
 if __name__=="__main__": main()
