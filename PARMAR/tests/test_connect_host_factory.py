@@ -196,13 +196,18 @@ def test_factory_wires_mtls_redemption_only_with_required_client_certificate_ver
             token_handler=token_handler,
             mcp_transport=StreamableHTTPTransport(),
             authorization_handler=authorization_handler,
-            session_manager=object(),
+            session_manager=sessions,
             registry=registry,
             clients=clients,
             client_identity_resolver=resolver,
         )
 
     tls_context.verify_mode = ssl.CERT_REQUIRED
+    sessions = type(
+        "TrustedSessions",
+        (),
+        {"resolve_identity": lambda _self, _token: None},
+    )()
     host = create_parmar_connect_https_host(
         tls_context=tls_context,
         discovery=discovery,
