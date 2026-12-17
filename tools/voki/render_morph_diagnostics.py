@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Render review-only, one-at-a-time GLB facial morph diagnostics in Blender."""
 from __future__ import annotations
-import argparse, json, math, re, sys
+import argparse, json, math, re, sys, time
 from array import array
 from pathlib import Path
 
@@ -63,6 +63,7 @@ def main():
     import bpy
     from mathutils import Vector
     args=_args()
+    character_started=time.monotonic()
     if not args.input.is_file(): raise SystemExit(f"Input GLB not found: {args.input}")
     args.outdir.mkdir(parents=True,exist_ok=True); name=re.sub(r"[^A-Za-z0-9_.-]+","_",args.name.upper())
     bpy.ops.object.select_all(action="SELECT"); bpy.ops.object.delete(use_global=False)
@@ -108,7 +109,7 @@ def main():
                      "expected_expression_count":len(EXPRESSIONS),"expected_viseme_count":len(VISEMES),
                      "rendered_expression_count":sum(r["kind"]=="expression" for r in rows),
                      "rendered_viseme_count":sum(r["kind"]=="viseme" for r in rows),
-                     "neutral_reference":neutral.name,"controls":rows,
+                     "neutral_reference":neutral.name,"elapsed_seconds":round(time.monotonic()-character_started,3),"controls":rows,
                      "pending_controls":[key for key in requested if key not in {r["control"] for r in rows}],
                      "failed_controls":[r["control"] for r in rows if r["status"]!="PASS"],
                      "status":status,"production_approval":"NOT_GRANTED","error":error,
@@ -116,13 +117,14 @@ def main():
             report_path.write_text(json.dumps(partial,indent=2)+"\n",encoding="utf-8")
         write_partial()
         for index,control in enumerate(requested,1):
+            control_started=time.monotonic()
             print(f"[{name}] facial QA {index}/{len(requested)}: {control} START", flush=True)
             _set_neutral(morphs)
             for block,_keys in morphs[control]: block.value=1.0
             bpy.context.view_layer.update(); bpy.context.evaluated_depsgraph_get().update()
             path=args.outdir/(name+"_"+control+".png"); pixels=_render(bpy,scene,path)
             metrics=pixel_difference(neutral_pixels,pixels,args.threshold)
-            rows.append({"control":control,"kind":"expression" if control in EXPRESSIONS else "viseme","file":path.name,"weight":1.0,**metrics,"status":"PASS" if metrics["changed_channel_ratio"]>0 else "FAIL_NO_VISIBLE_CHANGE"})
+            rows.append({"control":control,"kind":"expression" if control in EXPRESSIONS else "viseme","file":path.name,"weight":1.0,"elapsed_seconds":round(time.monotonic()-control_started,3),**metrics,"status":"PASS" if metrics["changed_channel_ratio"]>0 else "FAIL_NO_VISIBLE_CHANGE"})
             write_partial()
             print(f"[{name}] facial QA {index}/{len(requested)}: {control} {rows[-1]['status']}", flush=True)
     except Exception as exc:
@@ -135,7 +137,7 @@ def main():
             anim.action=action
             for track,muted in tracks: track.mute=muted
     failed=[row["control"] for row in rows if row["status"]!="PASS"]
-    report={"character":name,"source_glb":str(args.input),"source_glb_modified":False,"rendered_expression_count":len(EXPRESSIONS),"rendered_viseme_count":len(VISEMES),"neutral_reference":neutral.name,"controls":rows,"failed_controls":failed,"status":"PASS" if not failed else "FAIL","production_approval":"NOT_GRANTED","note":"Pixel difference proves visible render change only; human anatomy and expression review remains required."}
+    report={"character":name,"source_glb":str(args.input),"source_glb_modified":False,"elapsed_seconds":round(time.monotonic()-character_started,3),"rendered_expression_count":len(EXPRESSIONS),"rendered_viseme_count":len(VISEMES),"neutral_reference":neutral.name,"controls":rows,"failed_controls":failed,"status":"PASS" if not failed else "FAIL","production_approval":"NOT_GRANTED","note":"Pixel difference proves visible render change only; human anatomy and expression review remains required."}
     report_path.write_text(json.dumps(report,indent=2)+"\n",encoding="utf-8")
     print(json.dumps(report,indent=2), flush=True)
     if failed: raise SystemExit(2)
