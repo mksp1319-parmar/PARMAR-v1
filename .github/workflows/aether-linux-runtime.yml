@@ -173,8 +173,9 @@ jobs:
         env:
           AETHER_EVIDENCE_DIR: ${{ steps.outputs.outputs.evidence_dir }}
         run: |
-          bash .github/scripts/aether-namespace-preflight.sh \
-            "$AETHER_EVIDENCE_DIR/network-namespace-check.log"
+          /usr/bin/unshare --user --map-current-user --fork -- \
+            bash .github/scripts/aether-namespace-preflight.sh \
+              "$AETHER_EVIDENCE_DIR/network-namespace-check.log"
 
       - name: Verify Electron GUI runtime prerequisites
         shell: bash
