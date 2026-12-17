@@ -491,3 +491,59 @@ def test_application_get_dispatcher_mounts_all_owner_read_endpoints(monkeypatch,
     futuristic_app.PARMARRequestHandler.do_GET(request)
 
     assert calls == [(path, trusted_context, registry)]
+
+
+def test_application_post_dispatcher_mounts_owner_consent_revocation(monkeypatch):
+    from PARMAR.interface import futuristic_app
+
+    path = "/api/connect/consents/123e4567-e89b-42d3-a456-426614174000/revoke"
+    payload = {"reason_code": "owner_revoked"}
+    body = json.dumps(payload).encode("utf-8")
+    registry = object()
+    trusted_context = object()
+    calls = []
+
+    monkeypatch.setattr(
+        futuristic_app, "_reject_client_identity",
+        lambda *_args: False,
+    )
+    monkeypatch.setattr(
+        futuristic_app, "_unsafe_request_origin_is_valid",
+        lambda _request: True,
+    )
+
+    def resolve_context(request):
+        request.request_context = trusted_context
+        return True
+
+    monkeypatch.setattr(futuristic_app, "_resolve_request_context", resolve_context)
+    monkeypatch.setattr(futuristic_app, "_require_csrf", lambda *_args: True)
+    monkeypatch.setattr(
+        futuristic_app, "_has_trusted_account_context",
+        lambda context: context is trusted_context,
+    )
+    monkeypatch.setattr(
+        futuristic_app, "_connect_invitation_registry",
+        lambda: registry,
+    )
+
+    def dispatch(request, *, path, payload, context, registry, public_base_url):
+        calls.append((path, payload, context, registry))
+        return True
+
+    monkeypatch.setattr(futuristic_app, "handle_connect_post", dispatch)
+    request = SimpleNamespace(
+        path=path,
+        headers={
+            "Content-Length": str(len(body)),
+            "Content-Type": "application/json",
+        },
+        rfile=io.BytesIO(body),
+        send_error=lambda status, message: pytest.fail(
+            f"Unexpected application rejection: {status} {message}"
+        ),
+    )
+
+    futuristic_app.PARMARRequestHandler.do_POST(request)
+
+    assert calls == [(path, payload, trusted_context, registry)]
