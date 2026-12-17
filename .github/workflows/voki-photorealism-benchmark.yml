@@ -13,7 +13,7 @@ on:
       - 'riven_pipeline/create_character_blend.py'
       - '.github/workflows/voki-photorealism-benchmark.yml'
 permissions:
-  contents: read
+  contents: write
 jobs:
   benchmark:
     runs-on: ubuntu-24.04
@@ -90,6 +90,40 @@ jobs:
               --outdir "dist/$id/facial-qa" \
               --name "$upper"
           done
+      - name: Publish all 13 verified character GLBs to PARMAR
+        if: success()
+        env:
+          TARGET_BRANCH: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          ids=(riven nyra althea javian nikush avika spark arvian elara pram siena nexra kiara)
+          for attempt in 1 2 3; do
+            git fetch origin "$TARGET_BRANCH"
+            git rebase "origin/$TARGET_BRANCH"
+            for id in "${ids[@]}"; do
+              upper="$(tr '[:lower:]' '[:upper:]' <<< "$id")"
+              source="dist/$id/$upper.glb"
+              target="PARMAR/interface/static/assets/voki/$id/$upper.glb"
+              test -s "$source"
+              mkdir -p "$(dirname "$target")"
+              install -m 0644 "$source" "$target"
+              git add "$target"
+            done
+            if git diff --cached --quiet; then
+              echo "All 13 verified GLBs already match the repository."
+              exit 0
+            fi
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -m "feat(vokki): publish 13 verified full-body character assets"
+            if git push origin "HEAD:$TARGET_BRANCH"; then
+              echo "Published all 13 verified character GLBs."
+              exit 0
+            fi
+            git reset --soft HEAD~1
+          done
+          echo "Could not publish after three safe push attempts."
+          exit 1
       - name: Upload benchmark candidates and previews
         if: always()
         uses: actions/upload-artifact@v4
