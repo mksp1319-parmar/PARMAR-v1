@@ -142,6 +142,10 @@ def test_initialize_requires_object_client_info(server):
     ("issuer", "https://parmar.example?tenant=other"),
     ("resource", "https://parmar.example/mcp#fragment"),
     ("resource", "https://parmar.example:99999/mcp"),
+    ("issuer", "https://parmar.example?"),
+    ("issuer", "https://parmar.example#"),
+    ("resource", "https://parmar.example/mcp:"),
+    ("resource", "https://parmar.example./mcp"),
 ])
 def test_authorization_context_rejects_noncanonical_https_identifiers(field, value):
     kwargs = {
