@@ -6,6 +6,7 @@ on:
       - ".github/workflows/aether-linux-runtime.yml"
       - ".github/scripts/**"
       - "PARMAR/desktop/**"
+      - "PARMAR/interface/visual-tests/**"
       - "PARMAR/interface/static/assets/parmar-emblem.png"
   push:
     paths:
@@ -19,6 +20,27 @@ permissions:
   contents: read
 
 jobs:
+  desktop-unit-tests:
+    name: AETHER desktop unit tests (Node 24)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: PARMAR/desktop/package-lock.json
+
+      - name: Install pinned desktop dependencies
+        working-directory: PARMAR/desktop
+        run: npm ci
+
+      - name: Run the complete AETHER desktop unit suite
+        working-directory: PARMAR/desktop
+        run: npm test
+
   linux-electron-runtime:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
