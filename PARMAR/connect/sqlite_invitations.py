@@ -24,6 +24,7 @@ from .oauth import (
     OAuthAuthorizationRequest,
     OAuthClientRegistry,
     validate_authorization_request,
+    _valid_https_identifier,
     _valid_resource_identifier,
     verify_pkce_s256,
 )
@@ -766,8 +767,7 @@ class SQLiteInvitationRegistry(InvitationRegistry):
         now: datetime | None = None,
     ) -> dict[str, object]:
         current = self._now(now)
-        if (not isinstance(issuer, str) or not issuer.startswith("https://")
-            or not isinstance(resource, str) or not resource.startswith("https://")):
+        if not _valid_https_identifier(issuer) or not _valid_https_identifier(resource):
             raise AuthorizationCodeError("OAuth issuer and resource must be canonical HTTPS identifiers.")
         if (isinstance(access_ttl_seconds, bool) or not isinstance(access_ttl_seconds, int)
             or not 60 <= access_ttl_seconds <= 3600
@@ -847,8 +847,8 @@ class SQLiteInvitationRegistry(InvitationRegistry):
         current = self._now(now)
         digest = self._secret_digest(refresh_token)
         if (not isinstance(client_id, str) or not client_id
-            or not isinstance(issuer, str) or not issuer.startswith("https://")
-            or not isinstance(resource, str) or not resource.startswith("https://")
+            or not _valid_https_identifier(issuer)
+            or not _valid_https_identifier(resource)
             or isinstance(access_ttl_seconds, bool) or not isinstance(access_ttl_seconds, int)
             or not 60 <= access_ttl_seconds <= 3600):
             raise AuthorizationCodeError("Refresh-token request is invalid.")
