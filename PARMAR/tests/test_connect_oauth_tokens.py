@@ -870,6 +870,32 @@ def test_access_token_expiry_is_enforced(registry, endpoint):
     ) is None
 
 
+
+@pytest.mark.parametrize(
+    ("check_time", "expected_authenticated"),
+    [
+        (NOW + timedelta(seconds=901) - timedelta(microseconds=1), True),
+        (NOW + timedelta(seconds=901), False),
+    ],
+)
+def test_access_token_expiry_boundary_is_exclusive(
+    registry, endpoint, check_time, expected_authenticated,
+):
+    issued = endpoint.handle(
+        code_form(issue_code(registry)), now=NOW + timedelta(seconds=1)
+    )
+    assert issued.status_code == 200
+
+    resolver = SQLiteAccessTokenResolver(
+        registry=registry, clients=CLIENTS, issuer=ISSUER, resource=RESOURCE,
+        clock=lambda: check_time,
+    )
+    authorization = resolver(issued.body["access_token"])
+    assert (authorization is not None) is expected_authenticated
+    if authorization is not None:
+        assert authorization.expires_at == NOW + timedelta(seconds=901)
+
+
 def test_refresh_token_expiry_is_enforced(endpoint):
     response = endpoint.handle(code_form(issue_code(endpoint._registry)), now=NOW + timedelta(seconds=1))
     assert response.status_code == 200
