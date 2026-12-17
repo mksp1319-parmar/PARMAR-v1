@@ -249,7 +249,7 @@ jobs:
             libgbm.so.1 libglib-2.0.so.0 libgtk-3.so.0 libnspr4.so libnss3.so \
             libpango-1.0.so.0 libpangocairo-1.0.so.0 libX11-xcb.so.1 \
             libXcomposite.so.1 libXdamage.so.1 libXfixes.so.3 libxkbcommon.so.0 \
-            libXrandr.so.2 libXrender.so.1 libXshmfence.so.1 libXss.so.1 libXtst.so.6; do
+            libXrandr.so.2 libXrender.so.1 libxshmfence.so.1 libXss.so.1 libXtst.so.6; do
             if ! grep -Fq "$library (" <<< "$runtime_library_cache"; then
               echo "Required Electron runtime library is not registered: $library"
               exit 1
