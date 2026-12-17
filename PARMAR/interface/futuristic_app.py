@@ -25,7 +25,7 @@ from PARMAR.connect.http import StreamableHTTPTransport
 from PARMAR.connect.mcp import AuthorizationContext as MCPAuthorizationContext, PARMARMCPServer
 from PARMAR.connect.oauth import OAuthClientRegistry
 from PARMAR.connect.oauth_http import OAuthAuthorizationHTTPHandler, OAuthTokenHTTPHandler
-from PARMAR.connect.tokens import OAuthTokenEndpoint
+from PARMAR.connect.tokens import OAuthTokenEndpoint, SQLiteAccessTokenResolver
 from PARMAR.connect.web_routes import handle_connect_get, handle_connect_post
 from PARMAR.chat.orchestration import SINGLE_PROVIDER, VERIFIED_MULTI_MODEL
 from PARMAR.chat.service import ChatService
@@ -207,28 +207,12 @@ def create_application_connect_https_host(
         registry=registry,
         clients=clients,
         authorization_endpoint=discovery.authorization_endpoint,
+        resource=    token_resolver = SQLiteAccessTokenResolver(
+        registry=registry,
+        clients=clients,
+        issuer=discovery.issuer,
         resource=discovery.resource,
-    )
-
-    def resolve_mcp_bearer(token: str) -> MCPAuthorizationContext | None:
-        resolved = registry.resolve_access_token(
-            access_token=token,
-            issuer=discovery.issuer,
-            resource=discovery.resource,
-        )
-        if resolved is None:
-            return None
-        try:
-            return MCPAuthorizationContext(
-                subject=resolved["client_id"],
-                scopes=resolved["scopes"],
-                owner_id=resolved["owner_id"],
-                client_id=resolved["client_id"],
-                issuer=resolved["issuer"],
-                resource=resolved["resource"],
-                expires_at=resolved["expires_at"],
-            )
-        except (KeyError, TypeError, ValueError):
+    )r):
             return None
 
     return create_parmar_connect_https_host(
@@ -237,7 +221,7 @@ def create_application_connect_https_host(
         token_handler=OAuthTokenHTTPHandler(endpoint=token_endpoint),
         mcp_transport=StreamableHTTPTransport(
             server=PARMARMCPServer(),
-            authorization_resolver=resolve_mcp_bearer,
+            authorization_resolver=token_resolver,
         ),
         authorization_handler=authorization_handler,
         session_manager=session_manager,
