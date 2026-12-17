@@ -3028,3 +3028,77 @@ def test_concurrent_authorization_code_exchange_and_consent_revocation_leave_no_
             )""",
             (request_id,),
         ).fetchone()[0] == 0
+
+def test_concurrent_refresh_rotation_and_consent_revocation_leave_no_live_tokens(
+    registry, endpoint,
+):
+    initial = endpoint.handle(code_form(issue_code(registry)), now=NOW + timedelta(seconds=1))
+    assert initial.status_code == 200
+    old_refresh = initial.body["refresh_token"]
+    with registry._connect() as db:
+        family = db.execute(
+            "SELECT family_id, request_id FROM connect_oauth_families"
+        ).fetchone()
+    request_id, family_id = family["request_id"], family["family_id"]
+    gate = Barrier(2)
+
+    def rotate():
+        gate.wait(timeout=5)
+        return endpoint.handle({
+            "grant_type": "refresh_token",
+            "client_id": CLIENT.client_id,
+            "refresh_token": old_refresh,
+            "resource": RESOURCE,
+        }, now=NOW + timedelta(seconds=2))
+
+    def revoke():
+        gate.wait(timeout=5)
+        return registry.revoke_consent(
+            owner_id="owner-1", request_id=request_id,
+            reason_code="owner_withdrawn", now=NOW + timedelta(seconds=2),
+        )
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        rotate_future = pool.submit(rotate)
+        revoke_future = pool.submit(revoke)
+        response = rotate_future.result(timeout=15)
+        assert revoke_future.result(timeout=15) is True
+
+    # If rotation commits first, the subsequent revocation must revoke both
+    # the old and newly issued credentials. If revocation wins, rotation fails.
+    assert response.status_code in {200, 400}
+    if response.status_code == 400:
+        assert response.body["error"] == "invalid_grant"
+    else:
+        assert registry.resolve_access_token(
+            access_token=response.body["access_token"],
+            issuer=ISSUER, resource=RESOURCE, now=NOW + timedelta(seconds=3),
+        ) is None
+        with pytest.raises(AuthorizationCodeError, match="revoked"):
+            registry.rotate_refresh_token(
+                refresh_token=response.body["refresh_token"],
+                client_id=CLIENT.client_id, issuer=ISSUER, resource=RESOURCE,
+                now=NOW + timedelta(seconds=3),
+            )
+
+    with registry._connect() as db:
+        assert db.execute(
+            "SELECT status FROM connect_oauth_families WHERE family_id=?",
+            (family_id,),
+        ).fetchone()["status"] == "revoked"
+        assert {
+            row["status"] for row in db.execute(
+                "SELECT status FROM connect_oauth_access_tokens WHERE family_id=?",
+                (family_id,),
+            ).fetchall()
+        } == {"revoked"}
+        assert {
+            row["status"] for row in db.execute(
+                "SELECT status FROM connect_oauth_refresh_tokens WHERE family_id=?",
+                (family_id,),
+            ).fetchall()
+        } == {"revoked"}
+        assert db.execute(
+            "SELECT COUNT(*) FROM connect_oauth_refresh_tokens WHERE family_id=? AND status='active'",
+            (family_id,),
+        ).fetchone()[0] == 0
