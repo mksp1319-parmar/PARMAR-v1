@@ -443,3 +443,51 @@ def test_client_redemption_cannot_escalate_requested_scopes(registry):
     )
     assert request.status == 400
     assert registry.pending_for_owner(owner_id="owner-1") == ()
+
+
+@pytest.mark.parametrize("path", [
+    "/api/connect/requests",
+    "/api/connect/consents",
+    "/api/connect/consent-revocations",
+])
+def test_application_get_dispatcher_mounts_all_owner_read_endpoints(monkeypatch, path):
+    from PARMAR.interface import futuristic_app
+
+    registry = object()
+    trusted_context = object()
+    calls = []
+
+    monkeypatch.setattr(
+        futuristic_app, "_reject_client_identity",
+        lambda _request, _parsed: False,
+    )
+
+    def resolve_context(request):
+        request.request_context = trusted_context
+        return True
+
+    monkeypatch.setattr(futuristic_app, "_resolve_request_context", resolve_context)
+    monkeypatch.setattr(
+        futuristic_app, "_has_trusted_account_context",
+        lambda context: context is trusted_context,
+    )
+    monkeypatch.setattr(
+        futuristic_app, "_connect_invitation_registry",
+        lambda: registry,
+    )
+
+    def dispatch(request, *, path, context, registry):
+        calls.append((path, context, registry))
+        return True
+
+    monkeypatch.setattr(futuristic_app, "handle_connect_get", dispatch)
+    request = SimpleNamespace(
+        path=path,
+        send_error=lambda status, message: pytest.fail(
+            f"Unexpected application rejection: {status} {message}"
+        ),
+    )
+
+    futuristic_app.PARMARRequestHandler.do_GET(request)
+
+    assert calls == [(path, trusted_context, registry)]
