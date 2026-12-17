@@ -2,6 +2,11 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { test, expect } = require('@playwright/test');
 
+const characterNames = Object.freeze([
+  'RIVEN', 'NYRA', 'ALTHEA', 'JAVIAN', 'NIKUSH', 'AVIKA', 'SPARK',
+  'ARVIAN', 'ELARA', 'PRAM', 'SIENA', 'NEXRA', 'KIARA',
+]);
+
 const viewports = [
   { name: 'desktop-1440x1000', width: 1440, height: 1000 },
   { name: 'tablet-768x1024', width: 768, height: 1024 },
@@ -754,7 +759,7 @@ test('desktop 3D characters load and switch without changing the mobile presenta
   expect(['complete', 'incomplete']).toContain(aggregateVisemeState);
   const visemeReportRaw = await host.getAttribute('data-speech-viseme-report');
   const visemeReport = JSON.parse(visemeReportRaw || '[]');
-  expect(visemeReport.map((item) => item.character).sort()).toEqual(['ALTHEA', 'NYRA', 'RIVEN']);
+  expect(visemeReport.map((item) => item.character).sort()).toEqual([...characterNames].sort());
   await expect(host).toHaveAttribute('data-eye-tracking', 'cursor-gaze-active');
   await expect(host).toHaveAttribute('data-natural-blink', 'active');
   await expect(host).toHaveAttribute('data-character-animation', 'available');
@@ -767,13 +772,13 @@ test('desktop 3D characters load and switch without changing the mobile presenta
     await expect.poll(async () => {
       const raw = await host.getAttribute('data-character-framing-evidence');
       const reports = JSON.parse(raw || '[]');
-      return reports.length === 3 && reports.every((report) => (
+      return reports.length === characterNames.length && reports.every((report) => (
         report.modelLeftNdc > -0.82 && report.modelRightNdc < 0.82
       ));
     }, { message: `all character bounds refit at desktop width ${width}` }).toBe(true);
   }
 
-  for (const name of ['RIVEN', 'NYRA', 'ALTHEA']) {
+  for (const name of characterNames) {
     const option = controls.locator(`[data-voki-character="${name}"]`);
     await expect(option).toBeEnabled();
     await option.click();
