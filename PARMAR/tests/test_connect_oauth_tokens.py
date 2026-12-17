@@ -230,6 +230,20 @@ def test_token_endpoint_rejects_unknown_client_wrong_resource_and_extra_fields(e
     assert extra.body["error"] == "invalid_request"
 
 
+@pytest.mark.parametrize("issuer,resource", [
+    ("https://", RESOURCE),
+    ("https://user:pass@parmar.example", RESOURCE),
+    ("https://parmar.example?tenant=other", RESOURCE),
+    (ISSUER, "https://parmar.example/mcp#fragment"),
+    (ISSUER, "https://parmar.example:99999/mcp"),
+])
+def test_token_endpoint_rejects_noncanonical_https_identifiers(registry, issuer, resource):
+    with pytest.raises(ValueError, match="canonical HTTPS OAuth"):
+        OAuthTokenEndpoint(
+            registry=registry, clients=CLIENTS, issuer=issuer, resource=resource,
+        )
+
+
 def test_token_responses_are_never_cacheable(endpoint):
     response = endpoint.handle({"not": "a form"}, now=NOW)
     assert response.headers["Cache-Control"] == "no-store"
