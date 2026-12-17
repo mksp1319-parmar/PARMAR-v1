@@ -19,6 +19,27 @@ from .oauth import OAuthClientRegistry
 from .sqlite_invitations import AuthorizationCodeError, SQLiteInvitationRegistry
 
 
+def _valid_https_identifier(value: object) -> bool:
+    """Accept only absolute HTTPS identifiers without credentials or query data."""
+    if not isinstance(value, str) or not value or len(value) > 2048:
+        return False
+    if any(ord(char) <= 32 or ord(char) == 127 for char in value):
+        return False
+    try:
+        parsed = urlsplit(value)
+        _ = parsed.port
+    except ValueError:
+        return False
+    return (
+        parsed.scheme == "https"
+        and bool(parsed.hostname)
+        and parsed.username is None
+        and parsed.password is None
+        and not parsed.query
+        and not parsed.fragment
+    )
+
+
 @dataclass(frozen=True)
 class OAuthTokenEndpointResponse:
     status_code: int
@@ -44,7 +65,7 @@ class OAuthTokenEndpoint:
         if not isinstance(clients, OAuthClientRegistry):
             raise TypeError("A static OAuth client registry is required.")
         for value, label in ((issuer, "issuer"), (resource, "resource")):
-            if not isinstance(value, str) or not value.startswith("https://") or len(value) > 2048:
+            if not _valid_https_identifier(value):
                 raise ValueError(f"A canonical HTTPS OAuth {label} is required.")
         if type(access_ttl_seconds) is not int or not 60 <= access_ttl_seconds <= 3600:
             raise ValueError("Access-token lifetime must be 60–3600 seconds.")
@@ -166,23 +187,7 @@ class SQLiteAccessTokenResolver:
 
     @staticmethod
     def _valid_https_identifier(value: object) -> bool:
-        if not isinstance(value, str) or not value or len(value) > 2048:
-            return False
-        if any(ord(char) <= 32 or ord(char) == 127 for char in value):
-            return False
-        try:
-            parsed = urlsplit(value)
-            _ = parsed.port
-        except ValueError:
-            return False
-        return (
-            parsed.scheme == "https"
-            and bool(parsed.hostname)
-            and parsed.username is None
-            and parsed.password is None
-            and not parsed.query
-            and not parsed.fragment
-        )
+        return _valid_https_identifier(value)
 
     def __call__(self, access_token: str) -> AuthorizationContext | None:
         return self.resolve(access_token)
