@@ -9,6 +9,8 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
+from PARMAR.connect.http import StreamableHTTPTransport
+from PARMAR.connect.mcp import MCP_PROTOCOL_VERSION
 from PARMAR.connect.invitations import InvitationNotFound
 from PARMAR.connect.oauth import (
     OAuthClientRegistration,
@@ -16,7 +18,7 @@ from PARMAR.connect.oauth import (
     validate_authorization_request,
 )
 from PARMAR.connect.sqlite_invitations import AuthorizationCodeError, SQLiteInvitationRegistry
-from PARMAR.connect.tokens import OAuthTokenEndpoint
+from PARMAR.connect.tokens import OAuthTokenEndpoint, SQLiteAccessTokenResolver
 
 NOW = datetime(2026, 12, 12, 0, 0, tzinfo=timezone.utc)
 RESOURCE = "https://parmar.example/mcp"
@@ -3157,3 +3159,46 @@ def test_concurrent_access_token_resolution_and_consent_revocation_obey_commit_o
             "SELECT COUNT(*) FROM connect_consent_revocations WHERE request_id=?",
             (request_id,),
         ).fetchone()[0] == 1
+
+def test_mcp_bearer_route_rejects_token_immediately_after_consent_revocation(
+    registry, endpoint,
+):
+    issued = endpoint.handle(
+        code_form(issue_code(registry)), now=NOW + timedelta(seconds=1)
+    )
+    assert issued.status_code == 200
+    access = issued.body["access_token"]
+    with registry._connect() as db:
+        request_id = db.execute(
+            "SELECT request_id FROM connect_oauth_families"
+        ).fetchone()["request_id"]
+
+    resolver = SQLiteAccessTokenResolver(
+        registry=registry, clients=CLIENTS, issuer=ISSUER, resource=RESOURCE,
+        clock=lambda: NOW + timedelta(seconds=2),
+    )
+    transport = StreamableHTTPTransport(authorization_resolver=resolver)
+    body = json.dumps({
+        "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+        "params": {"name": "parmar.get_status", "arguments": {}},
+    }).encode("utf-8")
+    headers = {
+        "Content-Type": "application/json",
+        "Accept": "application/json, text/event-stream",
+        "MCP-Protocol-Version": MCP_PROTOCOL_VERSION,
+        "Authorization": f"Bearer {access}",
+    }
+
+    before = transport.handle_post(body, headers)
+    assert before.status == 200
+    assert json.loads(before.body)["result"]["isError"] is False
+
+    assert registry.revoke_consent(
+        owner_id="owner-1", request_id=request_id,
+        reason_code="owner_withdrawn", now=NOW + timedelta(seconds=3),
+    ) is True
+
+    after = transport.handle_post(body, headers)
+    assert after.status == 401
+    assert after.headers["WWW-Authenticate"].startswith("Bearer ")
+    assert b"owner-1" not in after.body
