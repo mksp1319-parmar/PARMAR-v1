@@ -136,6 +136,25 @@ def test_initialize_requires_object_client_info(server):
     assert response["error"]["code"] == -32602
 
 
+@pytest.mark.parametrize("field,value", [
+    ("issuer", "https://"),
+    ("issuer", "https://user:pass@parmar.example"),
+    ("issuer", "https://parmar.example?tenant=other"),
+    ("resource", "https://parmar.example/mcp#fragment"),
+    ("resource", "https://parmar.example:99999/mcp"),
+])
+def test_authorization_context_rejects_noncanonical_https_identifiers(field, value):
+    kwargs = {
+        "subject": "client", "scopes": frozenset({"connect.tools.read"}),
+        "owner_id": "owner", "client_id": "client",
+        "issuer": "https://parmar.example", "resource": "https://parmar.example/mcp",
+        "expires_at": __import__("datetime").datetime(2027, 1, 1, tzinfo=__import__("datetime").timezone.utc),
+    }
+    kwargs[field] = value
+    with pytest.raises(ValueError, match="canonical HTTPS"):
+        AuthorizationContext(**kwargs)
+
+
 def test_authorization_context_rejects_untrusted_scope_container():
     with pytest.raises(TypeError):
         AuthorizationContext("client", {"connect.tools.read"}, "owner", "client", "https://parmar.example", "https://parmar.example/mcp", __import__("datetime").datetime(2027, 1, 1, tzinfo=__import__("datetime").timezone.utc))
