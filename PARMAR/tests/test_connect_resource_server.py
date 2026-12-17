@@ -16,7 +16,7 @@ from PARMAR.connect.oauth import (
 from PARMAR.connect.sqlite_invitations import SQLiteInvitationRegistry
 from PARMAR.connect.tokens import OAuthTokenEndpoint, SQLiteAccessTokenResolver
 
-NOW = datetime(2026, 12, 12, 0, 0, tzinfo=timezone.utc)
+NOW = datetime(2026, 12, 18, 0, 0, tzinfo=timezone.utc)
 ISSUER = "https://parmar.example"
 RESOURCE = "https://parmar.example/mcp"
 VERIFIER = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
