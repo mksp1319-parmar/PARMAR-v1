@@ -54,7 +54,9 @@ class RenderReadbackTests(unittest.TestCase):
             bpy, image = self._fake_bpy(path)
             scene = SimpleNamespace(render=SimpleNamespace(filepath=""))
             pixels = module._render(bpy, scene, path)
-            self.assertEqual(list(pixels), [0.1, 0.2, 0.3, 1.0])
+            self.assertEqual(len(pixels), 4)
+            for actual, expected in zip(pixels, (0.1, 0.2, 0.3, 1.0)):
+                self.assertAlmostEqual(actual, expected, places=6)
             bpy.data.images.load.assert_called_once_with(str(path), check_existing=False)
             bpy.data.images.remove.assert_called_once_with(image)
 
