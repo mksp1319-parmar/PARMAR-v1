@@ -42,7 +42,9 @@ jobs:
         run: npm test
 
   linux-electron-runtime:
-    runs-on: ubuntu-24.04
+    # Ubuntu 22.04 avoids Ubuntu 24.04's default AppArmor restriction on unprivileged user namespaces.
+    # The namespace preflight and all fail-closed isolation checks remain mandatory.
+    runs-on: ubuntu-22.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -79,7 +81,7 @@ jobs:
             at-spi2-core \
             fonts-liberation \
             iproute2 \
-            libasound2t64 \
+            libasound2 \
             libatk-bridge2.0-0 \
             libatk1.0-0 \
             libatspi2.0-0 \
@@ -90,7 +92,7 @@ jobs:
             libdbus-1-3 \
             libdrm2 \
             libexpat1 \
-            libfuse2t64 \
+            libfuse2 \
             libgbm1 \
             libglib2.0-0 \
             libgtk-3-0 \
@@ -209,10 +211,10 @@ jobs:
             exit 1
           fi
           dpkg-query -W -f='${binary:Package} ${Version}\n' \
-            at-spi2-core fonts-liberation iproute2 libasound2t64 \
+            at-spi2-core fonts-liberation iproute2 libasound2 \
             libatk-bridge2.0-0 libatk1.0-0 libatspi2.0-0 libbrotli1 \
             libbsd0 libcairo2 libcups2 libdbus-1-3 libdrm2 libexpat1 \
-            libfuse2t64 libgbm1 libglib2.0-0 libgtk-3-0 libnspr4 libnss3 \
+            libfuse2 libgbm1 libglib2.0-0 libgtk-3-0 libnspr4 libnss3 \
             libpango-1.0-0 libpangocairo-1.0-0 libx11-xcb1 libxcomposite1 \
             libxdamage1 libxfixes3 libxkbcommon0 libxrandr2 libxrender1 \
             libxshmfence1 libxss1 libxtst6 xauth xdotool xvfb imagemagick \
