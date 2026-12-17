@@ -127,6 +127,19 @@ def test_client_registration_rejects_ambiguous_or_unsafe_redirect_uri_syntax(red
         )
 
 
+@pytest.mark.parametrize("redirect_uri", [
+    "https://client.example./callback",
+    "https://client%2eexample/callback",
+    "https://clïent.example/callback",
+    "https://client.example:/callback",
+])
+def test_client_registration_rejects_ambiguous_redirect_authorities(redirect_uri):
+    with pytest.raises(ValueError, match="redirect URIs"):
+        OAuthClientRegistration(
+            "ambiguous-client", (redirect_uri,), frozenset({"connect.tools.read"})
+        )
+
+
 def test_loopback_http_redirect_is_permitted_for_native_public_clients():
     client = OAuthClientRegistration(
         "native-client",
