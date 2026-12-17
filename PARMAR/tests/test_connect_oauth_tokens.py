@@ -248,6 +248,27 @@ def test_token_endpoint_rejects_noncanonical_https_identifiers(registry, issuer,
         )
 
 
+@pytest.mark.parametrize("issuer,resource", [
+    ("https://parmar.example?", RESOURCE),
+    ("https://parmar.example#", RESOURCE),
+    (ISSUER, "https://parmar.example/mcp:"),
+    (ISSUER, "https://parmar.example./mcp"),
+])
+def test_sqlite_grant_services_reject_noncanonical_identifiers(registry, issuer, resource):
+    code = issue_code(registry)
+    with pytest.raises(AuthorizationCodeError, match="canonical HTTPS"):
+        registry.exchange_authorization_code(
+            code=code, client_id=CLIENT.client_id,
+            redirect_uri=CLIENT.redirect_uris[0], code_verifier=VERIFIER,
+            issuer=issuer, resource=resource, now=NOW + timedelta(seconds=1),
+        )
+    with pytest.raises(AuthorizationCodeError, match="Refresh-token request is invalid"):
+        registry.rotate_refresh_token(
+            refresh_token="untrusted-refresh-token", client_id=CLIENT.client_id,
+            issuer=issuer, resource=resource, now=NOW + timedelta(seconds=1),
+        )
+
+
 def test_token_responses_are_never_cacheable(endpoint):
     response = endpoint.handle({"not": "a form"}, now=NOW)
     assert response.headers["Cache-Control"] == "no-store"
