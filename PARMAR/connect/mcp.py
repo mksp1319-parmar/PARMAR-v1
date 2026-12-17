@@ -12,6 +12,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Mapping
 
+from .oauth import _valid_https_identifier
+
 MCP_PROTOCOL_VERSION = "2025-03-26"
 SERVER_INFO = {"name": "parmar-connect", "version": "0.1.0"}
 SERVER_CAPABILITIES = {"tools": {"listChanged": False}}
@@ -57,8 +59,8 @@ class AuthorizationContext:
                 raise ValueError(f"A verified {label} is required.")
         if self.subject != self.client_id:
             raise ValueError("The verified subject must match the registered client.")
-        if not self.issuer.startswith("https://") or not self.resource.startswith("https://"):
-            raise ValueError("Verified issuer and resource must use HTTPS.")
+        if not _valid_https_identifier(self.issuer) or not _valid_https_identifier(self.resource):
+            raise ValueError("Verified issuer and resource must be canonical HTTPS identifiers.")
         if not isinstance(self.expires_at, datetime) or self.expires_at.tzinfo is None:
             raise ValueError("A timezone-aware access-token expiry is required.")
         if type(self.scopes) is not frozenset or any(
