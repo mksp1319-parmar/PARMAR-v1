@@ -276,10 +276,22 @@ jobs:
           const { Arch } = require('builder-util');
           const { getAppImageTools } = require('app-builder-lib/out/toolsets/linux');
 
+          const fs = require('node:fs');
+          const path = require('node:path');
+
           getAppImageTools(undefined, Arch.x64).then((tools) => {
             for (const [name, executable] of Object.entries(tools)) {
-              require('node:fs').accessSync(executable, require('node:fs').constants.X_OK);
-              console.log(`${name}: ${executable}`);
+              const details = fs.statSync(executable);
+              if (!details.isFile()) {
+                throw new Error(`AppImage tool ${name} is not a regular file: ${executable}`);
+              }
+
+              // The AppImage runtime is prepended as data to the final image; it is
+              // not launched as a standalone tool during packaging. Require it to
+              // be readable, while the actual build utilities must be executable.
+              const access = name === 'runtime' ? fs.constants.R_OK : fs.constants.X_OK;
+              fs.accessSync(executable, access);
+              console.log(`${name}: ${executable} (mode ${(details.mode & 0o777).toString(8)})`);
             }
           }).catch((error) => {
             console.error(error);
