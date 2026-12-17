@@ -295,3 +295,133 @@ def test_token_http_handler_returns_safe_invalid_grant_for_bad_credentials(token
     )
     assert response.status == 400
     assert json.loads(response.body)["error"] == "invalid_grant"
+
+
+def test_external_adapter_end_to_end_redemption_approval_oauth_mcp_and_revocation(tmp_path):
+    """Exercise the full in-process protocol path without opening a network listener."""
+    from PARMAR.connect.client_auth import VerifiedClientIdentity
+    from PARMAR.connect.discovery import OAuthDiscovery
+    from PARMAR.connect.external_http import ConnectExternalHTTPAdapter
+    from PARMAR.connect.mcp import AuthorizationContext, PARMARMCPServer
+    from PARMAR.connect.http import MCP_PROTOCOL_VERSION, StreamableHTTPTransport
+
+    registry = SQLiteInvitationRegistry(tmp_path / "connect-e2e.sqlite3")
+    invitation = registry.create(
+        owner_id="owner-1", scopes={"connect.tools.read"}, now=NOW
+    )
+    discovery = OAuthDiscovery(issuer=ISSUER, resource=RESOURCE, clients=CLIENTS)
+    authorization_handler = OAuthAuthorizationHTTPHandler(
+        registry=registry,
+        clients=CLIENTS,
+        authorization_endpoint=discovery.authorization_endpoint,
+        resource=RESOURCE,
+    )
+    token_service = OAuthTokenEndpoint(
+        registry=registry, clients=CLIENTS, issuer=ISSUER, resource=RESOURCE
+    )
+
+    def resolve_bearer(token):
+        resolved = registry.resolve_access_token(
+            access_token=token, issuer=ISSUER, resource=RESOURCE, now=NOW
+        )
+        if resolved is None:
+            return None
+        return AuthorizationContext(
+            subject=resolved["client_id"],
+            scopes=resolved["scopes"],
+            owner_id=resolved["owner_id"],
+            client_id=resolved["client_id"],
+            issuer=resolved["issuer"],
+            resource=resolved["resource"],
+            expires_at=resolved["expires_at"],
+        )
+
+    transport = StreamableHTTPTransport(
+        server=PARMARMCPServer(), authorization_resolver=resolve_bearer
+    )
+    adapter = ConnectExternalHTTPAdapter(
+        discovery=discovery,
+        token_handler=OAuthTokenHTTPHandler(endpoint=token_service),
+        mcp_transport=transport,
+        authorization_handler=authorization_handler,
+        authorization_context_resolver=lambda _host: ("owner-1", approved.request_id),
+        redemption_registry=registry,
+        client_identity_resolver=lambda _connection: VerifiedClientIdentity(
+            CLIENT.client_id, "Trusted MCP Client"
+        ),
+    )
+
+    # Step 1: redeem a single-use invitation using the transport-verified identity.
+    redemption_body = json.dumps({
+        "invitation_id": invitation.invitation_id,
+        "invitation_token": invitation.token,
+        "requested_scopes": ["connect.tools.read"],
+    }).encode()
+    redemption = adapter.handle(
+        "POST", "/api/connect/redemptions", redemption_body,
+        {"Content-Type": "application/json", "Content-Length": str(len(redemption_body))},
+        connection_context=object(),
+    )
+    assert redemption.status == 202
+    request_id = json.loads(redemption.body)["request_id"]
+
+    # Step 2: the owner approves only the requested read-only scope.
+    approved = registry.decide(
+        owner_id="owner-1",
+        request_id=request_id,
+        decision="accept",
+        approved_scopes={"connect.tools.read"},
+        now=NOW,
+    )
+
+    # Step 3: trusted owner context selects that approval for OAuth authorization.
+    authorization_query = urlencode(AUTH_PARAMS)
+    authorization = adapter.handle(
+        "GET", "/oauth/authorize", b"", {},
+        query_string=authorization_query,
+        host_context=object(),
+    )
+    assert authorization.status == 302
+    code = parse_qs(urlsplit(authorization.headers["Location"]).query)["code"][0]
+
+    # Step 4: exchange the one-time code with the matching PKCE verifier.
+    token_form = (
+        "grant_type=authorization_code"
+        "&client_id=" + CLIENT.client_id
+        + "&code=" + code
+        + "&redirect_uri=" + quote(REDIRECT, safe="")
+        + "&code_verifier=" + VERIFIER
+        + "&resource=" + quote(RESOURCE, safe="")
+    ).encode()
+    token_response = adapter.handle(
+        "POST", "/oauth/token", token_form,
+        {"Content-Type": "application/x-www-form-urlencoded",
+         "Content-Length": str(len(token_form))},
+    )
+    assert token_response.status == 200
+    access_token = json.loads(token_response.body)["access_token"]
+
+    # Step 5: the issued bearer token authorizes the read-only MCP status tool.
+    rpc_body = json.dumps({
+        "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+        "params": {"name": "parmar.get_status", "arguments": {}},
+    }).encode()
+    mcp_headers = {
+        "Authorization": "Bearer " + access_token,
+        "Content-Type": "application/json",
+        "Accept": "application/json, text/event-stream",
+        "MCP-Protocol-Version": MCP_PROTOCOL_VERSION,
+        "Content-Length": str(len(rpc_body)),
+    }
+    mcp_response = adapter.handle("POST", "/mcp", rpc_body, mcp_headers)
+    assert mcp_response.status == 200
+    status = json.loads(mcp_response.body)["result"]["structuredContent"]
+    assert status["runtime_no_go"] == "preserved"
+    assert status["provider_execution"] == "disabled"
+
+    # Step 6: owner revocation invalidates the issued access token immediately.
+    assert registry.revoke_consent(
+        owner_id="owner-1", request_id=approved.request_id, now=NOW
+    ) is True
+    revoked_response = adapter.handle("POST", "/mcp", rpc_body, mcp_headers)
+    assert revoked_response.status == 401
