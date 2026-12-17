@@ -92,6 +92,11 @@ def _valid_redirect_uri(value: object) -> bool:
         or "\\" in value
         or any(char.isspace() or ord(char) < 32 or ord(char) == 127 for char in value)
         or parsed.netloc.endswith(":")
+        # Keep the authority unambiguous: encoded host delimiters and
+        # DNS absolute-name spellings are not accepted as redirect hosts.
+        or "%" in parsed.netloc
+        or parsed.hostname.endswith(".")
+        or not parsed.hostname.isascii()
     ):
         return False
     if parsed.scheme == "http":
