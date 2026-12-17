@@ -210,7 +210,7 @@ def create_application_connect_https_host(
         resource=discovery.resource,
     )
 
-    def resolve_mcp_bearer(token: str) -> AuthorizationContext | None:
+    def resolve_mcp_bearer(token: str) -> MCPAuthorizationContext | None:
         resolved = registry.resolve_access_token(
             access_token=token,
             issuer=discovery.issuer,
