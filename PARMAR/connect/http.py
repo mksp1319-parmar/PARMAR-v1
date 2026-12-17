@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from typing import Callable, Mapping
 from urllib.parse import urlsplit
 
@@ -140,7 +141,11 @@ class StreamableHTTPTransport:
             except Exception:
                 # Authentication infrastructure failures must never become access.
                 return self._response(503, {"error": "CONNECT authorization is unavailable."})
-            if not isinstance(authorization, AuthorizationContext) or not authorization.authenticated:
+            if (
+                not isinstance(authorization, AuthorizationContext)
+                or not authorization.authenticated
+                or authorization.expires_at <= datetime.now(timezone.utc)
+            ):
                 return self._unauthorized()
 
         try:
