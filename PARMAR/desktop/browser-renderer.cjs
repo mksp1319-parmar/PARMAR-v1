@@ -28,6 +28,32 @@ let bookmarkQuery = '';
 let stateRevision = 0;
 let layoutRevision = 0;
 let draggedTabId = null;
+let tabSearchQuery = '';
+let vokkiNotes = [];
+let vokkiLastReply = null;
+let readerState = {
+  font: 'sans',
+  size: 16,
+  width: '68ch',
+  theme: 'dark',
+  article: null,
+};
+
+function applyTheme(appearance) {
+  const mode = ['dark', 'light', 'system'].includes(appearance) ? appearance : 'dark';
+  if (document?.documentElement) {
+    document.documentElement.dataset.theme = mode;
+  }
+}
+
+async function createNewPrivateTab() {
+  try {
+    const result = await api.createPrivateTab();
+    if (!result?.ok) setMessage(result?.error || 'A new private tab could not be created.', true);
+  } catch (error) {
+    setMessage(error?.message || 'A new private tab could not be created.', true);
+  }
+}
 
 function setMessage(message, isError = false) {
   elements.tabState.textContent = message;
@@ -173,7 +199,24 @@ function renderTabs(forceAddressUpdate = false) {
   const focusedTabId = document.activeElement?.dataset?.tabId || null;
   const focusedTabControl = document.activeElement?.dataset?.tabControl || 'select';
   elements.tabs.replaceChildren();
+  const groupMap = new Map((state.tabGroups || []).map((g) => [g.id, g]));
+  const renderedGroups = new Set();
   for (const tab of state.tabs) {
+    const group = tab.groupId ? groupMap.get(tab.groupId) : null;
+    if (group && !renderedGroups.has(group.id)) {
+      renderedGroups.add(group.id);
+      const chip = element('button', 'tab-group-chip');
+      chip.type = 'button';
+      chip.setAttribute('aria-expanded', String(!group.collapsed));
+      const dot = element('span', 'tab-group-dot');
+      dot.dataset.color = group.color || 'gold';
+      chip.append(dot, element('span', '', group.title));
+      chip.addEventListener('click', () => api.toggleTabGroup(group.id));
+      elements.tabs.append(chip);
+    }
+    if (group && group.collapsed && !tab.active) {
+      continue;
+    }
     const classes = ['tab'];
     if (tab.active) classes.push('tab-active');
     if (tab.pinned) classes.push('tab-pinned');
@@ -226,6 +269,11 @@ function renderTabs(forceAddressUpdate = false) {
       const pin = element('span', 'tab-pin', 'PIN');
       pin.setAttribute('aria-label', 'Pinned tab');
       button.append(pin);
+    }
+    if (tab.isPrivate) {
+      const priv = element('span', 'tab-private-badge', 'Private');
+      priv.setAttribute('aria-label', 'Private ephemeral tab');
+      button.append(priv);
     }
     const close = element('button', 'tab-close');
     const menuButton = element('button', 'tab-menu');
@@ -694,14 +742,53 @@ function renderSettingsPanel() {
     renderPreferenceSelect(
       'Appearance',
       'appearance',
-      [['dark', 'AETHER Dark']],
-      preferences.appearance,
-      true,
+      [
+        ['dark', 'AETHER Dark'],
+        ['light', 'AETHER Light'],
+        ['system', 'Follow System Theme'],
+      ],
+      preferences.appearance || 'dark',
+    ),
+    renderPreferenceSelect(
+      'Search engine',
+      'searchEngine',
+      [
+        ['duckduckgo', 'DuckDuckGo (HTTPS)'],
+        ['startpage', 'Startpage (HTTPS)'],
+        ['ecosia', 'Ecosia (HTTPS)'],
+        ['wikipedia', 'Wikipedia (HTTPS)'],
+        ['custom', 'Custom HTTPS search URL'],
+      ],
+      preferences.searchEngine || 'duckduckgo',
     ),
   );
+  if ((preferences.searchEngine || 'duckduckgo') === 'custom') {
+    const customForm = element('form', 'panel-form');
+    const customInput = element('input', 'panel-input');
+    customInput.type = 'url';
+    customInput.placeholder = 'https://example.com/search?q={query}';
+    customInput.value = preferences.customSearchUrl || '';
+    customInput.setAttribute('aria-label', 'Custom HTTPS search URL');
+    const customSave = element('button', 'panel-action', 'Save search URL');
+    customSave.type = 'submit';
+    customForm.append(customInput, customSave);
+    customForm.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      try {
+        const res = await api.updatePreference('customSearchUrl', customInput.value.trim());
+        if (!res?.ok) setMessage(res?.error || 'Custom search URL must be HTTPS and include {query}.', true);
+        else {
+          state.preferences = res.preferences;
+          setMessage('Custom search URL saved.');
+        }
+      } catch (err) {
+        setMessage(err?.message || 'Custom search URL is invalid.', true);
+      }
+    });
+    settings.append(customForm);
+  }
   settings.append(
     element('p', 'panel-note', 'Only the local AETHER Start Page is approved as a homepage.'),
-    element('p', 'panel-note', 'AETHER Dark is the only supported appearance theme.'),
   );
   elements.panelContent.append(settings);
   const zoomLevel = element(
@@ -1069,6 +1156,369 @@ function applyAppearance() {
   }
 }
 
+function renderTabSearchPanel() {
+  const input = element('input', 'panel-input');
+  input.type = 'search';
+  input.placeholder = 'Filter open tabs by title or URL...';
+  input.value = tabSearchQuery;
+  input.setAttribute('aria-label', 'Filter open tabs');
+  const list = element('div', 'panel-list');
+
+  function refresh() {
+    list.replaceChildren();
+    const q = tabSearchQuery.trim().toLowerCase();
+    const matches = state.tabs.filter((tab) => {
+      if (!q) return true;
+      return (tab.title || '').toLowerCase().includes(q)
+        || (tab.url || tab.restoreUrl || '').toLowerCase().includes(q);
+    });
+    if (!matches.length) {
+      list.append(element('p', 'panel-note', 'No open tabs match your filter.'));
+      return;
+    }
+    for (const tab of matches) {
+      const btn = element('button', 'panel-action', `${tab.isPrivate ? '[Private] ' : ''}${tab.title || 'New Tab'}`);
+      btn.type = 'button';
+      btn.title = tab.url || tab.restoreUrl || 'AETHER Start Page';
+      btn.addEventListener('click', () => activateTabById(tab.id));
+      list.append(btn);
+    }
+  }
+
+  input.addEventListener('input', () => {
+    tabSearchQuery = input.value;
+    refresh();
+  });
+  elements.panelContent.replaceChildren(input, list);
+  refresh();
+  input.focus();
+}
+
+function renderVokkiPanel() {
+  const tab = activeTab();
+  const isPrivate = Boolean(tab?.isPrivate);
+  const intro = element(
+    'p',
+    'panel-note',
+    'VOKKI AI assists with page understanding and research notes. Browsing data is only shared when you explicitly opt in below.',
+  );
+  const form = element('form', 'vokki-form');
+  const promptInput = element('textarea', 'vokki-textarea');
+  promptInput.placeholder = 'Ask VOKKI to summarize, explain, or take a research note...';
+  promptInput.setAttribute('aria-label', 'Ask VOKKI');
+
+  const consentLabel = element('label', 'vokki-consent');
+  const consentCheckbox = document.createElement('input');
+  consentCheckbox.type = 'checkbox';
+  consentCheckbox.checked = false;
+  consentCheckbox.disabled = isPrivate;
+  const consentText = element(
+    'span',
+    '',
+    isPrivate
+      ? 'Private tab active: page context sharing is disabled by policy.'
+      : `Include active tab context (${tab?.title || 'Start Page'})`,
+  );
+  consentLabel.append(consentCheckbox, consentText);
+
+  const actions = element('div', 'panel-list');
+  const askBtn = element('button', 'panel-action', 'Ask VOKKI');
+  askBtn.type = 'submit';
+  const noteBtn = element('button', 'panel-action', 'Save as local research note');
+  noteBtn.type = 'button';
+  actions.append(askBtn, noteBtn);
+  form.append(promptInput, consentLabel, actions);
+
+  const replyBox = element('div', 'vokki-reply');
+  replyBox.hidden = !vokkiLastReply;
+  if (vokkiLastReply) replyBox.textContent = vokkiLastReply;
+
+  const notesHeading = element('p', 'panel-note', `Local research notes (${vokkiNotes.length})`);
+  const notesList = element('div', 'panel-list');
+  function refreshNotes() {
+    notesHeading.textContent = `Local research notes (${vokkiNotes.length})`;
+    notesList.replaceChildren();
+    for (const note of vokkiNotes) {
+      notesList.append(element('div', 'vokki-reply', note));
+    }
+  }
+  refreshNotes();
+
+  noteBtn.addEventListener('click', () => {
+    const text = promptInput.value.trim();
+    if (!text) {
+      setMessage('Enter text to save as a local research note.', true);
+      return;
+    }
+    const prefix = (!isPrivate && consentCheckbox.checked && tab?.title) ? `[${tab.title}] ` : '';
+    vokkiNotes = [`${prefix}${text}`, ...vokkiNotes].slice(0, 50);
+    promptInput.value = '';
+    refreshNotes();
+    setMessage('Saved local research note.');
+  });
+
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const prompt = promptInput.value.trim();
+    if (!prompt) {
+      setMessage('Enter a question for VOKKI.', true);
+      return;
+    }
+    askBtn.disabled = true;
+    try {
+      const res = await api.askVokki({
+        prompt,
+        includePageContext: !isPrivate && consentCheckbox.checked,
+        tabId: tab?.id || null,
+      });
+      vokkiLastReply = res?.ok
+        ? `[${res.provider}] ${res.reply}`
+        : (res?.error || 'PARMAR VOKKI backend is offline.');
+      replyBox.hidden = false;
+      replyBox.textContent = vokkiLastReply;
+    } catch (err) {
+      vokkiLastReply = err?.message || 'VOKKI request failed.';
+      replyBox.hidden = false;
+      replyBox.textContent = vokkiLastReply;
+    } finally {
+      askBtn.disabled = false;
+    }
+  });
+
+  elements.panelContent.replaceChildren(intro, form, replyBox, notesHeading, notesList);
+}
+
+function renderTabGroupsPanel() {
+  const groups = state.tabGroups || [];
+  const active = activeTab();
+  const createForm = element('form', 'panel-form');
+  const titleInput = element('input', 'panel-input');
+  titleInput.type = 'text';
+  titleInput.placeholder = 'New group name...';
+  titleInput.maxLength = 60;
+  titleInput.setAttribute('aria-label', 'New tab group name');
+  const colorSelect = document.createElement('select');
+  colorSelect.className = 'panel-input';
+  colorSelect.setAttribute('aria-label', 'Group color');
+  for (const c of ['gold', 'cyan', 'emerald', 'rose', 'slate']) {
+    const opt = document.createElement('option');
+    opt.value = c;
+    opt.textContent = c[0].toUpperCase() + c.slice(1);
+    colorSelect.append(opt);
+  }
+  const createBtn = element('button', 'panel-action', 'Create group');
+  createBtn.type = 'submit';
+  createForm.append(titleInput, colorSelect, createBtn);
+  createForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const res = await api.createTabGroup({
+      title: titleInput.value.trim() || `Group ${groups.length + 1}`,
+      color: colorSelect.value,
+      tabId: active?.id || null,
+    });
+    if (!res?.ok) setMessage(res?.error || 'Group could not be created.', true);
+    else {
+      titleInput.value = '';
+      setMessage('Tab group created.');
+    }
+  });
+
+  const list = element('div', 'panel-list');
+  if (!groups.length) {
+    list.append(element('p', 'panel-note', 'No tab groups yet. Create one above to organize open tabs.'));
+  }
+  groups.forEach((group, idx) => {
+    const card = element('div', 'split-controls');
+    const dot = element('span', 'tab-group-dot');
+    dot.dataset.color = group.color || 'gold';
+    const label = element('strong', '', `${group.title} (${state.tabs.filter((t) => t.groupId === group.id).length})`);
+
+    const toggleBtn = element('button', 'panel-action', group.collapsed ? 'Expand' : 'Collapse');
+    toggleBtn.type = 'button';
+    toggleBtn.addEventListener('click', () => api.toggleTabGroup(group.id));
+
+    const renameBtn = element('button', 'panel-action', 'Rename');
+    renameBtn.type = 'button';
+    renameBtn.addEventListener('click', async () => {
+      const next = window.prompt('Rename tab group:', group.title);
+      if (next && next.trim()) await api.renameTabGroup(group.id, next.trim());
+    });
+
+    const assignBtn = element('button', 'panel-action', active?.groupId === group.id ? 'Remove active tab' : 'Add active tab');
+    assignBtn.type = 'button';
+    assignBtn.disabled = !active;
+    assignBtn.addEventListener('click', () => {
+      if (!active) return;
+      api.assignTabGroup(active.id, active.groupId === group.id ? null : group.id);
+    });
+
+    card.append(dot, label, toggleBtn, renameBtn, assignBtn);
+    if (idx > 0) {
+      const upBtn = element('button', 'panel-action', 'Move Up');
+      upBtn.type = 'button';
+      upBtn.addEventListener('click', () => {
+        const ids = groups.map((g) => g.id);
+        [ids[idx - 1], ids[idx]] = [ids[idx], ids[idx - 1]];
+        api.reorderTabGroups(ids);
+      });
+      card.append(upBtn);
+    }
+    list.append(card);
+  });
+
+  elements.panelContent.replaceChildren(createForm, list);
+}
+
+async function renderReaderModePanel() {
+  const tab = activeTab();
+  if (!tab) {
+    elements.panelContent.replaceChildren(element('p', 'panel-note', 'Select a tab to open Reader Mode.'));
+    return;
+  }
+  const controls = element('div', 'split-controls');
+
+  const fontSelect = document.createElement('select');
+  fontSelect.className = 'panel-input';
+  fontSelect.setAttribute('aria-label', 'Reader font');
+  for (const [val, lbl] of [['sans', 'Sans'], ['serif', 'Serif'], ['mono', 'Mono']]) {
+    const opt = document.createElement('option');
+    opt.value = val;
+    opt.textContent = lbl;
+    opt.selected = readerState.font === val;
+    fontSelect.append(opt);
+  }
+
+  const widthSelect = document.createElement('select');
+  widthSelect.className = 'panel-input';
+  widthSelect.setAttribute('aria-label', 'Reading width');
+  for (const [val, lbl] of [['56ch', 'Narrow'], ['68ch', 'Medium'], ['80ch', 'Wide']]) {
+    const opt = document.createElement('option');
+    opt.value = val;
+    opt.textContent = lbl;
+    opt.selected = readerState.width === val;
+    widthSelect.append(opt);
+  }
+
+  const themeSelect = document.createElement('select');
+  themeSelect.className = 'panel-input';
+  themeSelect.setAttribute('aria-label', 'Reader theme');
+  for (const [val, lbl] of [['dark', 'Dark'], ['sepia', 'Sepia'], ['light', 'Light']]) {
+    const opt = document.createElement('option');
+    opt.value = val;
+    opt.textContent = lbl;
+    opt.selected = readerState.theme === val;
+    themeSelect.append(opt);
+  }
+
+  const smallerBtn = element('button', 'panel-action', 'A-');
+  smallerBtn.type = 'button';
+  const largerBtn = element('button', 'panel-action', 'A+');
+  largerBtn.type = 'button';
+  const exitBtn = element('button', 'panel-action', 'Exit Reader Mode');
+  exitBtn.type = 'button';
+  exitBtn.addEventListener('click', () => {
+    activePanel = null;
+    elements.panel.hidden = true;
+  });
+
+  controls.append(fontSelect, widthSelect, themeSelect, smallerBtn, largerBtn, exitBtn);
+
+  const article = element('article', 'reader-article');
+  function applyReaderStyles() {
+    article.dataset.readerFont = readerState.font;
+    article.dataset.readerTheme = readerState.theme;
+    article.style.fontSize = `${readerState.size}px`;
+    article.style.maxWidth = readerState.width;
+  }
+  applyReaderStyles();
+
+  fontSelect.addEventListener('change', () => { readerState.font = fontSelect.value; applyReaderStyles(); });
+  widthSelect.addEventListener('change', () => { readerState.width = widthSelect.value; applyReaderStyles(); });
+  themeSelect.addEventListener('change', () => { readerState.theme = themeSelect.value; applyReaderStyles(); });
+  smallerBtn.addEventListener('click', () => { readerState.size = Math.max(12, readerState.size - 2); applyReaderStyles(); });
+  largerBtn.addEventListener('click', () => { readerState.size = Math.min(26, readerState.size + 2); applyReaderStyles(); });
+
+  article.append(element('p', 'panel-note', 'Extracting readable content...'));
+  elements.panelContent.replaceChildren(controls, article);
+
+  const res = await api.extractReaderContent(tab.id);
+  if (activePanel !== 'reader-mode') return;
+  article.replaceChildren();
+  if (!res?.ok) {
+    article.append(element('p', 'panel-note', res?.error || 'Reader content could not be extracted.'));
+    return;
+  }
+  article.append(element('h3', '', res.title || tab.title || 'Reader Mode'));
+  if (res.byline) article.append(element('p', 'panel-note', res.byline));
+  for (const para of (res.paragraphs || [])) {
+    article.append(element('p', '', para));
+  }
+}
+
+function renderSplitViewPanel() {
+  const sv = state.splitView || { enabled: false, secondaryTabId: null, ratio: 0.5 };
+  const toggleBtn = element('button', 'panel-action', sv.enabled ? 'Restore Normal View' : 'Enable Split-Screen');
+  toggleBtn.type = 'button';
+  toggleBtn.addEventListener('click', () => api.toggleSplitView());
+
+  const children = [
+    element('p', 'panel-note', 'View two tabs side-by-side with independent navigation and a resizable divider.'),
+    toggleBtn,
+  ];
+
+  if (sv.enabled) {
+    const secondary = state.tabs.find((t) => t.id === sv.secondaryTabId);
+    const otherTabs = state.tabs.filter((t) => t.id !== activeTab()?.id);
+    const paneSelect = document.createElement('select');
+    paneSelect.className = 'panel-input';
+    paneSelect.setAttribute('aria-label', 'Secondary pane tab');
+    for (const t of otherTabs) {
+      const opt = document.createElement('option');
+      opt.value = t.id;
+      opt.textContent = t.title || 'New Tab';
+      opt.selected = t.id === sv.secondaryTabId;
+      paneSelect.append(opt);
+    }
+    paneSelect.addEventListener('change', () => api.setSplitTab(paneSelect.value));
+
+    const ratioLabel = element('p', 'panel-note', `Split ratio: ${Math.round((sv.ratio || 0.5) * 100)}% / ${Math.round((1 - (sv.ratio || 0.5)) * 100)}%`);
+    const ratioInput = document.createElement('input');
+    ratioInput.type = 'range';
+    ratioInput.min = '25';
+    ratioInput.max = '75';
+    ratioInput.value = String(Math.round((sv.ratio || 0.5) * 100));
+    ratioInput.setAttribute('aria-label', 'Resize split divider');
+    ratioInput.addEventListener('input', () => {
+      api.setSplitRatio(Number(ratioInput.value) / 100);
+    });
+
+    const navForm = element('form', 'panel-form');
+    const navInput = element('input', 'panel-input');
+    navInput.type = 'text';
+    navInput.placeholder = 'Secondary pane HTTPS URL or search...';
+    navInput.value = secondary?.url || secondary?.restoreUrl || '';
+    const navBtn = element('button', 'panel-action', 'Open in Right Pane');
+    navBtn.type = 'submit';
+    navForm.append(navInput, navBtn);
+    navForm.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      if (!secondary) return;
+      await api.activateTab(secondary.id);
+      await api.navigate(navInput.value, secondary.id);
+    });
+
+    const closeLeft = element('button', 'panel-action', 'Close Left Pane (Keep Right)');
+    closeLeft.type = 'button';
+    closeLeft.addEventListener('click', () => api.closeSplitView('right'));
+    const closeRight = element('button', 'panel-action', 'Close Right Pane (Keep Left)');
+    closeRight.type = 'button';
+    closeRight.addEventListener('click', () => api.closeSplitView('left'));
+
+    children.push(paneSelect, ratioLabel, ratioInput, navForm, closeLeft, closeRight);
+  }
+  elements.panelContent.replaceChildren(...children);
+}
+
 function openPanel(name) {
   activePanel = name;
   elements.panel.hidden = false;
@@ -1077,6 +1527,11 @@ function openPanel(name) {
     bookmarks: 'Bookmarks',
     downloads: 'Downloads',
     settings: 'Browser settings',
+    'tab-search': 'Search tabs',
+    vokki: 'VOKKI AI Assistant',
+    'tab-groups': 'Tab groups',
+    'reader-mode': 'Reader Mode',
+    'split-view': 'Split-Screen Browsing',
   }[name] || 'Browser panel';
   elements.panelContent.replaceChildren();
 
@@ -1088,6 +1543,16 @@ function openPanel(name) {
     renderDownloadsPanel();
   } else if (name === 'settings') {
     renderSettingsPanel();
+  } else if (name === 'tab-search') {
+    renderTabSearchPanel();
+  } else if (name === 'vokki') {
+    renderVokkiPanel();
+  } else if (name === 'tab-groups') {
+    renderTabGroupsPanel();
+  } else if (name === 'reader-mode') {
+    renderReaderModePanel();
+  } else if (name === 'split-view') {
+    renderSplitViewPanel();
   }
 }
 
@@ -1169,6 +1634,8 @@ document.querySelectorAll('[data-action]').forEach((button) => {
       await goHome();
     } else if (action === 'new-tab') {
       await createNewTab();
+    } else if (action === 'new-private-tab') {
+      await createNewPrivateTab();
     } else if (action === 'tabs-scroll-left') {
       scrollTabs(-1);
     } else if (action === 'tabs-scroll-right') {
@@ -1209,7 +1676,7 @@ document.querySelectorAll('[data-action]').forEach((button) => {
           setMessage(error?.message || 'The bookmark could not be saved.', true);
         }
       }
-    } else if (['history', 'bookmarks', 'downloads', 'settings'].includes(action)) {
+    } else if (['history', 'bookmarks', 'downloads', 'settings', 'tab-search', 'vokki', 'tab-groups', 'reader-mode', 'split-view'].includes(action)) {
       openPanel(action);
     } else if (action === 'close-panel') {
       activePanel = null;
@@ -1262,6 +1729,24 @@ window.addEventListener('keydown', async (event) => {
   } else if (command && event.shiftKey && event.key.toLowerCase() === 't') {
     event.preventDefault();
     reopenClosedTab();
+  } else if (command && event.shiftKey && event.key.toLowerCase() === 'n') {
+    event.preventDefault();
+    createNewPrivateTab();
+  } else if (command && event.shiftKey && event.key.toLowerCase() === 'a') {
+    event.preventDefault();
+    openPanel('tab-search');
+  } else if (command && event.shiftKey && event.key.toLowerCase() === 'v') {
+    event.preventDefault();
+    openPanel('vokki');
+  } else if (command && event.shiftKey && event.key.toLowerCase() === 's') {
+    event.preventDefault();
+    openPanel('split-view');
+  } else if (event.altKey && event.key.toLowerCase() === 'r') {
+    event.preventDefault();
+    openPanel('reader-mode');
+  } else if (event.key === 'Escape' && activePanel === 'reader-mode') {
+    activePanel = null;
+    elements.panel.hidden = true;
   } else if (command && event.key.toLowerCase() === 't') {
     event.preventDefault();
     createNewTab();

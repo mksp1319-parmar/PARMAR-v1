@@ -11,6 +11,7 @@ const {
   isTrustedControlUrl,
   navigationPolicy,
   resolveAddressInput,
+  validateCustomSearchUrl,
   validatedControlUrl,
 } = require('../security.cjs');
 
@@ -110,4 +111,22 @@ test('trusted control origin matching rejects redirects and lookalike hostnames'
   ]) {
     assert.equal(isTrustedControlUrl(value, trustedOrigin), false, value);
   }
+});
+
+test('resolveAddressInput supports configured HTTPS search engines and validates custom templates', () => {
+  const startpage = resolveAddressInput('aether browser', { engine: 'startpage' });
+  assert.equal(startpage.ok, true);
+  assert.equal(startpage.kind, 'search');
+  assert.match(startpage.url, /^https:\/\/www\.startpage\.com\/sp\/search\?query=aether%20browser$/);
+
+  const custom = resolveAddressInput('parmar', {
+    engine: 'custom',
+    customUrl: 'https://search.example/find?q={query}',
+  });
+  assert.equal(custom.ok, true);
+  assert.equal(custom.url, 'https://search.example/find?q=parmar');
+
+  assert.equal(validateCustomSearchUrl('http://insecure.example/?q={query}').ok, false);
+  assert.equal(validateCustomSearchUrl('https://user:pass@example.com/?q={query}').ok, false);
+  assert.equal(validateCustomSearchUrl('https://example.com/search').ok, false);
 });

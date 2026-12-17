@@ -2,7 +2,7 @@
 
 const { EventEmitter } = require('node:events');
 const { PassThrough } = require('node:stream');
-const { spawn } = require('node:child_process');
+const { spawn, spawnSync } = require('node:child_process');
 const { randomBytes } = require('node:crypto');
 const fs = require('node:fs');
 const http = require('node:http');
@@ -21,6 +21,25 @@ const {
   verifyIsolationReport,
   verifyIsolationSnapshot,
 } = require('../isolation-probe.cjs');
+
+const liveNamespaceSkipReason = (() => {
+  if (process.platform !== 'linux') return 'Live namespace integration tests require Linux.';
+  if (!['/usr/bin/unshare', '/usr/bin/setpriv', '/usr/sbin/ip']
+    .every((command) => fs.existsSync(command))) {
+    return 'Live namespace integration tests require unshare, setpriv, and ip.';
+  }
+
+  // Probe the exact unprivileged user+network namespace setup used by production.
+  // The separate CI security preflight remains mandatory and fails closed.
+  const probe = spawnSync('/usr/bin/unshare', [
+    '--user', '--map-current-user', '--net', '--fork', '--kill-child=SIGKILL',
+    '--', '/usr/bin/true',
+  ], { encoding: 'utf8', timeout: 3000 });
+  if (probe.error || probe.status !== 0) {
+    return 'Runner does not permit the required unprivileged user/network namespaces.';
+  }
+  return false;
+})();
 
 const validSnapshot = () => ({
   namespaceId: 'net:[4026532228]',
@@ -202,9 +221,7 @@ test('mocked startup timeout kills the isolated process and fails closed', async
 });
 
 test('live Linux namespace prototype keeps the launcher outside and cleans up its isolated child', {
-  skip: process.platform !== 'linux'
-    || !['/usr/bin/unshare', '/usr/bin/setpriv', '/usr/sbin/ip']
-      .every((command) => fs.existsSync(command)),
+  skip: liveNamespaceSkipReason,
 }, async (context) => {
   const parentNamespace = fs.readlinkSync('/proc/self/ns/net');
   const session = await launchOfflineProbe({ startupTimeoutMs: 5000 });
@@ -227,9 +244,7 @@ test('live Linux namespace prototype keeps the launcher outside and cleans up it
 });
 
 test('live broker disconnection terminates the isolated child fail-closed', {
-  skip: process.platform !== 'linux'
-    || !['/usr/bin/unshare', '/usr/bin/setpriv', '/usr/sbin/ip']
-      .every((command) => fs.existsSync(command)),
+  skip: liveNamespaceSkipReason,
 }, async (context) => {
   const session = await launchOfflineProbe({ startupTimeoutMs: 5000 });
   context.after(() => session.stop());
@@ -240,9 +255,7 @@ test('live broker disconnection terminates the isolated child fail-closed', {
 });
 
 test('live production namespace launch cannot reach controlled IPv4/IPv6 loopback, redirect, or WebSocket listeners', {
-  skip: process.platform !== 'linux'
-    || !['/usr/bin/unshare', '/usr/bin/setpriv', '/usr/sbin/ip']
-      .every((command) => fs.existsSync(command))
+  skip: liveNamespaceSkipReason
     || typeof WebSocket !== 'function',
 }, async (context) => {
   const listeners = [];

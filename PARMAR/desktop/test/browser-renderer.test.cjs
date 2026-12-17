@@ -827,8 +827,10 @@ test('settings persist supported preferences and preserve current tab zoom', asy
   const defaultZoom = fields[2].children[1];
   const appearance = fields[3].children[1];
   assert.equal(homepage.disabled, true);
-  assert.equal(appearance.disabled, true);
+  assert.equal(appearance.disabled, false);
   assert.equal(renderer.rootElement.dataset.theme, 'dark');
+  const searchEngine = fields[4].children[1];
+  assert.equal(searchEngine.disabled, false);
 
   startup.value = 'start-page';
   await startup.dispatch('change');

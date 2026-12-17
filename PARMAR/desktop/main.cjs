@@ -66,6 +66,9 @@ if (IS_BROWSER_CHILD) {
   app.setPath('userData', path.join(APP_USER_DATA, 'aether-browser-profile'));
 }
 const tabs = new Map();
+const tabGroups = new Map();
+const splitView = { enabled: false, secondaryTabId: null, ratio: 0.5 };
+let lastViewportBounds = null;
 const activeDownloads = new Map();
 let closedTabHistory = new ClosedTabHistory();
 let controlWindow = null;
@@ -159,6 +162,8 @@ function publicTab(tab) {
       ? 'error'
       : (tab.view.webContents.isLoading() ? 'loading' : 'complete'),
     pinned: tab.pinned,
+    isPrivate: Boolean(tab.isPrivate),
+    groupId: tab.groupId || null,
   };
 }
 
@@ -171,6 +176,8 @@ function sendBrowserState() {
     ...browserStatusPayload(),
     activeTabId,
     tabs: [...tabs.values()].map(publicTab),
+    tabGroups: [...tabGroups.values()],
+    splitView: { ...splitView },
     closedTabCount: closedTabHistory.length,
     stored: aetherStore ? aetherStore.snapshot() : { bookmarks: [], history: [] },
     downloads: aetherStore ? aetherStore.downloadsSnapshot() : [],
@@ -180,20 +187,26 @@ function sendBrowserState() {
 
 function persistTabSession({ zoomFactor = browserZoomFactor, throwOnError = false } = {}) {
   if (!aetherStore) return;
-  const tabIds = [...tabs.keys()];
+  const tabIds = [...tabs.keys()].filter((id) => !tabs.get(id)?.isPrivate);
   try {
-    aetherStore.saveSession({
+    const sessionPayload = {
       tabs: tabIds.map((id) => {
         const tab = tabs.get(id);
-        return {
+        const entry = {
           url: tab?.url || tab?.restoreUrl || null,
           pinned: Boolean(tab?.pinned),
         };
+        if (tab?.groupId && tabGroups.has(tab.groupId)) entry.groupId = tab.groupId;
+        return entry;
       }),
-      activeIndex: Math.max(0, tabIds.indexOf(activeTabId)),
+      activeIndex: tabIds.length ? Math.max(0, tabIds.indexOf(activeTabId)) : 0,
       zoomFactor,
       zoomFactors: tabIds.map((id) => tabs.get(id).view.webContents.getZoomFactor()),
-    });
+    };
+    if (tabGroups.size > 0) {
+      sessionPayload.groups = [...tabGroups.values()].map((g) => ({ ...g }));
+    }
+    aetherStore.saveSession(sessionPayload);
   } catch (error) {
     if (throwOnError) throw error;
     notifyNavigationError(errorMessage(error));
@@ -209,15 +222,41 @@ function persistClosedTabHistory() {
   }
 }
 
+function syncSplitChildViews() {
+  if (!browserWindow || browserWindow.isDestroyed()) return;
+  const keepIds = new Set();
+  if (activeTabId && tabs.has(activeTabId)) keepIds.add(activeTabId);
+  if (splitView.enabled && splitView.secondaryTabId && tabs.has(splitView.secondaryTabId) && splitView.secondaryTabId !== activeTabId) {
+    keepIds.add(splitView.secondaryTabId);
+  }
+  for (const [id, tab] of tabs.entries()) {
+    if (!keepIds.has(id)) {
+      try { browserWindow.contentView.removeChildView(tab.view); } catch {}
+    }
+  }
+  for (const id of keepIds) {
+    const tab = tabs.get(id);
+    if (tab) browserWindow.contentView.addChildView(tab.view);
+  }
+}
+
 function setActiveTab(tabId, { persist = true } = {}) {
   const selected = tabs.get(tabId);
   if (!selected || !browserWindow || browserWindow.isDestroyed()) return false;
-  if (activeTabId) {
+  if (activeTabId && activeTabId !== splitView.secondaryTabId) {
     const previous = tabs.get(activeTabId);
     if (previous) browserWindow.contentView.removeChildView(previous.view);
   }
   activeTabId = tabId;
-  browserWindow.contentView.addChildView(selected.view);
+  if (splitView.enabled && splitView.secondaryTabId === tabId) {
+    const fallback = [...tabs.keys()].find((id) => id !== tabId) || null;
+    if (fallback) splitView.secondaryTabId = fallback;
+    else {
+      splitView.enabled = false;
+      splitView.secondaryTabId = null;
+    }
+  }
+  syncSplitChildViews();
   selected.view.webContents.focus();
   updateActiveTabBounds();
   sendBrowserState();
@@ -230,7 +269,7 @@ function updateActiveTabBounds(bounds) {
   const tab = tabs.get(activeTabId);
   if (!tab) return;
   const contentSize = browserWindow.getContentSize();
-  const candidate = bounds || tab.lastBounds || {
+  const candidate = bounds || lastViewportBounds || tab.lastBounds || {
     x: 0,
     y: DEFAULT_VIEW_TOP,
     width: contentSize[0],
@@ -242,8 +281,24 @@ function updateActiveTabBounds(bounds) {
   const y = Math.max(0, Math.min(Math.round(candidate.y), contentSize[1]));
   const width = Math.max(0, Math.min(Math.round(candidate.width), contentSize[0] - x));
   const height = Math.max(0, Math.min(Math.round(candidate.height), contentSize[1] - y));
-  tab.lastBounds = { x, y, width, height };
-  tab.view.setBounds(tab.lastBounds);
+  lastViewportBounds = { x, y, width, height };
+
+  const secondary = splitView.enabled && splitView.secondaryTabId && splitView.secondaryTabId !== activeTabId
+    ? tabs.get(splitView.secondaryTabId)
+    : null;
+  if (secondary) {
+    const divider = 6;
+    const usable = Math.max(0, width - divider);
+    const leftWidth = Math.round(usable * splitView.ratio);
+    const rightWidth = Math.max(0, usable - leftWidth);
+    tab.lastBounds = { x, y, width: leftWidth, height };
+    tab.view.setBounds(tab.lastBounds);
+    secondary.lastBounds = { x: x + leftWidth + divider, y, width: rightWidth, height };
+    secondary.view.setBounds(secondary.lastBounds);
+  } else {
+    tab.lastBounds = { x, y, width, height };
+    tab.view.setBounds(tab.lastBounds);
+  }
 }
 
 function notifyNavigationError(message) {
@@ -689,6 +744,20 @@ function showTabManagementMenu(tab) {
       label: tab.pinned ? 'Unpin Tab' : 'Pin Tab',
       click: () => changeTabPin(tab, !tab.pinned),
     },
+    {
+      label: tab.groupId ? 'Remove from Group' : 'Add to New Group',
+      click: () => {
+        if (tab.groupId) {
+          tab.groupId = null;
+        } else {
+          const gid = randomUUID();
+          tabGroups.set(gid, { id: gid, title: `Group ${tabGroups.size + 1}`, color: 'gold', collapsed: false });
+          tab.groupId = gid;
+        }
+        sendBrowserState();
+        persistTabSession();
+      },
+    },
     { type: 'separator' },
     {
       label: 'Move Tab Left',
@@ -726,6 +795,8 @@ function createTab({
   persist = true,
   zoomFactor = browserZoomFactor,
   pinned = false,
+  isPrivate = false,
+  groupId = null,
 } = {}) {
   if (!browserWindow || browserWindow.isDestroyed()) throw new Error('AETHER browser window is unavailable.');
   if (tabs.size >= MAX_TABS) throw new Error(`AETHER supports at most ${MAX_TABS} tabs.`);
@@ -746,24 +817,34 @@ function createTab({
     throw new TypeError('The restored AETHER tab zoom is invalid.');
   }
   const id = randomUUID();
+  const tabSession = isPrivate
+    ? session.fromPartition(`aether-private-${id}`)
+    : browserSession;
+  if (isPrivate) {
+    tabSession.setPermissionRequestHandler((_wc, permission, callback) => {
+      callback(permissionDecision(permission, REMOTE_BROWSING_ENABLED).allowed);
+    });
+  }
   const view = new WebContentsView({
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
       webSecurity: true,
-      session: browserSession,
+      session: tabSession,
     },
   });
   const tab = {
     id,
     view,
-    title: 'New Tab',
+    title: isPrivate ? 'Private Tab' : 'New Tab',
     url: '',
     restoreUrl: safeRestoreUrl,
     error: null,
     lastBounds: null,
     pinned: Boolean(pinned),
+    isPrivate: Boolean(isPrivate),
+    groupId: typeof groupId === 'string' && tabGroups.has(groupId) ? groupId : null,
   };
   tabs.set(id, tab);
 
@@ -833,7 +914,7 @@ function createTab({
     }
     tab.error = null;
     const policy = navigationPolicy(safeUrl);
-    if (policy.allowed && aetherStore) {
+    if (policy.allowed && aetherStore && !tab.isPrivate) {
       try {
         aetherStore.addHistory({ title: tab.title, url: safeUrl, visitedAt: Date.now() });
       } catch (error) {
@@ -850,7 +931,7 @@ function createTab({
     tab.url = safeUrl;
     tab.restoreUrl = null;
     tab.error = null;
-    if (navigationPolicy(safeUrl).allowed && aetherStore) {
+    if (navigationPolicy(safeUrl).allowed && aetherStore && !tab.isPrivate) {
       try {
         aetherStore.addHistory({ title: tab.title, url: safeUrl, visitedAt: Date.now() });
       } catch (error) {
@@ -882,15 +963,21 @@ function closeTab(tabId) {
     notifyNavigationError('Unpin this tab before closing it.');
     return false;
   }
-  closedTabHistory.push({
-    url: tab.url || null,
-    restoreUrl: tab.restoreUrl,
-    zoomFactor: tab.view.webContents.getZoomFactor(),
-  });
-  persistClosedTabHistory();
+  if (!tab.isPrivate) {
+    closedTabHistory.push({
+      url: tab.url || null,
+      restoreUrl: tab.restoreUrl,
+      zoomFactor: tab.view.webContents.getZoomFactor(),
+    });
+    persistClosedTabHistory();
+  }
   const wasActive = activeTabId === tabId;
   if (wasActive && browserWindow && !browserWindow.isDestroyed()) {
     browserWindow.contentView.removeChildView(tab.view);
+  }
+  if (splitView.secondaryTabId === tabId) {
+    splitView.enabled = false;
+    splitView.secondaryTabId = null;
   }
   tabs.delete(tabId);
   disposeTabWebContents(tab);
@@ -1099,6 +1186,271 @@ function registerBrowserHandlers() {
     createTab();
     return { ok: true };
   });
+  registerHandler('aether:create-private-tab', async () => {
+    createTabFromUserAction({ isPrivate: true, persist: false });
+    return { ok: true };
+  });
+  registerHandler('aether:create-tab-group', async (payload) => {
+    const title = typeof payload?.title === 'string' && payload.title.trim()
+      ? payload.title.trim().slice(0, 60)
+      : `Group ${tabGroups.size + 1}`;
+    const color = ['gold', 'cyan', 'emerald', 'rose', 'slate'].includes(payload?.color)
+      ? payload.color
+      : 'gold';
+    const gid = randomUUID();
+    tabGroups.set(gid, { id: gid, title, color, collapsed: false });
+    if (payload?.tabId && tabs.has(payload.tabId)) {
+      tabs.get(payload.tabId).groupId = gid;
+    }
+    sendBrowserState();
+    persistTabSession();
+    return { ok: true, groupId: gid };
+  });
+  registerHandler('aether:rename-tab-group', async (groupId, title) => {
+    const group = tabGroups.get(groupId);
+    if (!group || typeof title !== 'string' || !title.trim()) {
+      return { ok: false, error: 'The tab group or title is invalid.' };
+    }
+    group.title = title.trim().slice(0, 60);
+    sendBrowserState();
+    persistTabSession();
+    return { ok: true };
+  });
+  registerHandler('aether:toggle-tab-group', async (groupId) => {
+    const group = tabGroups.get(groupId);
+    if (!group) return { ok: false, error: 'Tab group not found.' };
+    group.collapsed = !group.collapsed;
+    sendBrowserState();
+    persistTabSession();
+    return { ok: true };
+  });
+  registerHandler('aether:assign-tab-group', async (tabId, groupId) => {
+    const tab = tabs.get(tabId);
+    if (!tab) return { ok: false, error: 'Tab not found.' };
+    if (groupId !== null && !tabGroups.has(groupId)) {
+      return { ok: false, error: 'Tab group not found.' };
+    }
+    tab.groupId = groupId;
+    sendBrowserState();
+    persistTabSession();
+    return { ok: true };
+  });
+  registerHandler('aether:reorder-tab-groups', async (groupIds) => {
+    if (!Array.isArray(groupIds) || groupIds.length !== tabGroups.size || groupIds.some((id) => !tabGroups.has(id))) {
+      return { ok: false, error: 'Invalid tab group order.' };
+    }
+    const ordered = groupIds.map((id) => [id, tabGroups.get(id)]);
+    tabGroups.clear();
+    for (const [id, group] of ordered) tabGroups.set(id, group);
+    sendBrowserState();
+    persistTabSession();
+    return { ok: true };
+  });
+  registerHandler('aether:extract-reader-content', async (id) => {
+    const tab = tabs.get(id);
+    if (!tab) return { ok: false, error: 'Tab not found.' };
+    const currentUrl = tab.url || '';
+    if (!currentUrl || currentUrl.startsWith('file:')) {
+      return {
+        ok: true,
+        title: tab.title || 'AETHER Start Page',
+        byline: 'AETHER Reader Mode',
+        url: 'AETHER Local Start Page',
+        paragraphs: [
+          'This tab is currently showing the local AETHER Start Page.',
+          'Open an HTTPS article or webpage (when remote browsing is enabled) to extract clean, distraction-free text here.',
+        ],
+      };
+    }
+    try {
+      const extracted = await tab.view.webContents.executeJavaScript(`(() => {
+        const root = document.querySelector('article, main, [role="main"]') || document.body;
+        const title = (document.querySelector('h1')?.innerText || document.title || '').trim().slice(0, 300);
+        const byline = (document.querySelector('[rel="author"], .byline, [itemprop="author"]')?.innerText || '').trim().slice(0, 120);
+        const nodes = root ? Array.from(root.querySelectorAll('h1, h2, h3, p, li, blockquote')) : [];
+        const paragraphs = [];
+        let total = 0;
+        for (const el of nodes) {
+          const text = (el.innerText || '').replace(/\s+/g, ' ').trim();
+          if (text.length < 20) continue;
+          paragraphs.push(text.slice(0, 2000));
+          total += text.length;
+          if (paragraphs.length >= 200 || total >= 80000) break;
+        }
+        return { title, byline, paragraphs };
+      })()`, true);
+      return {
+        ok: true,
+        title: extracted?.title || tab.title || 'Reader Mode',
+        byline: extracted?.byline || '',
+        url: currentUrl,
+        paragraphs: Array.isArray(extracted?.paragraphs) && extracted.paragraphs.length
+          ? extracted.paragraphs
+          : ['No readable article paragraphs were detected on this page.'],
+      };
+    } catch {
+      return {
+        ok: false,
+        error: 'Could not extract readable content from this page.',
+      };
+    }
+  });
+  registerHandler('aether:toggle-split-view', async (secondaryTabId = null) => {
+    if (splitView.enabled) {
+      splitView.enabled = false;
+      splitView.secondaryTabId = null;
+      syncSplitChildViews();
+      updateActiveTabBounds();
+      sendBrowserState();
+      return { ok: true, enabled: false };
+    }
+    let secondaryId = secondaryTabId && tabs.has(secondaryTabId) && secondaryTabId !== activeTabId
+      ? secondaryTabId
+      : [...tabs.keys()].find((id) => id !== activeTabId) || null;
+    if (!secondaryId) {
+      if (tabs.size >= MAX_TABS) {
+        return { ok: false, error: `AETHER supports at most ${MAX_TABS} tabs.` };
+      }
+      const prevActive = activeTabId;
+      secondaryId = createTab({ persist: false });
+      setActiveTab(prevActive, { persist: false });
+    }
+    splitView.enabled = true;
+    splitView.secondaryTabId = secondaryId;
+    syncSplitChildViews();
+    updateActiveTabBounds();
+    sendBrowserState();
+    return { ok: true, enabled: true, secondaryTabId: secondaryId };
+  });
+  registerHandler('aether:set-split-ratio', async (ratio) => {
+    if (!Number.isFinite(ratio) || ratio < 0.25 || ratio > 0.75) {
+      return { ok: false, error: 'Split ratio must be between 0.25 and 0.75.' };
+    }
+    splitView.ratio = ratio;
+    updateActiveTabBounds();
+    sendBrowserState();
+    return { ok: true, ratio };
+  });
+  registerHandler('aether:set-split-tab', async (tabId) => {
+    if (!tabs.has(tabId) || tabId === activeTabId) {
+      return { ok: false, error: 'Select a different open tab for the secondary pane.' };
+    }
+    splitView.enabled = true;
+    splitView.secondaryTabId = tabId;
+    syncSplitChildViews();
+    updateActiveTabBounds();
+    sendBrowserState();
+    return { ok: true };
+  });
+  registerHandler('aether:close-split-view', async (keepSide = 'left') => {
+    if (!splitView.enabled) return { ok: true };
+    const secondaryId = splitView.secondaryTabId;
+    splitView.enabled = false;
+    splitView.secondaryTabId = null;
+    if (keepSide === 'right' && secondaryId && tabs.has(secondaryId)) {
+      setActiveTab(secondaryId, { persist: false });
+    } else {
+      syncSplitChildViews();
+      updateActiveTabBounds();
+      sendBrowserState();
+    }
+    return { ok: true };
+  });
+  registerHandler('aether:duplicate-tab', async (id) => {
+    if (typeof id !== 'string' || !TAB_ID_PATTERN.test(id)) {
+      return { ok: false, error: 'The tab identifier is invalid.' };
+    }
+    const tab = tabs.get(id);
+    if (!tab) return { ok: false, error: 'This tab is no longer available.' };
+    const duplicatedId = duplicateTab(tab);
+    return duplicatedId
+      ? { ok: true }
+      : { ok: false, error: 'The tab could not be duplicated.' };
+  });
+  registerHandler('aether:ask-vokki', async (payload) => {
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+      return { ok: false, error: 'Invalid VOKKI request.' };
+    }
+    const prompt = typeof payload.prompt === 'string' ? payload.prompt.trim() : '';
+    if (!prompt || prompt.length > 4000) {
+      return { ok: false, error: 'Enter a prompt up to 4000 characters.' };
+    }
+    const targetTab = payload.tabId && TAB_ID_PATTERN.test(payload.tabId) ? tabs.get(payload.tabId) : null;
+    const includeContext = Boolean(payload.includePageContext) && Boolean(targetTab) && !targetTab.isPrivate;
+    const pageContext = includeContext
+      ? { title: targetTab.title, url: targetTab.url || targetTab.restoreUrl || '' }
+      : null;
+
+    let controlOrigin;
+    try {
+      controlOrigin = validatedControlUrl(CONTROL_URL);
+    } catch {
+      return {
+        ok: false,
+        offline: true,
+        error: 'PARMAR VOKKI backend URL is not configured as a trusted loopback endpoint.',
+      };
+    }
+
+    try {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 4000);
+      const message = pageContext
+        ? `[Page: ${pageContext.title} (${pageContext.url})]\n\n${prompt}`
+        : prompt;
+      const response = await fetch(`${controlOrigin}/api/chat`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          message,
+          language: 'en',
+          assistant_surface: 'voki',
+        }),
+        signal: controller.signal,
+      });
+      clearTimeout(timeout);
+      if (response.status === 401 || response.status === 403) {
+        return {
+          ok: false,
+          offline: false,
+          authRequired: true,
+          error: 'PARMAR VOKKI requires an authenticated PARMAR session on the control plane.',
+        };
+      }
+      if (!response.ok) {
+        return {
+          ok: false,
+          offline: true,
+          error: `PARMAR VOKKI backend returned status ${response.status}. AETHER is operating in standalone mode.`,
+        };
+      }
+      const data = await response.json();
+      if (data?.provider_error) {
+        return {
+          ok: false,
+          offline: true,
+          error: typeof data?.message === 'string'
+            ? data.message
+            : 'PARMAR VOKKI AI provider is unavailable.',
+        };
+      }
+      const reply = typeof data?.reply === 'string'
+        ? data.reply
+        : (typeof data?.message === 'string' ? data.message : 'VOKKI responded without text.');
+      return {
+        ok: true,
+        reply,
+        provider: typeof data?.provider === 'string' ? data.provider : 'PARMAR VOKKI',
+        usedPageContext: includeContext,
+      };
+    } catch {
+      return {
+        ok: false,
+        offline: true,
+        error: 'PARMAR VOKKI backend is offline. AETHER is running in standalone mode.',
+      };
+    }
+  });
   registerHandler('aether:activate-tab', async (id) => ({
     ok: setActiveTab(typeof id === 'string' ? id : ''),
   }));
@@ -1150,7 +1502,11 @@ function registerBrowserHandlers() {
     return { ok: true };
   });
   registerHandler('aether:navigate', async (value, id) => {
-    const result = resolveAddressInput(value);
+    const prefs = aetherStore ? aetherStore.preferencesSnapshot() : {};
+    const result = resolveAddressInput(value, {
+      engine: prefs.searchEngine,
+      customUrl: prefs.customSearchUrl,
+    });
     if (!result.ok) return { ok: false, error: result.reason };
     const tab = tabs.get(id);
     if (!tab || id !== activeTabId) {
@@ -1413,6 +1769,9 @@ async function createBrowserWindow({ newTab = false } = {}) {
       disposeTabWebContents(tab);
     }
     tabs.clear();
+    tabGroups.clear();
+    splitView.enabled = false;
+    splitView.secondaryTabId = null;
     activeTabId = null;
     if (browserWindow === createdWindow) {
       browserWindow = null;
@@ -1428,10 +1787,15 @@ async function createBrowserWindow({ newTab = false } = {}) {
       }
       createdWindow.show();
       if (preferences.startupBehavior === 'restore-session' && savedSession.tabs.length) {
-        const restoredIds = savedSession.tabs.map(({ url, pinned }, index) => (
+        tabGroups.clear();
+        for (const group of (savedSession.groups || [])) {
+          tabGroups.set(group.id, { ...group });
+        }
+        const restoredIds = savedSession.tabs.map(({ url, pinned, groupId }, index) => (
           createTab({
             restoreUrl: url,
             pinned,
+            groupId: groupId || null,
             zoomFactor: savedSession.zoomFactors[index] ?? savedSession.zoomFactor,
             persist: false,
           })

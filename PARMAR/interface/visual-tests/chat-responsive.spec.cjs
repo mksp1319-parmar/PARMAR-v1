@@ -41,7 +41,7 @@ async function openChat(page) {
   if (await navigationToggle.getAttribute('aria-expanded') === 'false') {
     await navigationToggle.click();
   }
-  await page.locator('#sidebar [data-section="chat"]').click();
+  await page.locator('#sidebar button.nav-item[data-section="chat"]').click();
   if (await page.evaluate(() => window.innerWidth <= 920)) {
     await expect(page.locator('body')).toHaveAttribute('data-left-panel-state', 'closed', { timeout: 10_000 });
   }

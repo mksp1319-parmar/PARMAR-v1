@@ -4,6 +4,33 @@ const net = require('node:net');
 
 const REMOTE_BROWSING_ENABLED = false;
 const MAX_ADDRESS_LENGTH = 2048;
+const SEARCH_ENGINES = Object.freeze({
+  duckduckgo: 'https://html.duckduckgo.com/html/?q=',
+  startpage: 'https://www.startpage.com/sp/search?query=',
+  ecosia: 'https://www.ecosia.org/search?q=',
+  wikipedia: 'https://en.wikipedia.org/w/index.php?search=',
+});
+const SUPPORTED_SEARCH_ENGINES = Object.freeze([...Object.keys(SEARCH_ENGINES), 'custom']);
+
+function validateCustomSearchUrl(template) {
+  if (typeof template !== 'string') {
+    return { ok: false, reason: 'Enter a custom HTTPS search URL containing {query}.' };
+  }
+  const trimmed = template.trim();
+  if (!trimmed || trimmed.length > MAX_ADDRESS_LENGTH || !trimmed.includes('{query}')) {
+    return { ok: false, reason: 'Custom search URL must be HTTPS and include {query}.' };
+  }
+  let probe;
+  try {
+    probe = new URL(trimmed.replace(/\{query\}/g, 'aether'));
+  } catch {
+    return { ok: false, reason: 'Custom search URL is not a valid HTTPS URL.' };
+  }
+  if (probe.protocol !== 'https:' || !probe.hostname || probe.username || probe.password) {
+    return { ok: false, reason: 'Custom search URL must be a credential-free HTTPS URL.' };
+  }
+  return { ok: true, url: trimmed };
+}
 
 function validatedControlUrl(value) {
   let target;
@@ -39,7 +66,21 @@ function isTrustedControlUrl(value, controlUrl) {
   }
 }
 
-function resolveAddressInput(value) {
+function buildSearchUrl(query, searchConfig = {}) {
+  const encoded = encodeURIComponent(query);
+  if (searchConfig && searchConfig.engine === 'custom') {
+    const custom = validateCustomSearchUrl(searchConfig.customUrl);
+    if (custom.ok) {
+      return new URL(custom.url.replace(/\{query\}/g, encoded));
+    }
+  }
+  const engineKey = searchConfig && Object.hasOwn(SEARCH_ENGINES, searchConfig.engine)
+    ? searchConfig.engine
+    : 'duckduckgo';
+  return new URL(`${SEARCH_ENGINES[engineKey]}${encoded}`);
+}
+
+function resolveAddressInput(value, searchConfig = {}) {
   if (typeof value !== 'string') {
     return { ok: false, reason: 'Enter a web address or search query.' };
   }
@@ -60,7 +101,7 @@ function resolveAddressInput(value) {
   let target;
   try {
     if (isSearch) {
-      target = new URL(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(input)}`);
+      target = buildSearchUrl(input, searchConfig);
     } else {
       target = new URL(isExplicitHttpsUrl ? input : `https://${input}`);
     }
@@ -105,8 +146,11 @@ function navigationPolicy(url) {
 module.exports = {
   MAX_ADDRESS_LENGTH,
   REMOTE_BROWSING_ENABLED,
+  SEARCH_ENGINES,
+  SUPPORTED_SEARCH_ENGINES,
   isTrustedControlUrl,
   navigationPolicy,
   resolveAddressInput,
+  validateCustomSearchUrl,
   validatedControlUrl,
 };
