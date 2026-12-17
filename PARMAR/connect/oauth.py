@@ -51,10 +51,16 @@ def _valid_https_identifier(value: object) -> bool:
         _ = parsed.port
     except ValueError:
         return False
+    # Empty delimiters ("?" / "#") and an empty explicit port are still
+    # ambiguous identifier spellings even though urlsplit exposes empty values.
     return (
         parsed.scheme == "https" and bool(parsed.hostname)
         and parsed.username is None and parsed.password is None
         and not parsed.query and not parsed.fragment
+        and "?" not in value and "#" not in value
+        and not parsed.netloc.endswith(":")
+        and not parsed.hostname.endswith(".")
+        and "%" not in parsed.netloc
     )
 
 
