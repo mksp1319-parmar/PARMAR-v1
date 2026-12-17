@@ -79,6 +79,7 @@ jobs:
       - name: Test decoded vertex skinning and weighted body coverage
         run: python3 -m unittest discover -s tests -p 'test_voki_skinning_validation.py' -v
       - name: Render and verify facial expressions and visemes for all 13 candidates
+        timeout-minutes: 70
         run: |
           set -euo pipefail
           for id in riven nyra althea javian nikush avika spark arvian elara pram siena nexra kiara; do
