@@ -11,33 +11,10 @@ from datetime import datetime
 import sqlite3
 from types import MappingProxyType
 from typing import Callable, Mapping
-from urllib.parse import urlsplit
-
 from .mcp import AuthorizationContext
 
-from .oauth import OAuthClientRegistry
+from .oauth import OAuthClientRegistry, _valid_https_identifier
 from .sqlite_invitations import AuthorizationCodeError, SQLiteInvitationRegistry
-
-
-def _valid_https_identifier(value: object) -> bool:
-    """Accept only absolute HTTPS identifiers without credentials or query data."""
-    if not isinstance(value, str) or not value or len(value) > 2048:
-        return False
-    if any(ord(char) <= 32 or ord(char) == 127 for char in value):
-        return False
-    try:
-        parsed = urlsplit(value)
-        _ = parsed.port
-    except ValueError:
-        return False
-    return (
-        parsed.scheme == "https"
-        and bool(parsed.hostname)
-        and parsed.username is None
-        and parsed.password is None
-        and not parsed.query
-        and not parsed.fragment
-    )
 
 
 @dataclass(frozen=True)
