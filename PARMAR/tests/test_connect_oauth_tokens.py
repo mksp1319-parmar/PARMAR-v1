@@ -3102,3 +3102,58 @@ def test_concurrent_refresh_rotation_and_consent_revocation_leave_no_live_tokens
             "SELECT COUNT(*) FROM connect_oauth_refresh_tokens WHERE family_id=? AND status='active'",
             (family_id,),
         ).fetchone()[0] == 0
+
+def test_concurrent_access_token_resolution_and_consent_revocation_obey_commit_order(
+    registry, endpoint,
+):
+    issued = endpoint.handle(code_form(issue_code(registry)), now=NOW + timedelta(seconds=1))
+    assert issued.status_code == 200
+    access = issued.body["access_token"]
+    with registry._connect() as db:
+        family = db.execute(
+            "SELECT family_id, request_id FROM connect_oauth_families"
+        ).fetchone()
+    family_id, request_id = family["family_id"], family["request_id"]
+    gate = Barrier(2)
+
+    def resolve():
+        gate.wait(timeout=5)
+        return registry.resolve_access_token(
+            access_token=access, issuer=ISSUER, resource=RESOURCE,
+            now=NOW + timedelta(seconds=2),
+        )
+
+    def revoke():
+        gate.wait(timeout=5)
+        return registry.revoke_consent(
+            owner_id="owner-1", request_id=request_id,
+            reason_code="owner_withdrawn", now=NOW + timedelta(seconds=2),
+        )
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        resolve_future = pool.submit(resolve)
+        revoke_future = pool.submit(revoke)
+        resolution = resolve_future.result(timeout=15)
+        assert revoke_future.result(timeout=15) is True
+
+    # A resolution that acquires the SQLite write lock first may complete
+    # before revocation. Once revocation commits, every subsequent resolution
+    # must fail and the persisted credential family must be revoked.
+    assert resolution is None or resolution["owner_id"] == "owner-1"
+    assert registry.resolve_access_token(
+        access_token=access, issuer=ISSUER, resource=RESOURCE,
+        now=NOW + timedelta(seconds=3),
+    ) is None
+    with registry._connect() as db:
+        assert db.execute(
+            "SELECT status FROM connect_oauth_families WHERE family_id=?",
+            (family_id,),
+        ).fetchone()["status"] == "revoked"
+        assert db.execute(
+            "SELECT status FROM connect_oauth_access_tokens WHERE family_id=?",
+            (family_id,),
+        ).fetchone()["status"] == "revoked"
+        assert db.execute(
+            "SELECT COUNT(*) FROM connect_consent_revocations WHERE request_id=?",
+            (request_id,),
+        ).fetchone()[0] == 1
