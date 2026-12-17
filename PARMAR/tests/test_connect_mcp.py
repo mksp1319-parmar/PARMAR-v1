@@ -71,6 +71,27 @@ def test_tool_calls_require_server_verified_authentication(server, tool_name):
     assert response["result"]["structuredContent"]["code"] == "AUTHENTICATION_REQUIRED"
 
 
+
+def test_tool_calls_reject_expired_server_verified_authorization(server):
+    expired = AuthorizationContext(
+        subject="verified-client-1",
+        scopes=frozenset({"connect.tools.read"}),
+        owner_id="owner-1",
+        client_id="verified-client-1",
+        issuer="https://parmar.example",
+        resource="https://parmar.example/mcp",
+        expires_at=__import__("datetime").datetime(
+            2000, 1, 1, tzinfo=__import__("datetime").timezone.utc
+        ),
+    )
+    response = server.handle(
+        rpc("tools/call", params={"name": "parmar.get_status", "arguments": {}}),
+        authorization=expired,
+    )
+    assert response["result"]["isError"] is True
+    assert response["result"]["structuredContent"]["code"] == "AUTHENTICATION_REQUIRED"
+
+
 def test_tool_calls_require_read_only_scope(server):
     response = server.handle(
         rpc("tools/call", params={"name": "parmar.get_status", "arguments": {}}),
