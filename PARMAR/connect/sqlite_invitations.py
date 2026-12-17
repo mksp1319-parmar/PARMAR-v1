@@ -966,10 +966,21 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                 db.commit()
                 return None
             db.commit()
+        try:
+            stored_scopes = json.loads(row["scopes_json"])
+        except (TypeError, ValueError):
+            return None
+        if (
+            not isinstance(stored_scopes, list)
+            or not stored_scopes
+            or any(not isinstance(scope, str) or not scope.strip() for scope in stored_scopes)
+            or len(stored_scopes) != len(set(stored_scopes))
+        ):
+            return None
         return {
             "owner_id": row["owner_id"], "client_id": row["client_id"],
             "issuer": row["issuer"], "resource": row["resource"],
-            "scopes": frozenset(json.loads(row["scopes_json"])),
+            "scopes": frozenset(stored_scopes),
             "expires_at": self._stored_datetime(row["token_expires_at"]),
         }
 
