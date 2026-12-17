@@ -1,4 +1,5 @@
 import base64
+import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 import hashlib
@@ -130,6 +131,57 @@ def test_authorization_code_exchange_issues_opaque_resource_bound_tokens(registr
         resource=RESOURCE,
         now=NOW + timedelta(seconds=2),
     ) is None
+
+
+def test_authorization_code_exchange_rolls_back_all_records_on_token_insert_failure(registry):
+    code = issue_code(registry)
+    with registry._connect() as db:
+        db.execute("""
+            CREATE TRIGGER fail_connect_refresh_insert
+            BEFORE INSERT ON connect_oauth_refresh_tokens
+            BEGIN
+                SELECT RAISE(ABORT, 'injected refresh-token insert failure');
+            END
+        """)
+
+    with pytest.raises(sqlite3.IntegrityError, match="injected refresh-token insert failure"):
+        registry.exchange_authorization_code(
+            code=code,
+            client_id=CLIENT.client_id,
+            redirect_uri=CLIENT.redirect_uris[0],
+            code_verifier=VERIFIER,
+            issuer=ISSUER,
+            resource=RESOURCE,
+            now=NOW + timedelta(seconds=1),
+        )
+
+    with registry._connect() as db:
+        assert db.execute(
+            "SELECT status FROM connect_oauth_codes"
+        ).fetchone()["status"] == "issued"
+        assert db.execute("SELECT COUNT(*) FROM connect_oauth_families").fetchone()[0] == 0
+        assert db.execute("SELECT COUNT(*) FROM connect_oauth_access_tokens").fetchone()[0] == 0
+        assert db.execute("SELECT COUNT(*) FROM connect_oauth_refresh_tokens").fetchone()[0] == 0
+        db.execute("DROP TRIGGER fail_connect_refresh_insert")
+
+    retry = registry.exchange_authorization_code(
+        code=code,
+        client_id=CLIENT.client_id,
+        redirect_uri=CLIENT.redirect_uris[0],
+        code_verifier=VERIFIER,
+        issuer=ISSUER,
+        resource=RESOURCE,
+        now=NOW + timedelta(seconds=2),
+    )
+    assert retry["access_token"]
+    assert retry["refresh_token"]
+    with registry._connect() as db:
+        assert db.execute(
+            "SELECT status FROM connect_oauth_codes"
+        ).fetchone()["status"] == "consumed"
+        assert db.execute("SELECT COUNT(*) FROM connect_oauth_families").fetchone()[0] == 1
+        assert db.execute("SELECT COUNT(*) FROM connect_oauth_access_tokens").fetchone()[0] == 1
+        assert db.execute("SELECT COUNT(*) FROM connect_oauth_refresh_tokens").fetchone()[0] == 1
 
 
 def test_only_token_digests_are_persisted(registry, endpoint):
