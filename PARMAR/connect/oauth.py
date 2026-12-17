@@ -60,6 +60,7 @@ def _valid_https_identifier(value: object) -> bool:
         and "?" not in value and "#" not in value
         and not parsed.netloc.endswith(":")
         and not parsed.hostname.endswith(".")
+        and not parsed.path.endswith(":")
         and "%" not in parsed.netloc
     )
 
