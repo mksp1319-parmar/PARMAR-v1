@@ -268,7 +268,7 @@ jobs:
             node -p "require('./node_modules/electron/package.json').version"
             node -p "require('./node_modules/electron-builder/package.json').version"
             dpkg-query -W -f='${Version}\n' xvfb
-            /usr/bin/xdotool version
+            dpkg-query -W -f='${Version}\n' xdotool
             /usr/bin/convert -version | head -n 1
           } | tee "$AETHER_EVIDENCE_DIR/runtime-tool-versions.log"
           node --test test/electron-runtime-provisioning.test.cjs
