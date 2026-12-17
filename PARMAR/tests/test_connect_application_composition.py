@@ -1,12 +1,15 @@
+import base64
+import hashlib
+import json
 from datetime import datetime, timedelta, timezone
 import ssl
-from urllib.parse import urlencode
+from urllib.parse import parse_qs, quote, urlencode, urlsplit
 from uuid import UUID, uuid4
 
 import pytest
 
-from PARMAR.connect.host_factory import create_parmar_connect_https_host
 from PARMAR.connect.host_boundary import BoundedHTTPRequest
+from PARMAR.connect.http import MCP_PROTOCOL_VERSION
 from PARMAR.connect.https_host import HostAuthorizationContext
 from PARMAR.connect.oauth import OAuthClientRegistration, OAuthClientRegistry
 from PARMAR.connect.sqlite_invitations import SQLiteInvitationRegistry
@@ -18,7 +21,8 @@ from PARMAR.interface import futuristic_app
 ISSUER = "https://parmar.example"
 RESOURCE = "https://parmar.example/mcp"
 CLIENT_ID = "application-composition-client"
-CHALLENGE = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
+VERIFIER = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
+CHALLENGE = base64.urlsafe_b64encode(hashlib.sha256(VERIFIER.encode()).digest()).rstrip(b"=").decode()
 AUTH_PARAMS = {
     "response_type": "code",
     "resource": RESOURCE,
@@ -116,6 +120,56 @@ def test_application_composition_uses_live_app_session_and_connect_consent_store
     assert "Location" in response.headers
     assert host._active_connections == 0
     assert registry.approved_for_owner(owner_id=owner_id)[0].request_id == approved.request_id
+
+    # Continue through PKCE exchange and the application's bearer-token resolver.
+    code = parse_qs(urlsplit(response.headers["Location"]).query)["code"][0]
+    token_form = (
+        "grant_type=authorization_code"
+        "&client_id=" + CLIENT_ID
+        + "&code=" + code
+        + "&redirect_uri=" + quote(AUTH_PARAMS["redirect_uri"], safe="")
+        + "&code_verifier=" + VERIFIER
+        + "&resource=" + quote(RESOURCE, safe="")
+    ).encode()
+    token_response = host._adapter.handle(
+        "POST",
+        "/oauth/token",
+        token_form,
+        {
+            "content-type": "application/x-www-form-urlencoded",
+            "content-length": str(len(token_form)),
+        },
+    )
+    assert token_response is not None
+    assert token_response.status == 200
+    access_token = json.loads(token_response.body)["access_token"]
+
+    rpc_body = json.dumps({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/call",
+        "params": {"name": "parmar.get_status", "arguments": {}},
+    }).encode()
+    mcp_headers = {
+        "authorization": "Bearer " + access_token,
+        "content-type": "application/json",
+        "accept": "application/json, text/event-stream",
+        "mcp-protocol-version": MCP_PROTOCOL_VERSION,
+        "content-length": str(len(rpc_body)),
+    }
+    mcp_response = host._adapter.handle("POST", "/mcp", rpc_body, mcp_headers)
+    assert mcp_response.status == 200
+    status = json.loads(mcp_response.body)["result"]["structuredContent"]
+    assert status["runtime_no_go"] == "preserved"
+    assert status["provider_execution"] == "disabled"
+
+    assert registry.revoke_consent(
+        owner_id=owner_id,
+        request_id=approved.request_id,
+        now=datetime.now(timezone.utc),
+    ) is True
+    revoked_response = host._adapter.handle("POST", "/mcp", rpc_body, mcp_headers)
+    assert revoked_response.status == 401
 
 
 def test_application_composition_fails_closed_without_app_session_manager(monkeypatch):
