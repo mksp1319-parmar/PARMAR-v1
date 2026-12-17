@@ -188,6 +188,11 @@ def test_factory_wires_mtls_redemption_only_with_required_client_certificate_ver
         lambda _self, _connection: VerifiedClientIdentity(CLIENT_ID, "Factory Test Client"),
     )
 
+    sessions = type(
+        "TrustedSessions",
+        (),
+        {"resolve_identity": lambda _self, _token: None},
+    )()
     tls_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     with pytest.raises(ValueError, match="client-certificate verification"):
         create_parmar_connect_https_host(
@@ -203,18 +208,13 @@ def test_factory_wires_mtls_redemption_only_with_required_client_certificate_ver
         )
 
     tls_context.verify_mode = ssl.CERT_REQUIRED
-    sessions = type(
-        "TrustedSessions",
-        (),
-        {"resolve_identity": lambda _self, _token: None},
-    )()
     host = create_parmar_connect_https_host(
         tls_context=tls_context,
         discovery=discovery,
         token_handler=token_handler,
         mcp_transport=StreamableHTTPTransport(),
         authorization_handler=authorization_handler,
-        session_manager=object(),
+        session_manager=sessions,
         registry=registry,
         clients=clients,
         client_identity_resolver=resolver,
