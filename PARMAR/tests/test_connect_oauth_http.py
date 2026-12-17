@@ -299,6 +299,9 @@ def test_token_http_handler_returns_safe_invalid_grant_for_bad_credentials(token
 
 def test_external_adapter_end_to_end_redemption_approval_oauth_mcp_and_revocation(tmp_path):
     """Exercise the full in-process protocol path without opening a network listener."""
+    from datetime import datetime, timezone
+
+    current = datetime.now(timezone.utc)
     from PARMAR.connect.client_auth import VerifiedClientIdentity
     from PARMAR.connect.discovery import OAuthDiscovery
     from PARMAR.connect.external_http import ConnectExternalHTTPAdapter
@@ -307,7 +310,7 @@ def test_external_adapter_end_to_end_redemption_approval_oauth_mcp_and_revocatio
 
     registry = SQLiteInvitationRegistry(tmp_path / "connect-e2e.sqlite3")
     invitation = registry.create(
-        owner_id="owner-1", scopes={"connect.tools.read"}, now=NOW
+        owner_id="owner-1", scopes={"connect.tools.read"}, now=current
     )
     discovery = OAuthDiscovery(issuer=ISSUER, resource=RESOURCE, clients=CLIENTS)
     authorization_handler = OAuthAuthorizationHTTPHandler(
@@ -322,7 +325,7 @@ def test_external_adapter_end_to_end_redemption_approval_oauth_mcp_and_revocatio
 
     def resolve_bearer(token):
         resolved = registry.resolve_access_token(
-            access_token=token, issuer=ISSUER, resource=RESOURCE, now=NOW
+            access_token=token, issuer=ISSUER, resource=RESOURCE, now=current
         )
         if resolved is None:
             return None
@@ -371,7 +374,7 @@ def test_external_adapter_end_to_end_redemption_approval_oauth_mcp_and_revocatio
         request_id=request_id,
         decision="accept",
         approved_scopes={"connect.tools.read"},
-        now=NOW,
+        now=current,
     )
 
     # Step 3: trusted owner context selects that approval for OAuth authorization.
@@ -421,7 +424,7 @@ def test_external_adapter_end_to_end_redemption_approval_oauth_mcp_and_revocatio
 
     # Step 6: owner revocation invalidates the issued access token immediately.
     assert registry.revoke_consent(
-        owner_id="owner-1", request_id=approved.request_id, now=NOW
+        owner_id="owner-1", request_id=approved.request_id, now=current
     ) is True
     revoked_response = adapter.handle("POST", "/mcp", rpc_body, mcp_headers)
     assert revoked_response.status == 401
