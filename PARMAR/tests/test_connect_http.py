@@ -97,6 +97,30 @@ def test_tool_call_resolves_server_verified_bearer_token():
     assert json.loads(response.body)["result"]["structuredContent"]["runtime_no_go"] == "preserved"
 
 
+
+def test_tool_call_rejects_expired_authorization_context_at_http_boundary():
+    expired = AuthorizationContext(
+        subject=AUTH.subject,
+        scopes=AUTH.scopes,
+        owner_id=AUTH.owner_id,
+        client_id=AUTH.client_id,
+        issuer=AUTH.issuer,
+        resource=AUTH.resource,
+        expires_at=__import__("datetime").datetime(
+            2000, 1, 1, tzinfo=__import__("datetime").timezone.utc
+        ),
+    )
+    response = post(transport(lambda _token: expired), request("tools/call", params={
+        "name": "parmar.get_status",
+        "arguments": {},
+    }), {
+        "MCP-Protocol-Version": MCP_PROTOCOL_VERSION,
+        "Authorization": "Bearer opaque-token",
+    })
+    assert response.status == 401
+    assert response.headers["WWW-Authenticate"].startswith("Bearer ")
+
+
 def test_invalid_bearer_token_is_not_passed_to_resolver():
     seen = []
     client = transport(lambda token: seen.append(token) or AUTH)
