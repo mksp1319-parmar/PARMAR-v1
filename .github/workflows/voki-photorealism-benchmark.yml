@@ -91,9 +91,10 @@ jobs:
               --name "$upper"
           done
       - name: Upload benchmark candidates and previews
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: PARMAR_VOKKI_PHOTOREALISM_CANDIDATES
           path: dist/
-          if-no-files-found: error
+          if-no-files-found: warn
           retention-days: 30
