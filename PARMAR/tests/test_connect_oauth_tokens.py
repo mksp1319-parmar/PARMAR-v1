@@ -1,4 +1,6 @@
 import base64
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 import hashlib
 import hmac
 import json
@@ -200,6 +202,40 @@ def test_refresh_token_reuse_revokes_entire_token_family(registry, endpoint):
     assert registry.resolve_access_token(
         access_token=rotated.body["access_token"], issuer=ISSUER, resource=RESOURCE, now=NOW + timedelta(seconds=4)
     ) is None
+
+
+def test_concurrent_refresh_replay_revokes_family_atomically(registry, endpoint):
+    initial = endpoint.handle(code_form(issue_code(registry)), now=NOW + timedelta(seconds=1))
+    old_refresh = initial.body["refresh_token"]
+    gate = Barrier(2)
+
+    def rotate():
+        gate.wait(timeout=5)
+        return endpoint.handle({
+            "grant_type": "refresh_token",
+            "client_id": CLIENT.client_id,
+            "refresh_token": old_refresh,
+            "resource": RESOURCE,
+        }, now=NOW + timedelta(seconds=2))
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        responses = list(pool.map(lambda _: rotate(), range(2)))
+
+    assert sorted(response.status_code for response in responses) == [200, 400]
+    successful = next(response for response in responses if response.status_code == 200)
+    assert registry.resolve_access_token(
+        access_token=successful.body["access_token"],
+        issuer=ISSUER, resource=RESOURCE, now=NOW + timedelta(seconds=3),
+    ) is None
+    with registry._connect() as db:
+        family = db.execute("SELECT family_id, status FROM connect_oauth_families").fetchone()
+        assert family["status"] == "revoked"
+        assert {
+            row["status"] for row in db.execute(
+                "SELECT status FROM connect_oauth_refresh_tokens WHERE family_id=?",
+                (family["family_id"],),
+            ).fetchall()
+        } == {"revoked"}
 
 
 def test_token_endpoint_rejects_unknown_client_wrong_resource_and_extra_fields(endpoint):
