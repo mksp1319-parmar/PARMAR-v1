@@ -3,6 +3,7 @@ from urllib.parse import urlencode
 from uuid import UUID, uuid4
 import ssl
 
+from PARMAR.connect.client_auth import MTLSClientRegistry, MutualTLSClientIdentityResolver, VerifiedClientIdentity
 from PARMAR.connect.discovery import OAuthDiscovery
 from PARMAR.connect.host_factory import create_parmar_connect_https_host
 from PARMAR.connect.host_boundary import BoundedHTTPRequest
@@ -147,4 +148,126 @@ def test_factory_rejects_mismatched_registry_and_client_dependencies(tmp_path):
             session_manager=object(),
             registry=registry,
             clients=object(),
+        )
+
+
+
+def test_factory_wires_mtls_redemption_only_with_required_client_certificate_verification(
+    tmp_path, monkeypatch
+):
+    owner_id = str(uuid4())
+    registry = SQLiteInvitationRegistry(tmp_path / "factory-redemption.sqlite3")
+    invitation = registry.create(
+        owner_id=owner_id,
+        scopes={"connect.tools.read"},
+    )
+    clients = OAuthClientRegistry((
+        OAuthClientRegistration(
+            client_id=CLIENT_ID,
+            redirect_uris=("https://client.example/callback",),
+            allowed_scopes=frozenset({"connect.tools.read"}),
+        ),
+    ))
+    discovery = OAuthDiscovery(issuer=ISSUER, resource=RESOURCE, clients=clients)
+    token_service = OAuthTokenEndpoint(
+        registry=registry, clients=clients, issuer=ISSUER, resource=RESOURCE
+    )
+    token_handler = OAuthTokenHTTPHandler(endpoint=token_service)
+    authorization_handler = OAuthAuthorizationHTTPHandler(
+        registry=registry,
+        clients=clients,
+        authorization_endpoint=discovery.authorization_endpoint,
+        resource=RESOURCE,
+    )
+    resolver = MutualTLSClientIdentityResolver(MTLSClientRegistry(()))
+    monkeypatch.setattr(
+        MutualTLSClientIdentityResolver,
+        "__call__",
+        lambda _self, _connection: VerifiedClientIdentity(CLIENT_ID, "Factory Test Client"),
+    )
+
+    tls_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    with pytest.raises(ValueError, match="client-certificate verification"):
+        create_parmar_connect_https_host(
+            tls_context=tls_context,
+            discovery=discovery,
+            token_handler=token_handler,
+            mcp_transport=StreamableHTTPTransport(),
+            authorization_handler=authorization_handler,
+            session_manager=object(),
+            registry=registry,
+            clients=clients,
+            client_identity_resolver=resolver,
+        )
+
+    tls_context.verify_mode = ssl.CERT_REQUIRED
+    host = create_parmar_connect_https_host(
+        tls_context=tls_context,
+        discovery=discovery,
+        token_handler=token_handler,
+        mcp_transport=StreamableHTTPTransport(),
+        authorization_handler=authorization_handler,
+        session_manager=object(),
+        registry=registry,
+        clients=clients,
+        client_identity_resolver=resolver,
+    )
+
+    import json
+
+    body = json.dumps({
+        "invitation_id": invitation.invitation_id,
+        "invitation_token": invitation.token,
+        "requested_scopes": ["connect.tools.read"],
+    }).encode("utf-8")
+    response = host._adapter.handle(
+        "POST",
+        "/api/connect/redemptions",
+        body,
+        {"content-type": "application/json", "content-length": str(len(body))},
+        connection_context=object(),
+    )
+    assert response is not None
+    assert response.status == 202
+    pending = registry.pending_for_owner(owner_id=owner_id)
+    assert len(pending) == 1
+    assert pending[0].client_id == CLIENT_ID
+    assert pending[0].client_name == "Factory Test Client"
+
+
+def test_factory_rejects_non_mtls_redemption_resolver(tmp_path):
+    clients = OAuthClientRegistry((
+        OAuthClientRegistration(
+            client_id=CLIENT_ID,
+            redirect_uris=("https://client.example/callback",),
+            allowed_scopes=frozenset({"connect.tools.read"}),
+        ),
+    ))
+    registry = SQLiteInvitationRegistry(tmp_path / "factory-invalid-resolver.sqlite3")
+    discovery = OAuthDiscovery(issuer=ISSUER, resource=RESOURCE, clients=clients)
+    token_service = OAuthTokenEndpoint(
+        registry=registry, clients=clients, issuer=ISSUER, resource=RESOURCE
+    )
+    authorization_handler = OAuthAuthorizationHTTPHandler(
+        registry=registry,
+        clients=clients,
+        authorization_endpoint=discovery.authorization_endpoint,
+        resource=RESOURCE,
+    )
+
+    import pytest
+
+    with pytest.raises(TypeError, match="MutualTLSClientIdentityResolver"):
+        create_parmar_connect_https_host(
+            tls_context=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER),
+            discovery=discovery,
+            token_handler=OAuthTokenHTTPHandler(endpoint=token_service),
+            mcp_transport=StreamableHTTPTransport(),
+            authorization_handler=authorization_handler,
+            session_manager=object(),
+            registry=registry,
+            clients=clients,
+            client_identity_resolver=lambda _connection: VerifiedClientIdentity(
+                CLIENT_ID, "Untrusted Resolver"
+            ),
         )
