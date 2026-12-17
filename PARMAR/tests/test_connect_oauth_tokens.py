@@ -236,6 +236,10 @@ def test_token_endpoint_rejects_unknown_client_wrong_resource_and_extra_fields(e
     ("https://parmar.example?tenant=other", RESOURCE),
     (ISSUER, "https://parmar.example/mcp#fragment"),
     (ISSUER, "https://parmar.example:99999/mcp"),
+    ("https://parmar.example?", RESOURCE),
+    ("https://parmar.example#", RESOURCE),
+    (ISSUER, "https://parmar.example/mcp:"),
+    (ISSUER, "https://parmar.example./mcp"),
 ])
 def test_token_endpoint_rejects_noncanonical_https_identifiers(registry, issuer, resource):
     with pytest.raises(ValueError, match="canonical HTTPS OAuth"):
