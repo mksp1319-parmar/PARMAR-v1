@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any, Mapping
 
 from .oauth import _valid_https_identifier
@@ -161,7 +161,11 @@ class PARMARMCPServer:
             return self._error(request_id, -32602, "Invalid tool name or arguments.")
         if arguments:
             return self._tool_error(request_id, "INVALID_ARGUMENTS", "This read-only tool accepts no arguments.")
-        if authorization is None or not authorization.authenticated:
+        if (
+            authorization is None
+            or not authorization.authenticated
+            or authorization.expires_at <= datetime.now(timezone.utc)
+        ):
             return self._tool_error(request_id, "AUTHENTICATION_REQUIRED", "A verified client identity is required.")
         if _REQUIRED_TOOL_SCOPE not in authorization.scopes:
             return self._tool_error(request_id, "AUTHORIZATION_DENIED", "The required read-only scope was not granted.")
