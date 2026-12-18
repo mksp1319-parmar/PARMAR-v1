@@ -70,33 +70,82 @@ class VOKKI3DRuntime {
       rim.position.set(2, 3, -3);
       this.scene.add(rim);
 
-      const loader = new GLTFLoader();
-      const results = await Promise.all(Object.entries(this.assets).map(async ([name, url]) => {
-        try {
-          const gltf = await loader.loadAsync(url);
-          return { name, gltf };
-        } catch (error) {
-          console.warn(`VOKKI character ${name} is not available yet.`, error);
-          return { name, error };
-        }
-      }));
-      if (this.disposed) {
-        this.renderer.dispose();
-        return false;
+      this.loader = new GLTFLoader();
+      this.characterLoadPromises = new Map();
+      this.characterLoadErrors = [];
+      this.characterSelectionVersion = 0;
+      this.host.dataset.characterAssetLoadErrors = '[]';
+      this.host.dataset.characterAssetsLoaded = '[]';
+      this.host.dataset.characterLoading = this.activeCharacter;
+      const initial = await this.loadCharacter(this.activeCharacter);
+      if (!initial || this.disposed) throw new Error(`Initial VOKKI character ${this.activeCharacter} could not be loaded.`);
+
+
+      if (!this.characters.size) throw new Error('No VOKKI 3D character assets could be loaded.');
+      if (!this.characters.has(this.activeCharacter)) this.activeCharacter = this.characters.keys().next().value;
+      this.refreshCharacterDiagnostics();
+      this.host.addEventListener('pointermove', this.onPointerMove, { passive: true });
+      this.host.addEventListener('pointerleave', this.onPointerLeave, { passive: true });
+      window.addEventListener('resize', this.onViewportResize, { passive: true });
+      this.host.dataset.eyeTracking = this.eyeTrackingAvailable ? 'cursor-gaze-active' : 'unavailable';
+      this.host.dataset.eyeTrackingSource = [...this.characters.values()].every(item => item.hasBoneGaze) ? 'eye-bones' : 'mixed-controls';
+      this.host.dataset.naturalBlink = this.blinkAvailable ? 'active' : 'unavailable';
+      this.host.dataset.characterAnimation = [...this.characters.values()].every(item => item.animation?.getAvailability().available)
+        ? 'available' : 'partial';
+      this.layoutCharacters();
+      this.camera.lookAt(0, 0.47, 0);
+      this.camera.aspect = Math.max(1, this.host.clientWidth) / Math.max(1, this.host.clientHeight);
+      this.camera.updateMatrixWorld(true);
+      this.camera.updateProjectionMatrix();
+      // Fit against the current desktop stage dimensions.
+      this.fitCharactersToStageWidth();
+      this.updateCharacterFramingEvidence();
+      this.resizeObserver = new ResizeObserver(() => this.resize());
+      this.resizeObserver.observe(this.host);
+      this.resize();
+      // Hide the static reference only after every required 3D asset has loaded
+      // and the renderer is ready. This is an explicit DOM state, not a CSS-only
+      // assumption, so the fallback cannot cover the active WebGL canvas.
+      const fallbackImage = this.host.querySelector('.voki-avatar-default-image');
+      if (fallbackImage) {
+        fallbackImage.hidden = false;
+        fallbackImage.style.visibility = 'hidden';
+        fallbackImage.style.opacity = '0';
       }
+      this.canvas.hidden = false;
+      this.host.dataset.avatarKind = 'vokki-world-3d';
+      this.host.dataset.avatarAppearance = 'vokki-world-3d';
+      this.host.dataset.activeCharacter = this.activeCharacter;
+      this.renderer.render(this.scene, this.camera);
+      document.addEventListener('visibilitychange', this.onDocumentVisibilityChange);
+      this.syncActivity();
+      return true;
+    } catch (error) {
+      this.canvas.hidden = true;
+      const fallbackImage = this.host.querySelector('.voki-avatar-default-image');
+      if (fallbackImage) {
+        fallbackImage.hidden = false;
+        fallbackImage.style.visibility = 'visible';
+        fallbackImage.style.opacity = '';
+      }
+      this.host.dataset.avatarKind = 'local-default';
+      this.host.dataset.avatar3dStatus = 'unavailable';
+      console.warn('VOKKI 3D world unavailable; preserving reference avatar.', error);
+      this.renderer?.dispose();
+      this.renderer = null;
+      return false;
+    }
+  }
 
-      const assetLoadErrors = results
-        .filter(({ error }) => error)
-        .map(({ name, error }) => ({
-          character: name,
-          message: String(error?.message || error || 'Unknown GLB loading error').slice(0, 500),
-        }));
-      this.host.dataset.characterAssetLoadErrors = JSON.stringify(assetLoadErrors);
-      this.host.dataset.characterAssetsLoaded = JSON.stringify(
-        results.filter(({ gltf }) => gltf?.scene).map(({ name }) => name),
-      );
-
-      for (const { name, gltf } of results) {
+  async loadCharacter(name) {
+    if (this.disposed || !Object.hasOwn(this.assets, name)) return null;
+    if (this.characters.has(name)) return this.characters.get(name);
+    if (this.characterLoadPromises.has(name)) return this.characterLoadPromises.get(name);
+    const promise = (async () => {
+      try {
+        const gltf = await this.loader.loadAsync(this.assets[name]);
+        if (this.disposed || !gltf?.scene) return null;
+        name, gltf } of results) {
         if (!gltf?.scene) continue;
         const model = gltf.scene;
         const bounds = new THREE.Box3().setFromObject(model);
@@ -189,82 +238,78 @@ class VOKKI3DRuntime {
         gazeAvailable: item.hasGazeMorphs,
         gazeSource: item.hasBoneGaze ? 'eye-bones' : (item.hasGazeMorphs ? 'morph-targets' : 'unavailable'),
         blinkAvailable: item.hasBlinkMorphs,
-      }));
-      this.host.dataset.speechVisemeReport = JSON.stringify(visemeReports);
-      this.host.dataset.speechVisemes = visemeReports.length && visemeReports.every(report => report.complete) ? 'complete' : 'incomplete';
-      this.host.dataset.speechVisemeCount = String(visemeReports.length ? Math.min(...visemeReports.map(report => report.available.length)) : 0);
-      this.syncActiveSpeechVisemeStatus();
-      this.host.addEventListener('pointermove', this.onPointerMove, { passive: true });
-      this.host.addEventListener('pointerleave', this.onPointerLeave, { passive: true });
-      window.addEventListener('resize', this.onViewportResize, { passive: true });
-      this.host.dataset.eyeTracking = this.eyeTrackingAvailable ? 'cursor-gaze-active' : 'unavailable';
-      this.host.dataset.eyeTrackingSource = [...this.characters.values()].every(item => item.hasBoneGaze) ? 'eye-bones' : 'mixed-controls';
-      this.host.dataset.naturalBlink = this.blinkAvailable ? 'active' : 'unavailable';
-      this.host.dataset.characterAnimation = [...this.characters.values()].every(item => item.animation?.getAvailability().available)
-        ? 'available' : 'partial';
-      this.layoutCharacters();
-      this.camera.lookAt(0, 0.47, 0);
-      this.camera.aspect = Math.max(1, this.host.clientWidth) / Math.max(1, this.host.clientHeight);
-      this.camera.updateMatrixWorld(true);
-      this.camera.updateProjectionMatrix();
-      // Fit against the current desktop stage dimensions.
-      this.fitCharactersToStageWidth();
-      const framingReports = [...this.characters.entries()].map(([name, item]) => {
-        const bounds = new THREE.Box3().setFromObject(item.model);
-        const height = bounds.max.y - bounds.min.y;
-        const project = (x, y, z) => new THREE.Vector3(x, y, z).project(this.camera);
-        const corners = [];
-        for (const x of [bounds.min.x, bounds.max.x]) {
-          for (const y of [bounds.min.y, bounds.max.y]) {
-            for (const z of [bounds.min.z, bounds.max.z]) corners.push(project(x, y, z));
-          }
+        const item = this.characters.get(name);
+        if (!item) throw new Error(`Character ${name} did not register after loading.`);
+        this.host.dataset.characterAssetsLoaded = JSON.stringify([...this.characters.keys()]);
+        this.host.dataset.characterAssetLoadErrors = JSON.stringify(this.characterLoadErrors);
+        this.host.dataset.characterLoading = '';
+        this.refreshCharacterDiagnostics();
+        this.layoutCharacters();
+        if (this.camera && this.renderer) {
+          this.fitCharactersToStageWidth();
+          this.updateCharacterFramingEvidence();
+          this.renderer.render(this.scene, this.camera);
         }
-        return {
-          name,
-          headTopNdc: project(0, bounds.max.y, 0).y,
-          stomachEdgeNdc: project(0, bounds.min.y + height * 0.47, 0).y,
-          hipLineNdc: project(0, bounds.min.y + height * 0.34, 0).y,
-          modelLeftNdc: Math.min(...corners.map(point => point.x)),
-          modelRightNdc: Math.max(...corners.map(point => point.x)),
-        };
-      });
-      this.host.dataset.characterFraming = 'stomach-up';
-      this.host.dataset.characterFramingEvidence = JSON.stringify(framingReports);
-      this.resizeObserver = new ResizeObserver(() => this.resize());
-      this.resizeObserver.observe(this.host);
-      this.resize();
-      // Hide the static reference only after every required 3D asset has loaded
-      // and the renderer is ready. This is an explicit DOM state, not a CSS-only
-      // assumption, so the fallback cannot cover the active WebGL canvas.
-      const fallbackImage = this.host.querySelector('.voki-avatar-default-image');
-      if (fallbackImage) {
-        fallbackImage.hidden = false;
-        fallbackImage.style.visibility = 'hidden';
-        fallbackImage.style.opacity = '0';
+        return item;
+      } catch (error) {
+        const message = String(error?.message || error || 'Unknown GLB loading error').slice(0, 500);
+        this.characterLoadErrors = this.characterLoadErrors.filter(entry => entry.character !== name);
+        this.characterLoadErrors.push({ character: name, message });
+        this.host.dataset.characterAssetLoadErrors = JSON.stringify(this.characterLoadErrors);
+        this.host.dataset.characterLoading = '';
+        throw error;
+      } finally {
+        this.characterLoadPromises.delete(name);
       }
-      this.canvas.hidden = false;
-      this.host.dataset.avatarKind = 'vokki-world-3d';
-      this.host.dataset.avatarAppearance = 'vokki-world-3d';
-      this.host.dataset.activeCharacter = this.activeCharacter;
-      this.renderer.render(this.scene, this.camera);
-      document.addEventListener('visibilitychange', this.onDocumentVisibilityChange);
-      this.syncActivity();
-      return true;
-    } catch (error) {
-      this.canvas.hidden = true;
-      const fallbackImage = this.host.querySelector('.voki-avatar-default-image');
-      if (fallbackImage) {
-        fallbackImage.hidden = false;
-        fallbackImage.style.visibility = 'visible';
-        fallbackImage.style.opacity = '';
+    })();
+    this.characterLoadPromises.set(name, promise);
+    return promise;
+  }
+
+  refreshCharacterDiagnostics() {
+    const entries = [...this.characters.entries()];
+    this.eyeTrackingAvailable = entries.length > 0 && entries.every(([, item]) => item.hasGazeMorphs);
+    this.blinkAvailable = entries.length > 0 && entries.every(([, item]) => item.hasBlinkMorphs);
+    const reports = entries.map(([character, item]) => ({
+      character,
+      ...item.visemes.getAvailability(),
+      gazeAvailable: item.hasGazeMorphs,
+      gazeSource: item.hasBoneGaze ? 'eye-bones' : (item.hasGazeMorphs ? 'morph-targets' : 'unavailable'),
+      blinkAvailable: item.hasBlinkMorphs,
+    }));
+    this.host.dataset.speechVisemeReport = JSON.stringify(reports);
+    this.host.dataset.speechVisemes = reports.length && reports.every(report => report.complete) ? 'complete' : 'incomplete';
+    this.host.dataset.speechVisemeCount = String(reports.length ? Math.min(...reports.map(report => report.available.length)) : 0);
+    this.host.dataset.eyeTracking = this.eyeTrackingAvailable ? 'cursor-gaze-active' : 'unavailable';
+    this.host.dataset.eyeTrackingSource = entries.length && entries.every(([, item]) => item.hasBoneGaze) ? 'eye-bones' : 'mixed-controls';
+    this.host.dataset.naturalBlink = this.blinkAvailable ? 'active' : 'unavailable';
+    this.host.dataset.characterAnimation = entries.length && entries.every(([, item]) => item.animation?.getAvailability().available)
+      ? 'available' : 'partial';
+    this.syncActiveSpeechVisemeStatus();
+  }
+
+  updateCharacterFramingEvidence() {
+    const reports = [...this.characters.entries()].map(([name, item]) => {
+      const bounds = new THREE.Box3().setFromObject(item.model);
+      const height = bounds.max.y - bounds.min.y;
+      const project = (x, y, z) => new THREE.Vector3(x, y, z).project(this.camera);
+      const corners = [];
+      for (const x of [bounds.min.x, bounds.max.x]) {
+        for (const y of [bounds.min.y, bounds.max.y]) {
+          for (const z of [bounds.min.z, bounds.max.z]) corners.push(project(x, y, z));
+        }
       }
-      this.host.dataset.avatarKind = 'local-default';
-      this.host.dataset.avatar3dStatus = 'unavailable';
-      console.warn('VOKKI 3D world unavailable; preserving reference avatar.', error);
-      this.renderer?.dispose();
-      this.renderer = null;
-      return false;
-    }
+      return {
+        name,
+        headTopNdc: project(0, bounds.max.y, 0).y,
+        stomachEdgeNdc: project(0, bounds.min.y + height * 0.47, 0).y,
+        hipLineNdc: project(0, bounds.min.y + height * 0.34, 0).y,
+        modelLeftNdc: Math.min(...corners.map(point => point.x)),
+        modelRightNdc: Math.max(...corners.map(point => point.x)),
+      };
+    });
+    this.host.dataset.characterFraming = 'stomach-up';
+    this.host.dataset.characterFramingEvidence = JSON.stringify(reports);
   }
 
   layoutCharacters() {
@@ -291,7 +336,7 @@ class VOKKI3DRuntime {
   }
 
   getAvailableCharacters() {
-    return [...this.characters.keys()];
+    return Object.keys(this.assets);
   }
 
   setGaze(x = 0, y = 0) {
@@ -381,14 +426,26 @@ class VOKKI3DRuntime {
     return true;
   }
 
-  setActiveCharacter(name) {
-    if (!this.characters.has(name) || this.disposed) return false;
-    this.activeCharacter = name;
-    this.layoutCharacters();
-    this.host.dataset.activeCharacter = name;
-    this.syncActiveSpeechVisemeStatus(name);
-    this.playAnimation('idle', name);
-    return true;
+  async setActiveCharacter(name) {
+    if (!Object.hasOwn(this.assets, name) || this.disposed) return false;
+    const version = ++this.characterSelectionVersion;
+    this.host.dataset.characterLoading = name;
+    try {
+      const item = await this.loadCharacter(name);
+      if (!item || this.disposed || version !== this.characterSelectionVersion) return false;
+      this.activeCharacter = name;
+      this.layoutCharacters();
+      this.host.dataset.activeCharacter = name;
+      this.host.dataset.characterLoading = '';
+      this.syncActiveSpeechVisemeStatus(name);
+      this.playAnimation('idle', name);
+      this.renderer?.render(this.scene, this.camera);
+      return true;
+    } catch {
+      this.host.dataset.characterLoading = '';
+      this.host.dataset.characterSelectionError = name;
+      return false;
+    }
   }
 
   playAnimation(intent, character = this.activeCharacter) {
