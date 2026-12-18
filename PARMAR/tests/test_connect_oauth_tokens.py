@@ -3295,7 +3295,10 @@ def test_mcp_bearer_route_rejects_token_immediately_after_consent_revocation(
         registry=registry, clients=CLIENTS, issuer=ISSUER, resource=RESOURCE,
         clock=lambda: NOW + timedelta(seconds=2),
     )
-    transport = StreamableHTTPTransport(authorization_resolver=resolver)
+    transport = StreamableHTTPTransport(
+        authorization_resolver=resolver,
+        clock=lambda: NOW + timedelta(seconds=2),
+    )
     body = json.dumps({
         "jsonrpc": "2.0", "id": 1, "method": "tools/call",
         "params": {"name": "parmar.get_status", "arguments": {}},
@@ -3338,7 +3341,10 @@ def test_mcp_bearer_route_fails_closed_when_token_storage_is_unavailable(
         raise sqlite3.OperationalError("simulated token database outage")
 
     monkeypatch.setattr(registry, "resolve_access_token", unavailable)
-    transport = StreamableHTTPTransport(authorization_resolver=resolver)
+    transport = StreamableHTTPTransport(
+        authorization_resolver=resolver,
+        clock=lambda: NOW + timedelta(seconds=2),
+    )
     body = json.dumps({
         "jsonrpc": "2.0", "id": 7, "method": "tools/call",
         "params": {"name": "parmar.get_status", "arguments": {}},
