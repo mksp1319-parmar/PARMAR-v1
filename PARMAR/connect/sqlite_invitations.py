@@ -48,6 +48,22 @@ class AuthorizationCodeAlreadyIssued(AuthorizationCodeError):
     """An unconsumed authorization code already exists for this consent."""
 
 
+def _validated_persisted_scopes(raw: object) -> list[str]:
+    """Decode persisted OAuth scopes before any grant state is mutated."""
+    try:
+        scopes = json.loads(raw)
+    except (TypeError, ValueError) as exc:
+        raise AuthorizationCodeError("Persisted OAuth scopes are invalid.") from exc
+    if (
+        not isinstance(scopes, list)
+        or not scopes
+        or any(not isinstance(scope, str) or not scope.strip() for scope in scopes)
+        or len(scopes) != len(set(scopes))
+    ):
+        raise AuthorizationCodeError("Persisted OAuth scopes are invalid.")
+    return scopes
+
+
 @dataclass(frozen=True)
 class RedeemedAuthorizationCode:
     """Validated grant material; this is not an access token."""
@@ -808,6 +824,7 @@ class SQLiteInvitationRegistry(InvitationRegistry):
             ).fetchone():
                 db.rollback()
                 raise AuthorizationCodeError("Owner consent has been revoked.")
+            stored_scopes = _validated_persisted_scopes(row["scopes_json"])
             family_expiry = current + timedelta(seconds=refresh_ttl_seconds)
             access_expiry = min(current + timedelta(seconds=access_ttl_seconds), family_expiry)
             db.execute(
@@ -837,7 +854,7 @@ class SQLiteInvitationRegistry(InvitationRegistry):
         return {
             "access_token": access, "refresh_token": refresh,
             "token_type": "Bearer", "expires_in": max(0, int((access_expiry-current).total_seconds())),
-            "scope": " ".join(json.loads(row["scopes_json"])), "resource": resource,
+            "scope": " ".join(stored_scopes), "resource": resource,
         }
 
     def rotate_refresh_token(
@@ -887,6 +904,7 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                 raise AuthorizationCodeError("Refresh token client, issuer, or resource mismatch.")
             family_expiry = self._stored_datetime(row["family_expires_at"])
             token_expiry = self._stored_datetime(row["expires_at"])
+            stored_scopes = _validated_persisted_scopes(row["scopes_json"])
             if current >= family_expiry or current >= token_expiry:
                 db.execute(
                     "UPDATE connect_oauth_families SET status='revoked' WHERE family_id=? AND status='active'",
@@ -931,7 +949,7 @@ class SQLiteInvitationRegistry(InvitationRegistry):
         return {
             "access_token": new_access, "refresh_token": new_refresh,
             "token_type": "Bearer", "expires_in": lifetime,
-            "scope": " ".join(json.loads(row["scopes_json"])), "resource": resource,
+            "scope": " ".join(stored_scopes), "resource": resource,
         }
 
     def resolve_access_token(
@@ -967,15 +985,8 @@ class SQLiteInvitationRegistry(InvitationRegistry):
                 return None
             db.commit()
         try:
-            stored_scopes = json.loads(row["scopes_json"])
-        except (TypeError, ValueError):
-            return None
-        if (
-            not isinstance(stored_scopes, list)
-            or not stored_scopes
-            or any(not isinstance(scope, str) or not scope.strip() for scope in stored_scopes)
-            or len(stored_scopes) != len(set(stored_scopes))
-        ):
+            stored_scopes = _validated_persisted_scopes(row["scopes_json"])
+        except AuthorizationCodeError:
             return None
         return {
             "owner_id": row["owner_id"], "client_id": row["client_id"],
