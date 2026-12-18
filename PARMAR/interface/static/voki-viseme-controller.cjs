@@ -51,7 +51,9 @@ class VOKKIVisemeController {
         });
       }
     });
-    this.available = VISEME_NAMES.filter((name) => this.meshes.some(
+    // The canonical 15-state contract is 14 phonetic morphs plus silence.
+    // Silence is the neutral zero-weight mouth pose and need not be a GLB morph.
+    this.available = VISEME_NAMES.filter((name) => name === 'sil' || this.meshes.some(
       (mesh) => Number.isInteger(mesh.dictionary[`viseme_${name}`]),
     ));
   }
