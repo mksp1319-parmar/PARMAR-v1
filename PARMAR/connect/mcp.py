@@ -83,6 +83,7 @@ class PARMARMCPServer:
         message: object,
         *,
         authorization: AuthorizationContext | None = None,
+        now: datetime | None = None,
     ) -> dict[str, object] | None:
         request = self._mapping(message, "message")
         if request.get("jsonrpc") != "2.0":
@@ -138,7 +139,7 @@ class PARMARMCPServer:
         if method == "tools/call":
             if is_notification:
                 return None
-            return self._call_tool(request_id, params, authorization)
+            return self._call_tool(request_id, params, authorization, now=now)
         if method.startswith("notifications/"):
             return None if is_notification else self._error(
                 request_id, -32600, "Notifications must not include an id."
@@ -152,6 +153,8 @@ class PARMARMCPServer:
         request_id: str | int,
         params: Mapping[str, object],
         authorization: AuthorizationContext | None,
+        *,
+        now: datetime | None = None,
     ) -> dict[str, object]:
         if set(params) != {"name", "arguments"}:
             return self._error(request_id, -32602, "tools/call requires name and arguments.")
@@ -164,7 +167,7 @@ class PARMARMCPServer:
         if (
             authorization is None
             or not authorization.authenticated
-            or authorization.expires_at <= datetime.now(timezone.utc)
+            or authorization.expires_at <= (now if now is not None else datetime.now(timezone.utc))
         ):
             return self._tool_error(request_id, "AUTHENTICATION_REQUIRED", "A verified client identity is required.")
         if _REQUIRED_TOOL_SCOPE not in authorization.scopes:
