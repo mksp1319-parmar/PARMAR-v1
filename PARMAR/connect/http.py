@@ -153,7 +153,9 @@ class StreamableHTTPTransport:
                 return self._unauthorized()
 
         try:
-            result = self._server.handle(message, authorization=authorization)
+            result = self._server.handle(
+                message, authorization=authorization, now=self._clock()
+            )
         except MCPProtocolError:
             return self._json_rpc_error(400, message.get("id"), -32600, "Invalid Request.")
         except Exception:
