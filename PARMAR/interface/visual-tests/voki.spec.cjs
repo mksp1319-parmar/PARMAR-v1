@@ -760,7 +760,10 @@ test('desktop 3D characters load and switch without changing the mobile presenta
   const visemeReportRaw = await host.getAttribute('data-speech-viseme-report');
   const visemeReport = JSON.parse(visemeReportRaw || '[]');
   expect(visemeReport.map((item) => item.character).sort()).toEqual([...characterNames].sort());
+  expect(visemeReport.every((item) => item.gazeAvailable && item.blinkAvailable)).toBe(true);
+  expect(visemeReport.every((item) => item.available.length === 15 && item.complete)).toBe(true);
   await expect(host).toHaveAttribute('data-eye-tracking', 'cursor-gaze-active');
+  await expect(host).toHaveAttribute('data-eye-tracking-source', 'eye-bones');
   await expect(host).toHaveAttribute('data-natural-blink', 'active');
   await expect(host).toHaveAttribute('data-character-animation', 'available');
   await expect(host).toHaveAttribute('data-character-framing', 'stomach-up');
@@ -789,7 +792,7 @@ test('desktop 3D characters load and switch without changing the mobile presenta
     const activeVisemeState = await host.getAttribute('data-active-speech-visemes');
     const missingVisemes = (await host.getAttribute('data-active-speech-visemes-missing') || '').split(',').filter(Boolean);
     expect(Number.isInteger(activeVisemeCount), `${name} exposes a numeric active viseme count`).toBe(true);
-    expect(activeVisemeCount, `${name} exposes all 15 canonical speech visemes`).toBe(15);
+    expect(activeVisemeCount, `${name} exposes all 15 canonical states (14 phonetic shapes plus silence)`).toBe(15);
     expect(missingVisemes, `${name} has no missing speech visemes`).toHaveLength(0);
     expect(activeVisemeState).toBe('complete');
     const framing = await host.getAttribute('data-character-framing-evidence');
