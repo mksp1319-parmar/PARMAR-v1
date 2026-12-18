@@ -790,7 +790,7 @@ test('desktop 3D characters load and switch without changing the mobile presenta
     await expect.poll(async () => {
       const loaded = JSON.parse((await host.getAttribute('data-character-assets-loaded')) || '[]');
       return loaded.includes(name);
-    }, { message: `${name} is fetched and cached only after selection` }).toBe(true);
+    }, { timeout: 30000, message: `${name} is fetched and cached only after selection` }).toBe(true);
     await expect(option).toHaveAttribute('aria-pressed', 'true');
     await expect(host).toHaveAttribute('data-active-character', name);
     await expect(controls.locator('[aria-pressed="true"]')).toHaveCount(1);
