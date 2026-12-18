@@ -85,6 +85,17 @@ class VOKKI3DRuntime {
         return false;
       }
 
+      const assetLoadErrors = results
+        .filter(({ error }) => error)
+        .map(({ name, error }) => ({
+          character: name,
+          message: String(error?.message || error || 'Unknown GLB loading error').slice(0, 500),
+        }));
+      this.host.dataset.characterAssetLoadErrors = JSON.stringify(assetLoadErrors);
+      this.host.dataset.characterAssetsLoaded = JSON.stringify(
+        results.filter(({ gltf }) => gltf?.scene).map(({ name }) => name),
+      );
+
       for (const { name, gltf } of results) {
         if (!gltf?.scene) continue;
         const model = gltf.scene;
