@@ -145,7 +145,6 @@ class VOKKI3DRuntime {
       try {
         const gltf = await this.loader.loadAsync(this.assets[name]);
         if (this.disposed || !gltf?.scene) return null;
-        if (!gltf?.scene) return null;
         const model = gltf.scene;
         const bounds = new THREE.Box3().setFromObject(model);
         const size = bounds.getSize(new THREE.Vector3());
