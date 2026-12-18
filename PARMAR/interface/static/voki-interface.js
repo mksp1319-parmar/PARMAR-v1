@@ -871,11 +871,12 @@
       if (!controls) return;
       const buttons = [...controls.querySelectorAll('[data-voki-character]')];
       const activate = async (name) => {
-        const status = controls.querySelector('[data-voki-character-status]');
+        const status = typeof controls.querySelector === 'function' ? controls.querySelector('[data-voki-character-status]') : null;
         controls.dataset.loadingCharacter = name;
         if (status) status.textContent = `Loading ${name}…`;
         const selected = await (this.avatar?.setActiveCharacter(name) || Promise.resolve(false));
         if (!selected) {
+          controls.dataset.loadingCharacter = '';
           if (status) status.textContent = `${name} could not be loaded. The current character remains active.`;
           return;
         }
@@ -889,7 +890,7 @@
       controls.addEventListener('click', (event) => {
         const button = event.target.closest('[data-voki-character]');
         if (button && controls.contains(button) && !button.disabled) {
-          activate(button.dataset.vokiCharacter);
+          return activate(button.dataset.vokiCharacter);
         }
       });
       this.presence?.addEventListener('voki:characters-ready', (event) => {
