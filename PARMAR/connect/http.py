@@ -47,7 +47,10 @@ class StreamableHTTPTransport:
         authorization_resolver: AuthorizationResolver | None = None,
         max_request_bytes: int = MAX_MCP_REQUEST_BYTES,
         allowed_origins: frozenset[str] = frozenset(),
+        clock: Callable[[], datetime] | None = None,
     ) -> None:
+        if clock is not None and not callable(clock):
+            raise TypeError("clock must be callable.")
         if isinstance(max_request_bytes, bool) or not isinstance(max_request_bytes, int):
             raise TypeError("max_request_bytes must be an integer.")
         if not 1 <= max_request_bytes <= MAX_MCP_REQUEST_BYTES:
@@ -62,6 +65,7 @@ class StreamableHTTPTransport:
         self._authorization_resolver = authorization_resolver
         self._max_request_bytes = max_request_bytes
         self._allowed_origins = allowed_origins
+        self._clock = clock or (lambda: datetime.now(timezone.utc))
 
     def handle_post(
         self,
@@ -144,7 +148,7 @@ class StreamableHTTPTransport:
             if (
                 not isinstance(authorization, AuthorizationContext)
                 or not authorization.authenticated
-                or authorization.expires_at <= datetime.now(timezone.utc)
+                or authorization.expires_at <= self._clock()
             ):
                 return self._unauthorized()
 
