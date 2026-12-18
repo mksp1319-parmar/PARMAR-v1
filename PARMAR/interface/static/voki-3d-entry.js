@@ -423,6 +423,7 @@ class VOKKI3DRuntime {
       this.layoutCharacters();
       this.host.dataset.activeCharacter = name;
       this.host.dataset.characterLoading = '';
+      delete this.host.dataset.characterSelectionError;
       this.syncActiveSpeechVisemeStatus(name);
       this.playAnimation('idle', name);
       this.renderer?.render(this.scene, this.camera);
