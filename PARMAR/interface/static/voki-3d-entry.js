@@ -145,7 +145,6 @@ class VOKKI3DRuntime {
       try {
         const gltf = await this.loader.loadAsync(this.assets[name]);
         if (this.disposed || !gltf?.scene) return null;
-        name, gltf } of results) {
         if (!gltf?.scene) continue;
         const model = gltf.scene;
         const bounds = new THREE.Box3().setFromObject(model);
@@ -226,18 +225,6 @@ class VOKKI3DRuntime {
           blinkElapsed: 0,
           blinking: false,
         });
-      }
-
-      if (!this.characters.size) throw new Error('No VOKKI 3D character assets could be loaded.');
-      if (!this.characters.has(this.activeCharacter)) this.activeCharacter = this.characters.keys().next().value;
-      this.eyeTrackingAvailable = [...this.characters.values()].every(item => item.hasGazeMorphs);
-      this.blinkAvailable = [...this.characters.values()].every(item => item.hasBlinkMorphs);
-      const visemeReports = [...this.characters.entries()].map(([name, item]) => ({
-        character: name,
-        ...item.visemes.getAvailability(),
-        gazeAvailable: item.hasGazeMorphs,
-        gazeSource: item.hasBoneGaze ? 'eye-bones' : (item.hasGazeMorphs ? 'morph-targets' : 'unavailable'),
-        blinkAvailable: item.hasBlinkMorphs,
         const item = this.characters.get(name);
         if (!item) throw new Error(`Character ${name} did not register after loading.`);
         this.host.dataset.characterAssetsLoaded = JSON.stringify([...this.characters.keys()]);
