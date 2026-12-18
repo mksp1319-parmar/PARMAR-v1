@@ -97,7 +97,19 @@ class VOKKI3DRuntime {
         this.scene.add(model);
 
         const morphMeshes = [];
+        const eyeBones = [];
         model.traverse((object) => {
+          if (object.isBone) {
+            const normalized = String(object.name || '').replace(/[^a-z]/gi, '').toLowerCase();
+            if (normalized === 'lefteye' || normalized === 'righteye') {
+              eyeBones.push({
+                side: normalized === 'lefteye' ? 'left' : 'right',
+                bone: object,
+                baseQuaternion: object.quaternion.clone(),
+                offsetQuaternion: new THREE.Quaternion(),
+              });
+            }
+          }
           if (!object.isMesh || !object.morphTargetDictionary || !object.morphTargetInfluences) return;
           const dictionary = object.morphTargetDictionary;
           morphMeshes.push({
@@ -109,8 +121,8 @@ class VOKKI3DRuntime {
               down: dictionary.look_down,
             },
             blink: {
-              left: dictionary.blink_left,
-              right: dictionary.blink_right,
+              left: Number.isInteger(dictionary.eyeBlinkLeft) ? dictionary.eyeBlinkLeft : dictionary.blink_left,
+              right: Number.isInteger(dictionary.eyeBlinkRight) ? dictionary.eyeBlinkRight : dictionary.blink_right,
             },
           });
         });
@@ -120,6 +132,8 @@ class VOKKI3DRuntime {
           && Number.isInteger(mesh.gaze.up)
           && Number.isInteger(mesh.gaze.down)
         ));
+        const hasBoneGaze = eyeBones.some(eye => eye.side === 'left')
+          && eyeBones.some(eye => eye.side === 'right');
         const hasBlinkMorphs = morphMeshes.some(mesh => (
           Number.isInteger(mesh.blink.left) && Number.isInteger(mesh.blink.right)
         ));
@@ -142,7 +156,9 @@ class VOKKI3DRuntime {
           gltf,
           visemes: new VOKKIVisemeController(model),
           morphMeshes,
-          hasGazeMorphs,
+          hasGazeMorphs: hasGazeMorphs || hasBoneGaze,
+          hasBoneGaze,
+          eyeBones,
           hasBlinkMorphs,
           gazeX: 0,
           gazeY: 0,
@@ -159,6 +175,9 @@ class VOKKI3DRuntime {
       const visemeReports = [...this.characters.entries()].map(([name, item]) => ({
         character: name,
         ...item.visemes.getAvailability(),
+        gazeAvailable: item.hasGazeMorphs,
+        gazeSource: item.hasBoneGaze ? 'eye-bones' : (item.hasGazeMorphs ? 'morph-targets' : 'unavailable'),
+        blinkAvailable: item.hasBlinkMorphs,
       }));
       this.host.dataset.speechVisemeReport = JSON.stringify(visemeReports);
       this.host.dataset.speechVisemes = visemeReports.length && visemeReports.every(report => report.complete) ? 'complete' : 'incomplete';
@@ -168,6 +187,7 @@ class VOKKI3DRuntime {
       this.host.addEventListener('pointerleave', this.onPointerLeave, { passive: true });
       window.addEventListener('resize', this.onViewportResize, { passive: true });
       this.host.dataset.eyeTracking = this.eyeTrackingAvailable ? 'cursor-gaze-active' : 'unavailable';
+      this.host.dataset.eyeTrackingSource = [...this.characters.values()].every(item => item.hasBoneGaze) ? 'eye-bones' : 'mixed-controls';
       this.host.dataset.naturalBlink = this.blinkAvailable ? 'active' : 'unavailable';
       this.host.dataset.characterAnimation = [...this.characters.values()].every(item => item.animation?.getAvailability().available)
         ? 'available' : 'partial';
@@ -282,11 +302,19 @@ class VOKKI3DRuntime {
     const smoothing = 1 - Math.exp(-delta * 5);
     item.gazeX += (this.pointerTarget.x - item.gazeX) * smoothing;
     item.gazeY += (this.pointerTarget.y - item.gazeY) * smoothing;
-    if (item.hasGazeMorphs) {
+    if (item.hasGazeMorphs && !item.hasBoneGaze) {
       this.applyMorph(item.morphMeshes, 'gaze', 'left', Math.max(0, -item.gazeX) * 0.42);
       this.applyMorph(item.morphMeshes, 'gaze', 'right', Math.max(0, item.gazeX) * 0.42);
       this.applyMorph(item.morphMeshes, 'gaze', 'up', Math.max(0, item.gazeY) * 0.34);
       this.applyMorph(item.morphMeshes, 'gaze', 'down', Math.max(0, -item.gazeY) * 0.34);
+    }
+    if (item.hasBoneGaze) {
+      const yaw = THREE.MathUtils.clamp(item.gazeX * 0.28, -0.28, 0.28);
+      const pitch = THREE.MathUtils.clamp(-item.gazeY * 0.18, -0.18, 0.18);
+      for (const eye of item.eyeBones) {
+        eye.offsetQuaternion.setFromEuler(new THREE.Euler(pitch, yaw, 0, 'XYZ'));
+        eye.bone.quaternion.copy(eye.baseQuaternion).multiply(eye.offsetQuaternion);
+      }
     }
     if (!item.hasBlinkMorphs) return;
     item.blinkTimer -= delta;
