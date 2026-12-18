@@ -135,6 +135,8 @@ class StreamableHTTPTransport:
                 {"error": "A supported MCP-Protocol-Version header is required."},
             )
 
+        # One trusted timestamp governs every expiry decision in this request.
+        request_time = self._clock()
         authorization = None
         if method == "tools/call":
             token = self._bearer_token(normalized.get("authorization"))
@@ -148,13 +150,13 @@ class StreamableHTTPTransport:
             if (
                 not isinstance(authorization, AuthorizationContext)
                 or not authorization.authenticated
-                or authorization.expires_at <= self._clock()
+                or authorization.expires_at <= request_time
             ):
                 return self._unauthorized()
 
         try:
             result = self._server.handle(
-                message, authorization=authorization, now=self._clock()
+                message, authorization=authorization, now=request_time
             )
         except MCPProtocolError:
             return self._json_rpc_error(400, message.get("id"), -32600, "Invalid Request.")
