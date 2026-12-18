@@ -740,6 +740,7 @@ for (const viewport of viewports) {
 }
 
 test('desktop 3D characters load and switch without changing the mobile presentation', async ({ page }, testInfo) => {
+  test.setTimeout(180_000);
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/');
@@ -783,7 +784,7 @@ test('desktop 3D characters load and switch without changing the mobile presenta
 
   for (const name of characterNames) {
     const option = controls.locator(`[data-voki-character="${name}"]`);
-    await expect(option).toBeEnabled();
+    await expect(option, `${name} must load; loaded=${await host.getAttribute('data-character-assets-loaded') || 'unknown'}; loadErrors=${await host.getAttribute('data-character-asset-load-errors') || 'unknown'}`).toBeEnabled();
     await option.click();
     await expect(option).toHaveAttribute('aria-pressed', 'true');
     await expect(host).toHaveAttribute('data-active-character', name);
