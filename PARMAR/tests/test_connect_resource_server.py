@@ -117,7 +117,10 @@ def test_full_mcp_initialize_discovery_and_revocation_lifecycle(registry):
         resource=RESOURCE,
         clock=lambda: NOW + timedelta(seconds=2),
     )
-    transport = StreamableHTTPTransport(authorization_resolver=resolver)
+    transport = StreamableHTTPTransport(
+        authorization_resolver=resolver,
+        clock=lambda: NOW + timedelta(seconds=2),
+    )
 
     initialize = transport.handle_post(
         json.dumps({
@@ -188,7 +191,10 @@ def test_valid_persisted_grant_authorizes_mcp_and_binds_owner_client(registry):
     assert context.issuer == ISSUER
     assert context.resource == RESOURCE
 
-    transport = StreamableHTTPTransport(authorization_resolver=resolver)
+    transport = StreamableHTTPTransport(
+        authorization_resolver=resolver,
+        clock=lambda: NOW + timedelta(seconds=2),
+    )
     response = transport.handle_post(
         rpc_call(),
         {**HEADERS, "Authorization": f"Bearer {tokens['access_token']}"},
@@ -291,7 +297,10 @@ def test_request_payload_cannot_spoof_owner_or_client_identity(registry):
         registry=registry, clients=CLIENTS, issuer=ISSUER, resource=RESOURCE,
         clock=lambda: NOW + timedelta(seconds=2),
     )
-    transport = StreamableHTTPTransport(authorization_resolver=resolver)
+    transport = StreamableHTTPTransport(
+        authorization_resolver=resolver,
+        clock=lambda: NOW + timedelta(seconds=2),
+    )
     forged = json.dumps({
         "jsonrpc": "2.0",
         "id": 8,
@@ -319,7 +328,10 @@ def test_storage_failure_returns_service_unavailable_not_access(registry, monkey
     def unavailable(**_kwargs):
         raise sqlite3.OperationalError("private database detail")
     monkeypatch.setattr(registry, "resolve_access_token", unavailable)
-    transport = StreamableHTTPTransport(authorization_resolver=resolver)
+    transport = StreamableHTTPTransport(
+        authorization_resolver=resolver,
+        clock=lambda: NOW + timedelta(seconds=2),
+    )
     response = transport.handle_post(
         rpc_call(), {**HEADERS, "Authorization": f"Bearer {access}"}
     )
@@ -348,7 +360,10 @@ def test_expired_access_token_is_rejected_by_http_tool_transport(registry):
         resource=RESOURCE,
         clock=lambda: NOW + timedelta(seconds=902),
     )
-    transport = StreamableHTTPTransport(authorization_resolver=resolver)
+    transport = StreamableHTTPTransport(
+        authorization_resolver=resolver,
+        clock=lambda: NOW + timedelta(seconds=2),
+    )
     response = transport.handle_post(
         rpc_call(),
         {**HEADERS, "Authorization": f"Bearer {access}"},
@@ -366,7 +381,10 @@ def test_wrong_resource_access_token_is_rejected_by_http_tool_transport(registry
         resource="https://attacker.example/mcp",
         clock=lambda: NOW + timedelta(seconds=2),
     )
-    transport = StreamableHTTPTransport(authorization_resolver=resolver)
+    transport = StreamableHTTPTransport(
+        authorization_resolver=resolver,
+        clock=lambda: NOW + timedelta(seconds=2),
+    )
     response = transport.handle_post(
         rpc_call(),
         {**HEADERS, "Authorization": f"Bearer {access}"},
