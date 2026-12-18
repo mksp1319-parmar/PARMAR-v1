@@ -870,13 +870,21 @@
       const controls = this.root.querySelector('[data-voki-character-controls]');
       if (!controls) return;
       const buttons = [...controls.querySelectorAll('[data-voki-character]')];
-      const activate = (name) => {
-        const selected = this.avatar?.setActiveCharacter(name) || false;
-        if (!selected) return;
+      const activate = async (name) => {
+        const status = controls.querySelector('[data-voki-character-status]');
+        controls.dataset.loadingCharacter = name;
+        if (status) status.textContent = `Loading ${name}…`;
+        const selected = await (this.avatar?.setActiveCharacter(name) || Promise.resolve(false));
+        if (!selected) {
+          if (status) status.textContent = `${name} could not be loaded. The current character remains active.`;
+          return;
+        }
         for (const button of buttons) {
           button.setAttribute('aria-pressed', String(button.dataset.vokiCharacter === name));
         }
         controls.dataset.activeCharacter = name;
+        controls.dataset.loadingCharacter = '';
+        if (status) status.textContent = `${name} is ready.`;
       };
       controls.addEventListener('click', (event) => {
         const button = event.target.closest('[data-voki-character]');
