@@ -307,6 +307,42 @@ def test_authorization_code_expiry_is_enforced_at_exact_boundary(endpoint, regis
     assert replay.body["error"] == "invalid_grant"
 
 
+def test_authorization_code_rejects_malformed_persisted_scopes_without_consuming_code(registry, endpoint):
+    code = issue_code(registry)
+    with registry._connect() as db:
+        db.execute("UPDATE connect_oauth_codes SET scopes_json=?", ("{",))
+
+    response = endpoint.handle(code_form(code), now=NOW + timedelta(seconds=1))
+    assert response.status_code == 400
+    assert response.body["error"] == "invalid_grant"
+    with registry._connect() as db:
+        assert db.execute("SELECT status FROM connect_oauth_codes").fetchone()["status"] == "issued"
+        assert db.execute("SELECT COUNT(*) AS count FROM connect_oauth_families").fetchone()["count"] == 0
+
+
+def test_refresh_token_rotation_rejects_malformed_persisted_scopes_atomically(registry, endpoint):
+    issued = endpoint.handle(code_form(issue_code(registry)), now=NOW + timedelta(seconds=1))
+    old_access = issued.body["access_token"]
+    old_refresh = issued.body["refresh_token"]
+    with registry._connect() as db:
+        db.execute("UPDATE connect_oauth_families SET scopes_json=?", ("{",))
+
+    response = endpoint.handle({
+        "grant_type": "refresh_token", "client_id": CLIENT.client_id,
+        "refresh_token": old_refresh, "resource": RESOURCE,
+    }, now=NOW + timedelta(seconds=2))
+    assert response.status_code == 400
+    assert response.body["error"] == "invalid_grant"
+    assert registry.resolve_access_token(
+        access_token=old_access, issuer=ISSUER, resource=RESOURCE,
+        now=NOW + timedelta(seconds=3),
+    ) is None  # The deliberately corrupted family remains unusable.
+    with registry._connect() as db:
+        assert db.execute("SELECT status FROM connect_oauth_refresh_tokens").fetchone()["status"] == "active"
+        assert db.execute("SELECT status FROM connect_oauth_families").fetchone()["status"] == "active"
+        assert db.execute("SELECT COUNT(*) AS count FROM connect_oauth_access_tokens").fetchone()["count"] == 1
+
+
 def test_refresh_token_rotation_invalidates_previous_token(registry, endpoint):
     response = endpoint.handle(code_form(issue_code(registry)), now=NOW + timedelta(seconds=1))
     old_access = response.body["access_token"]
