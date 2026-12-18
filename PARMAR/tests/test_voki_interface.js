@@ -1933,7 +1933,7 @@ test('3D avatar bridge maps speech boundaries and lifecycle states into supporte
   assert.equal(calls.at(-1)[1], 'UNKNOWN');
 });
 
-test('desktop character controls expose only loaded characters and switch the active 3D presence', () => {
+test('desktop character controls expose available characters and await lazy-loaded selection', async () => {
   const buttons = ['RIVEN', 'NYRA', 'ALTHEA'].map((name) => ({
     dataset: { vokiCharacter: name },
     disabled: false,
@@ -1975,7 +1975,7 @@ test('desktop character controls expose only loaded characters and switch the ac
   assert.equal(buttons[1].attributes['aria-pressed'], 'false');
   assert.equal(buttons[2].attributes['aria-pressed'], 'false');
 
-  controls.listeners.click({
+  await controls.listeners.click({
     target: { closest: () => buttons[2] },
   });
   assert.deepEqual(selected, ['ALTHEA']);
@@ -1983,7 +1983,7 @@ test('desktop character controls expose only loaded characters and switch the ac
   assert.equal(buttons[0].attributes['aria-pressed'], 'false');
   assert.equal(buttons[2].attributes['aria-pressed'], 'true');
 
-  controls.listeners.click({
+  await controls.listeners.click({
     target: { closest: () => buttons[1] },
   });
   assert.deepEqual(selected, ['ALTHEA']);
