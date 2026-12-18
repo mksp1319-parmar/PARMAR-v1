@@ -760,9 +760,10 @@ test('desktop 3D characters load and switch without changing the mobile presenta
   expect(['complete', 'incomplete']).toContain(aggregateVisemeState);
   const visemeReportRaw = await host.getAttribute('data-speech-viseme-report');
   const visemeReport = JSON.parse(visemeReportRaw || '[]');
-  expect(visemeReport.map((item) => item.character).sort()).toEqual([...characterNames].sort());
+  expect(visemeReport.map((item) => item.character)).toEqual(['RIVEN']);
   expect(visemeReport.every((item) => item.gazeAvailable && item.blinkAvailable)).toBe(true);
   expect(visemeReport.every((item) => item.available.length === 15 && item.complete)).toBe(true);
+  expect(JSON.parse((await host.getAttribute('data-character-assets-loaded')) || '[]')).toEqual(['RIVEN']);
   await expect(host).toHaveAttribute('data-eye-tracking', 'cursor-gaze-active');
   await expect(host).toHaveAttribute('data-eye-tracking-source', 'eye-bones');
   await expect(host).toHaveAttribute('data-natural-blink', 'active');
@@ -776,7 +777,7 @@ test('desktop 3D characters load and switch without changing the mobile presenta
     await expect.poll(async () => {
       const raw = await host.getAttribute('data-character-framing-evidence');
       const reports = JSON.parse(raw || '[]');
-      return reports.length === characterNames.length && reports.every((report) => (
+      return reports.length === 1 && reports.every((report) => (
         report.modelLeftNdc > -0.82 && report.modelRightNdc < 0.82
       ));
     }, { message: `all character bounds refit at desktop width ${width}` }).toBe(true);
@@ -786,6 +787,10 @@ test('desktop 3D characters load and switch without changing the mobile presenta
     const option = controls.locator(`[data-voki-character="${name}"]`);
     await expect(option, `${name} must load; loaded=${await host.getAttribute('data-character-assets-loaded') || 'unknown'}; loadErrors=${await host.getAttribute('data-character-asset-load-errors') || 'unknown'}`).toBeEnabled();
     await option.click();
+    await expect.poll(async () => {
+      const loaded = JSON.parse((await host.getAttribute('data-character-assets-loaded')) || '[]');
+      return loaded.includes(name);
+    }, { message: `${name} is fetched and cached only after selection` }).toBe(true);
     await expect(option).toHaveAttribute('aria-pressed', 'true');
     await expect(host).toHaveAttribute('data-active-character', name);
     await expect(controls.locator('[aria-pressed="true"]')).toHaveCount(1);
