@@ -1,4 +1,5 @@
 import json
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -119,6 +120,40 @@ def test_tool_call_rejects_expired_authorization_context_at_http_boundary():
     })
     assert response.status == 401
     assert response.headers["WWW-Authenticate"].startswith("Bearer ")
+
+
+def test_tool_call_uses_one_clock_read_for_all_expiry_checks():
+    base = datetime(2026, 12, 18, tzinfo=timezone.utc)
+    clock_reads = []
+
+    def advancing_clock():
+        clock_reads.append(len(clock_reads))
+        return base + timedelta(seconds=2 * len(clock_reads))
+
+    authorization = AuthorizationContext(
+        subject=AUTH.subject,
+        scopes=AUTH.scopes,
+        owner_id=AUTH.owner_id,
+        client_id=AUTH.client_id,
+        issuer=AUTH.issuer,
+        resource=AUTH.resource,
+        expires_at=base + timedelta(seconds=3),
+    )
+    client = StreamableHTTPTransport(
+        authorization_resolver=lambda _token: authorization,
+        clock=advancing_clock,
+    )
+    response = post(client, request("tools/call", params={
+        "name": "parmar.get_status",
+        "arguments": {},
+    }), {
+        "MCP-Protocol-Version": MCP_PROTOCOL_VERSION,
+        "Authorization": "Bearer opaque-token",
+    })
+
+    assert response.status == 200
+    assert json.loads(response.body)["result"]["isError"] is False
+    assert len(clock_reads) == 1
 
 
 def test_invalid_bearer_token_is_not_passed_to_resolver():
