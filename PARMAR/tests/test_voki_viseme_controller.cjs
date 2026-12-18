@@ -14,7 +14,7 @@ function makeFace(names = VISEME_NAMES) {
   };
 }
 
-test('viseme controller detects the complete 15-shape speech contract', () => {
+test('viseme controller detects 14 phonetic morphs plus the neutral silence state', () => {
   const face = makeFace();
   const controller = new VOKKIVisemeController(face.root);
   assert.deepEqual(controller.getAvailability().available, VISEME_NAMES);
@@ -34,8 +34,21 @@ test('viseme controller accepts canonical and prefixed names and clamps weights'
   assert.equal(controller.currentViseme, 'FF');
 });
 
-test('viseme controller reports missing shapes without inventing morph targets', () => {
-  const face = makeFace(['sil', 'PP', 'aa']);
+test('viseme controller treats silence as neutral without requiring a silence morph', () => {
+  const phoneticNames = VISEME_NAMES.filter((name) => name !== 'sil');
+  const face = makeFace(phoneticNames);
+  const controller = new VOKKIVisemeController(face.root);
+  assert.equal(controller.getAvailability().complete, true);
+  assert.deepEqual(controller.getAvailability().available, VISEME_NAMES);
+  assert.deepEqual(controller.getAvailability().missing, []);
+  assert.equal(controller.set('PP', 1), true);
+  assert.equal(controller.set('sil', 1), true);
+  assert.ok(face.influences.every((weight) => weight === 0));
+  assert.equal(controller.currentViseme, 'sil');
+});
+
+test('viseme controller reports genuinely missing phonetic shapes', () => {
+  const face = makeFace(['PP', 'aa']);
   const controller = new VOKKIVisemeController(face.root);
   assert.equal(controller.getAvailability().complete, false);
   assert.deepEqual(controller.getAvailability().missing, VISEME_NAMES.filter((name) => !['sil', 'PP', 'aa'].includes(name)));
