@@ -301,6 +301,7 @@ def inventory_character(character: str, path: Path, epsilon: float = 1e-8) -> di
         "node_count": len(nodes),
         "skin_count": len(gltf.get("skins", [])),
         "animation_count": len(gltf.get("animations", [])),
+        "animation_names": [clip.get("name", "") for clip in gltf.get("animations", [])],
         "morph_target_name_count": len(all_names),
         "morph_target_names": sorted(all_names),
         "morph_target_instance_count": len(deformation_rows),
@@ -348,6 +349,7 @@ def main() -> None:
                   f"- Nonzero POSITION deformations: {report['nonzero_deformation_instance_count']}",
                   f"- Zero POSITION deformations: {report['zero_deformation_instance_count']}",
                   f"- Unmeasured targets: {report['unmeasured_target_instance_count']}",
+                  f"- Animation clips: {', '.join(report['animation_names']) or 'unnamed/none'}",
                   f"- Speech viseme morphs found: {report['speech_viseme_morph_count']}/15",
                   f"- Implicit neutral states: {', '.join(report['speech_visemes_implicit']) or 'none'}",
                   f"- Effective speech viseme states: {'15/15' if report['complete_15_viseme_set'] else 'incomplete'}", ""]
