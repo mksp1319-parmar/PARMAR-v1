@@ -22,6 +22,16 @@ def make_glb(gltf, binary):
 
 
 class MorphGeometryAuditTests(unittest.TestCase):
+    def test_neutral_silence_is_counted_as_an_implicit_viseme_state(self):
+        found = {name for name in MODULE.VISEMES if name != "viseme_sil"}
+        report = MODULE.summarize_visemes(found)
+        self.assertEqual(report["speech_viseme_morph_count"], 14)
+        self.assertEqual(report["speech_visemes_implicit"], ["viseme_sil"])
+        self.assertEqual(report["speech_visemes_unavailable"], [])
+        self.assertTrue(report["complete_15_viseme_set"])
+        self.assertFalse(report["complete_15_viseme_morph_set"])
+
+
     def test_measures_nonzero_and_zero_position_delta(self):
         binary = struct.pack("<9f", 0, 0, 0, 1, 0, 0, 0, 1, 0)
         binary += struct.pack("<9f", 0, 0, 0, 0.1, 0, 0, 0, 0, 0)
