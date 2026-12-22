@@ -40,6 +40,26 @@ GROUP_TERMS = {
 VISEMES = ("viseme_sil", "viseme_PP", "viseme_FF", "viseme_TH", "viseme_DD",
            "viseme_kk", "viseme_CH", "viseme_SS", "viseme_nn", "viseme_RR",
            "viseme_aa", "viseme_E", "viseme_I", "viseme_O", "viseme_U")
+# Keep these patterns aligned with the runtime animation controller.
+ANIMATION_INTENTS = {
+    "idle": (r"idle|stand|breath|rest",),
+    "greet": (r"greet|hello|welcome",),
+    "wave": (r"wave|挥手",),
+    "talk": (r"talk|speak|conversation",),
+    "listen": (r"listen|attentive|hear",),
+    "think": (r"think|ponder|consider",),
+    "nod": (r"nod|agree|yes",),
+    "gesture": (r"gesture|explain|present|point",),
+    "walk": (r"^walk$|walk_back|step|locomotion",),
+    "run": (r"^run$",),
+    "look": (r"idle_look|look_around|look",),
+    "fidget": (r"idle_fidget|fidget",),
+    "jump": (r"^jump$",),
+    "fall": (r"^fall$",),
+    "land": (r"^land$",),
+    "celebrate": (r"celebrat|cheer|victory|success",),
+}
+
 COMPONENTS = {
     5120: ("b", 1), 5121: ("B", 1), 5122: ("h", 2), 5123: ("H", 2),
     5125: ("I", 4), 5126: ("f", 4),
@@ -198,6 +218,22 @@ def measure_position_delta(gltf: dict[str, Any], binary: bytes, position_accesso
     }
 
 
+def summarize_animation_intents(clip_names: list[str]) -> dict[str, Any]:
+    """Report controller-supported intents without claiming that clips were played."""
+    import re
+
+    available = [
+        intent for intent, patterns in ANIMATION_INTENTS.items()
+        if any(re.search(pattern, clip_name, re.IGNORECASE)
+               for pattern in patterns for clip_name in clip_names)
+    ]
+    return {
+        "animation_intents_available": available,
+        "animation_intents_missing": [
+            intent for intent in ANIMATION_INTENTS if intent not in available
+        ],
+    }
+
 def summarize_visemes(found_names: set[str]) -> dict[str, Any]:
     """Separate authored mouth morphs from the controller's neutral silence state."""
     found = sorted(set(found_names).intersection(VISEMES))
@@ -302,6 +338,7 @@ def inventory_character(character: str, path: Path, epsilon: float = 1e-8) -> di
         "skin_count": len(gltf.get("skins", [])),
         "animation_count": len(gltf.get("animations", [])),
         "animation_names": [clip.get("name", "") for clip in gltf.get("animations", [])],
+        **summarize_animation_intents([clip.get("name", "") for clip in gltf.get("animations", [])]),
         "morph_target_name_count": len(all_names),
         "morph_target_names": sorted(all_names),
         "morph_target_instance_count": len(deformation_rows),
@@ -350,6 +387,8 @@ def main() -> None:
                   f"- Zero POSITION deformations: {report['zero_deformation_instance_count']}",
                   f"- Unmeasured targets: {report['unmeasured_target_instance_count']}",
                   f"- Animation clips: {', '.join(report['animation_names']) or 'unnamed/none'}",
+                  f"- Supported animation intents: {", ".join(report['animation_intents_available']) or 'none'}",
+                  f"- Missing animation intents: {", ".join(report['animation_intents_missing']) or 'none'}",
                   f"- Speech viseme morphs found: {report['speech_viseme_morph_count']}/15",
                   f"- Implicit neutral states: {', '.join(report['speech_visemes_implicit']) or 'none'}",
                   f"- Effective speech viseme states: {'15/15' if report['complete_15_viseme_set'] else 'incomplete'}", ""]
