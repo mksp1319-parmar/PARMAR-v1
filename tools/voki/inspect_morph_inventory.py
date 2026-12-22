@@ -167,9 +167,17 @@ def read_accessor(gltf: dict[str, Any], binary: bytes, accessor_index: int) -> l
 
 
 def measure_position_delta(gltf: dict[str, Any], binary: bytes, position_accessor: int,
-                           delta_accessor: int, epsilon: float = 1e-8) -> dict[str, Any]:
-    base = read_accessor(gltf, binary, position_accessor)
-    delta = read_accessor(gltf, binary, delta_accessor)
+                           delta_accessor: int, epsilon: float = 1e-8,
+                           accessor_cache: dict[int, list[tuple[float, ...]]] | None = None) -> dict[str, Any]:
+    # A primitive's base POSITION is shared by every morph target. Decode it once,
+    # then reuse the decoded tuples instead of repeatedly unpacking the same buffer.
+    cache = accessor_cache if accessor_cache is not None else {}
+    if position_accessor not in cache:
+        cache[position_accessor] = read_accessor(gltf, binary, position_accessor)
+    if delta_accessor not in cache:
+        cache[delta_accessor] = read_accessor(gltf, binary, delta_accessor)
+    base = cache[position_accessor]
+    delta = cache[delta_accessor]
     if len(base) != len(delta) or any(len(v) != 3 for v in base + delta):
         raise ValueError("POSITION and morph POSITION accessors must have matching VEC3 counts")
     magnitudes = [math.sqrt(sum(component * component for component in vector)) for vector in delta]
@@ -201,6 +209,9 @@ def inventory_character(character: str, path: Path, epsilon: float = 1e-8) -> di
         mesh_names = list(mesh.get("extras", {}).get("targetNames", []))
         primitive_rows = []
         for primitive_index, primitive in enumerate(mesh.get("primitives", [])):
+            # Cache only within this primitive to bound memory while sharing its
+            # base POSITION accessor across all of its morph targets.
+            accessor_cache: dict[int, list[tuple[float, ...]]] = {}
             targets = primitive.get("targets", [])
             primitive_names = list(primitive.get("extras", {}).get("targetNames", []))
             names = primitive_names or mesh_names
@@ -217,7 +228,8 @@ def inventory_character(character: str, path: Path, epsilon: float = 1e-8) -> di
                 if position_delta_accessor is not None and position_accessor is not None:
                     try:
                         measurement = measure_position_delta(
-                            gltf, binary, position_accessor, position_delta_accessor, epsilon)
+                            gltf, binary, position_accessor, position_delta_accessor,
+                            epsilon, accessor_cache)
                     except (KeyError, TypeError, ValueError, struct.error) as exc:
                         error = str(exc)
                 else:
