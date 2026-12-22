@@ -22,6 +22,21 @@ def make_glb(gltf, binary):
 
 
 class MorphGeometryAuditTests(unittest.TestCase):
+    def test_animation_intent_inventory_matches_runtime_clip_resolution(self):
+        clips = [
+            "fall", "idle", "idle_breathe", "idle_fidget", "idle_look",
+            "jump", "land", "run", "strafe_left", "strafe_right", "walk", "walk_back",
+        ]
+        report = MODULE.summarize_animation_intents(clips)
+        self.assertEqual(
+            report["animation_intents_available"],
+            ["idle", "walk", "run", "look", "fidget", "jump", "fall", "land"],
+        )
+        self.assertEqual(
+            report["animation_intents_missing"],
+            ["greet", "wave", "talk", "listen", "think", "nod", "gesture", "celebrate"],
+        )
+
     def test_neutral_silence_is_counted_as_an_implicit_viseme_state(self):
         found = {name for name in MODULE.VISEMES if name != "viseme_sil"}
         report = MODULE.summarize_visemes(found)
