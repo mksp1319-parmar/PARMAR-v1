@@ -387,8 +387,8 @@ def main() -> None:
                   f"- Zero POSITION deformations: {report['zero_deformation_instance_count']}",
                   f"- Unmeasured targets: {report['unmeasured_target_instance_count']}",
                   f"- Animation clips: {', '.join(report['animation_names']) or 'unnamed/none'}",
-                  f"- Supported animation intents: {", ".join(report['animation_intents_available']) or 'none'}",
-                  f"- Missing animation intents: {", ".join(report['animation_intents_missing']) or 'none'}",
+                  f"- Supported animation intents: {', '.join(report['animation_intents_available']) or 'none'}",
+                  f"- Missing animation intents: {', '.join(report['animation_intents_missing']) or 'none'}",
                   f"- Speech viseme morphs found: {report['speech_viseme_morph_count']}/15",
                   f"- Implicit neutral states: {', '.join(report['speech_visemes_implicit']) or 'none'}",
                   f"- Effective speech viseme states: {'15/15' if report['complete_15_viseme_set'] else 'incomplete'}", ""]
