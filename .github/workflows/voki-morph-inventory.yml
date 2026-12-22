@@ -21,7 +21,7 @@ jobs:
           ref: parmar/vokki-riven-3d
       - name: Test GLB accessor and morph delta decoder
         run: python3 -m unittest tools/voki/test_inspect_morph_inventory.py -v
-      - name: Inspect all three character GLBs
+      - name: Inspect all 13 character GLBs
         run: python3 tools/voki/inspect_morph_inventory.py --out dist/voki_morph_inventory.json
       - name: Upload morph deformation audit
         uses: actions/upload-artifact@v4
