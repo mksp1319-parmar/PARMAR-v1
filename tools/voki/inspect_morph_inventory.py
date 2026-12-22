@@ -15,7 +15,21 @@ from typing import Any
 MAGIC = 0x46546C67
 JSON_CHUNK = 0x4E4F534A
 BIN_CHUNK = 0x004E4942
-CHARACTERS = {"RIVEN": "riven/RIVEN.glb", "NYRA": "nyra/NYRA.glb", "ALTHEA": "althea/ALTHEA.glb"}
+CHARACTERS = {
+    "RIVEN": "riven/RIVEN.glb",
+    "NYRA": "nyra/NYRA.glb",
+    "ALTHEA": "althea/ALTHEA.glb",
+    "JAVIAN": "javian/JAVIAN.glb",
+    "NIKUSH": "nikush/NIKUSH.glb",
+    "AVIKA": "avika/AVIKA.glb",
+    "SPARK": "spark/SPARK.glb",
+    "ARVIAN": "arvian/ARVIAN.glb",
+    "ELARA": "elara/ELARA.glb",
+    "PRAM": "pram/PRAM.glb",
+    "SIENA": "siena/SIENA.glb",
+    "NEXRA": "nexra/NEXRA.glb",
+    "KIARA": "kiara/KIARA.glb",
+}
 GROUP_TERMS = {
     "mouth_jaw_lip": ("mouth", "jaw", "lip", "viseme", "phoneme", "tongue"),
     "eyes_blink_gaze": ("eye", "blink", "gaze", "look", "lid", "pupil"),
@@ -296,7 +310,7 @@ def main() -> None:
               "epsilon": args.epsilon, "characters": reports}
     args.out.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     lines = ["# VOKKI facial morph deformation audit", "",
-             "Numeric POSITION-delta measurements for the three desktop GLB assets.",
+             "Numeric POSITION-delta measurements for all 13 desktop GLB assets.",
              "Measurements do not establish anatomical correctness or visual quality.", ""]
     for character, report in reports.items():
         lines += [f"## {character}", "",
