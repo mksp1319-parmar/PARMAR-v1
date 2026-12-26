@@ -311,8 +311,8 @@ class VOKKI3DRuntime {
     for (const [name, item] of this.characters) {
       const active = name === this.activeCharacter;
       item.model.visible = active;
-      item.targetX = 0;
       item.targetScale = 1;
+      item.targetX = -item.boundsCenter.x * item.baseScale * item.horizontalScale;
       if (!active) {
         item.model.position.x = 0;
         item.model.scale.set(item.baseScale * item.horizontalScale, item.baseScale, item.baseScale);
@@ -504,7 +504,8 @@ class VOKKI3DRuntime {
       item.horizontalScale = 0.68 * fitFactor;
       item.model.scale.x = scale * item.horizontalScale;
       // Keep the measured GLB bounds centered as horizontal fitting changes.
-      item.model.position.x = -item.boundsCenter.x * scale * item.horizontalScale;
+      item.targetX = -item.boundsCenter.x * scale * item.horizontalScale;
+      item.model.position.x = item.targetX;
       item.model.position.z = -item.boundsCenter.z * scale;
       item.model.updateMatrixWorld(true);
     }
