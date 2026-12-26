@@ -265,8 +265,10 @@ class VOKKI3DRuntime {
       gazeAvailable: item.hasGazeMorphs,
       gazeSource: item.hasBoneGaze ? 'eye-bones' : (item.hasGazeMorphs ? 'morph-targets' : 'unavailable'),
       blinkAvailable: item.hasBlinkMorphs,
+      proceduralAnimation: item.proceduralMotion?.getAvailability() || { available: false, bones: [], supportedIntents: [] },
     }));
     this.host.dataset.speechVisemeReport = JSON.stringify(reports);
+    this.host.dataset.proceduralAnimationReport = JSON.stringify(reports.map(({ character, proceduralAnimation }) => ({ character, ...proceduralAnimation })));
     this.host.dataset.speechVisemes = reports.length && reports.every(report => report.complete) ? 'complete' : 'incomplete';
     this.host.dataset.speechVisemeCount = String(reports.length ? Math.min(...reports.map(report => report.available.length)) : 0);
     this.host.dataset.eyeTracking = this.eyeTrackingAvailable ? 'cursor-gaze-active' : 'unavailable';
@@ -497,7 +499,7 @@ class VOKKI3DRuntime {
         ))
       ));
       const maxHorizontalExtent = Math.max(...projectedX.map(value => Math.abs(value)));
-      const fitFactor = maxHorizontalExtent > 0.80 ? 0.80 / maxHorizontalExtent : 1;
+      const fitFactor = maxHorizontalExtent > 0.66 ? 0.66 / maxHorizontalExtent : 1;
       item.horizontalScale = 0.68 * fitFactor;
       item.model.scale.x = scale * item.horizontalScale;
       item.model.updateMatrixWorld(true);
