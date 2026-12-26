@@ -34,16 +34,30 @@ class VOKKIProceduralMotion {
   }
 
   getAvailability() {
+    const has = (...slots) => slots.every((slot) => Boolean(this.bones[slot]));
+    const supportedIntents = ['idle', 'look', 'fidget', 'talk', 'listen', 'think', 'greet', 'wave', 'nod', 'gesture', 'celebrate']
+      .filter((intent) => {
+        if (['greet', 'wave'].includes(intent)) return has('rightArm', 'rightForeArm');
+        if (intent === 'think') return has('head', 'leftArm', 'leftForeArm');
+        if (['gesture', 'celebrate'].includes(intent)) return has('leftArm', 'rightArm');
+        return this.available;
+      });
     return {
       available: this.available,
       bones: Object.keys(this.bones).filter((key) => Boolean(this.bones[key])),
-      supportedIntents: ['idle', 'look', 'fidget', 'talk', 'listen', 'think', 'greet', 'wave', 'nod', 'gesture', 'celebrate'],
+      supportedIntents,
     };
   }
 
+  reset() {
+    for (const [bone, quaternion] of this.base) bone.quaternion.copy(quaternion);
+    this.intent = 'idle';
+    this.elapsed = 0;
+    this.duration = Infinity;
+  }
+
   play(intent) {
-    const supported = new Set(['idle', 'look', 'fidget', 'talk', 'listen', 'think', 'greet', 'wave', 'nod', 'gesture', 'celebrate']);
-    if (!this.available || !supported.has(intent)) return { played: false, reason: 'procedural_rig_unavailable', intent };
+    if (!this.getAvailability().supportedIntents.includes(intent)) return { played: false, reason: 'procedural_rig_unavailable', intent };
     this.intent = intent;
     this.elapsed = 0;
     this.duration = ['greet', 'wave', 'nod', 'celebrate'].includes(intent) ? 1.8 : Infinity;
@@ -88,8 +102,7 @@ class VOKKIProceduralMotion {
   }
 
   dispose() {
-    for (const [bone, quaternion] of this.base) bone.quaternion.copy(quaternion);
-    this.intent = 'idle';
+    this.reset();
   }
 }
 
