@@ -50,8 +50,16 @@ test.describe('independent VOKKI 3D character visibility', () => {
       expect(report.headTopNdc).toBeGreaterThan(0.55);
       expect(report.stomachEdgeNdc).toBeGreaterThan(-1);
       expect(report.hipLineNdc).toBeLessThan(-1);
-      expect(report.modelLeftNdc).toBeGreaterThan(-0.82);
-      expect(report.modelRightNdc).toBeLessThan(0.82);
+      expect(report.modelLeftNdc).toBeGreaterThan(-0.68);
+      expect(report.modelRightNdc).toBeLessThan(0.68);
+
+      const motionReports = JSON.parse((await host.getAttribute('data-procedural-animation-report')) || '[]');
+      const motion = motionReports.find((item) => item.character === name);
+      expect(motion, `${name} publishes rig-aware procedural animation diagnostics`).toBeTruthy();
+      expect(motion.available, `${name} has at least one usable procedural rig bone`).toBe(true);
+      expect(motion.bones.length, `${name} exposes detected rig bones`).toBeGreaterThan(0);
+      expect(motion.supportedIntents).toContain('talk');
+
       await expect(canvas).toBeVisible();
       await expect(host.locator('.voki-avatar-default-image')).toBeHidden();
     });
