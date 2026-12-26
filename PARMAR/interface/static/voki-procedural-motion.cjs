@@ -30,7 +30,7 @@ class VOKKIProceduralMotion {
     this.intent = 'idle';
     this.elapsed = 0;
     this.duration = Infinity;
-    this.available = Boolean(this.bones.head || this.bones.neck || this.bones.spine.length);
+    this.available = Boolean(this.bones.head || this.bones.neck || this.bones.spine);
   }
 
   getAvailability() {
