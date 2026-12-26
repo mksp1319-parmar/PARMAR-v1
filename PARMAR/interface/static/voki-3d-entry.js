@@ -152,7 +152,7 @@ class VOKKI3DRuntime {
         const center = bounds.getCenter(new THREE.Vector3());
         const scale = 2.25 / Math.max(size.y, 0.1);
         model.scale.set(scale * 0.68, scale, scale);
-        model.position.set(0, -center.y * scale, 0);
+        model.position.set(-center.x * scale * 0.68, -center.y * scale, -center.z * scale);
         this.scene.add(model);
 
         const morphMeshes = [];
@@ -211,6 +211,7 @@ class VOKKI3DRuntime {
           animation,
           proceduralMotion,
           baseScale: scale,
+          boundsCenter: center.clone(),
           horizontalScale: 0.68,
           targetX: 0,
           targetScale: 1,
@@ -502,6 +503,9 @@ class VOKKI3DRuntime {
       const fitFactor = maxHorizontalExtent > 0.66 ? 0.66 / maxHorizontalExtent : 1;
       item.horizontalScale = 0.68 * fitFactor;
       item.model.scale.x = scale * item.horizontalScale;
+      // Keep the measured GLB bounds centered as horizontal fitting changes.
+      item.model.position.x = -item.boundsCenter.x * scale * item.horizontalScale;
+      item.model.position.z = -item.boundsCenter.z * scale;
       item.model.updateMatrixWorld(true);
     }
     const framingReports = [...this.characters.entries()].map(([name, item]) => {
