@@ -443,6 +443,7 @@ class VOKKI3DRuntime {
     const item = this.characters.get(character);
     if (!item?.animation) return { played: false, reason: 'character_or_animation_unavailable' };
     const result = item.animation.play(intent);
+    if (result.played) item.proceduralMotion?.reset();
     const resolved = result.played ? result : item.proceduralMotion?.play(intent);
     this.host.dataset.characterAnimation = resolved?.played ? intent : 'unavailable';
     this.host.dataset.characterAnimationSource = resolved?.source || 'glb-clip';
