@@ -42,3 +42,20 @@ test('procedural VOKKI motion rejects unsupported intents and incomplete rigs', 
   assert.equal(motion.play('wave').played, false);
   assert.equal(motion.play('unknown').played, false);
 });
+
+test('procedural intent availability requires the bones that motion actually uses', () => {
+  const headOnly = new VOKKIProceduralMotion(makeRig(['Head']));
+  assert.equal(headOnly.getAvailability().supportedIntents.includes('wave'), false);
+  assert.equal(headOnly.getAvailability().supportedIntents.includes('talk'), true);
+  assert.equal(headOnly.play('wave').played, false);
+});
+
+test('reset returns all rig bones to their captured base pose', () => {
+  const rig = makeRig();
+  const motion = new VOKKIProceduralMotion(rig);
+  motion.play('talk');
+  motion.update(0.04);
+  motion.reset();
+  for (const bone of rig.bones) assert.deepEqual(bone.quaternion, new Quaternion());
+  assert.equal(motion.intent, 'idle');
+});
