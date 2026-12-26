@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { VOKKIVisemeController } from './voki-viseme-controller.cjs';
 import { VOKKIAnimationController } from './voki-animation-controller.cjs';
+import { VOKKIProceduralMotion } from './voki-procedural-motion.cjs';
 
 const CHARACTER_ASSETS = Object.freeze({
   RIVEN: '/static/assets/voki/riven/RIVEN.glb',
@@ -196,6 +197,7 @@ class VOKKI3DRuntime {
           Number.isInteger(mesh.blink.left) && Number.isInteger(mesh.blink.right)
         ));
         const mixer = gltf.animations?.length ? new THREE.AnimationMixer(model) : null;
+        const proceduralMotion = new VOKKIProceduralMotion(model);
         const animation = mixer ? new VOKKIAnimationController({
           mixer,
           clips: gltf.animations,
@@ -207,6 +209,7 @@ class VOKKI3DRuntime {
           model,
           mixer,
           animation,
+          proceduralMotion,
           baseScale: scale,
           horizontalScale: 0.68,
           targetX: 0,
@@ -440,9 +443,11 @@ class VOKKI3DRuntime {
     const item = this.characters.get(character);
     if (!item?.animation) return { played: false, reason: 'character_or_animation_unavailable' };
     const result = item.animation.play(intent);
-    this.host.dataset.characterAnimation = result.played ? intent : 'unavailable';
+    const resolved = result.played ? result : item.proceduralMotion?.play(intent);
+    this.host.dataset.characterAnimation = resolved?.played ? intent : 'unavailable';
+    this.host.dataset.characterAnimationSource = resolved?.source || 'glb-clip';
     this.host.dataset.characterAnimationClip = result.clipName || '';
-    return result;
+    return resolved || result;
   }
 
   getAnimationAvailability(character = this.activeCharacter) {
@@ -575,6 +580,7 @@ class VOKKI3DRuntime {
     const delta = Math.min(this.clock.getDelta(), 0.05);
     for (const item of this.characters.values()) {
       item.mixer?.update(delta);
+      item.proceduralMotion?.update(delta);
       item.visemes.update(delta);
       this.updateFacialMotion(item, delta);
       item.model.position.x += (item.targetX - item.model.position.x) * Math.min(1, delta * 5);
@@ -595,6 +601,7 @@ class VOKKI3DRuntime {
     window.removeEventListener('resize', this.onViewportResize);
     document.removeEventListener('visibilitychange', this.onDocumentVisibilityChange);
     for (const item of this.characters.values()) item.animation?.dispose();
+    for (const item of this.characters.values()) item.proceduralMotion?.dispose();
     for (const item of this.characters.values()) item.mixer?.stopAllAction();
     this.renderer?.dispose();
     this.characters.clear();
